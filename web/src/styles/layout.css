@@ -1,12 +1,21 @@
-/* Canonical layout and semantic color tokens. Loaded last; feature files own their internals. */
+/* Canonical layout and semantic color tokens. Loaded last; feature files own their internals.
+   Three width layers, one owner (this file):
+   --measure  line length for prose only (~42 CJK chars at 16px);
+   --frame    shared page frame, centered; prose anchors its LEFT edge, the section rail its right;
+   canvas     (.app-content container) decides structure tiers, never prose width.
+   New reading content: wrap in .reading-layout, keep prose unstyled here,
+   and mark wide tables/figures with .breakout instead of writing per-page max-widths. */
 :root {
-  --layout-measure: 40rem;
+  --measure: 42rem;
+  --frame: 75rem;
+  --layout-measure: var(--measure);
+  --layout-frame: var(--frame);
   --layout-gutter: clamp(.75rem, .55rem + .8vi, 2rem);
   --layout-pad: clamp(20px, 2.5vi, 40px);
-  --layout-support: 11rem;
-  --layout-stage: 82rem;
-  --layout-work: 112rem;
-  --reading-measure: var(--layout-measure);
+  --layout-support: 12.5rem;
+  --layout-stage: var(--frame);
+  --layout-work: 110rem;
+  --reading-measure: var(--measure);
   --page-pad: var(--layout-pad);
   --header-height: 60px;
   --nav-width: 232px;
@@ -123,36 +132,50 @@
 .with-sidebar { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--layout-gutter); min-width: 0; }
 .with-sidebar > :first-child { flex-basis: var(--sidebar-size,18rem); flex-grow: 1; min-width: 0; }
 .with-sidebar > :last-child { flex-basis: 0; flex-grow: 999; min-inline-size: 50%; min-width: 0; }
-.prose { max-inline-size: var(--layout-measure); min-width: 0; }
+.prose { max-inline-size: var(--measure); min-width: 0; }
 
-/* The outer column is centered; all article content is left aligned inside it. */
+/* The frame is centered once; all article content is left aligned on the frame's left edge. */
 .reading-page,
 .overview-main.home-focused.reading-page {
-  --reading-measure: var(--layout-measure);
+  --reading-measure: var(--measure);
   --reading-ink: var(--ink);
   --reading-muted: var(--muted);
   --reading-title: var(--heading);
   text-align: left;
   padding: 32px var(--page-pad) 64px;
 }
+/* Every reading surface shares one frame, so the prose left edge never jumps between pages. */
+.reading-page,
 .preface-page.reading-page {
-  width: min(100%, calc(var(--layout-measure) + var(--page-pad) * 2));
+  width: min(100%, calc(var(--frame) + var(--page-pad) * 2));
   max-width: none;
   margin-inline: auto;
 }
-.preface-document :is(.reading-header,.preface-section > h2,.preface-history,.preface-section-heading,.preface-subsection > h3,.preface-subsection > p,.preface-prose-list,.preface-definition-list,.preface-paths,.preface-concepts,.preface-purpose-goals,.preface-scope-list,.preface-usage-links,.preface-source-note,.preface-loop-sequence,.preface-next) {
-  max-inline-size: 100%;
+.preface-page.reading-page { padding: 32px var(--page-pad) 64px; }
+/* Prose keeps the shared line length on the frame's left edge; never re-center it per page. */
+.reading-page :is(.reading-header,.reading-lead,.preface-section > h2,.preface-history,.preface-section-heading,.preface-subsection > h3,.preface-subsection > p,.preface-prose-list,.preface-definition-list,.preface-paths,.preface-concepts,.preface-purpose-goals,.preface-scope-list,.preface-usage-links,.preface-source-note,.preface-loop-sequence,.preface-next,.article-section > p,.article-section > ul,.article-section > ol,.method-figure,.reading-extra,.quiz,.verification-list) {
+  max-inline-size: var(--measure);
+  margin-inline: 0;
+}
+/* Breakout: wide tables, figures and interactive stages span the whole article column,
+   aligned to the same left edge as prose. New wide content opts in with .breakout;
+   known interactive stages are registered so existing pages inherit it automatically. */
+.breakout,
+.preface-document .preface-table-region,
+.reading-page :is(.loop-experience,.architecture-lab,.collaboration-flow,.decision-explorer,.map-experience,.lesson-figure,.simple-table) {
+  inline-size: 100%;
+  max-inline-size: none;
   margin-inline: 0;
 }
 .preface-document .preface-table-region { width: 100%; max-width: 100%; margin: 18px 0 24px; overflow: auto; }
 .preface-document .preface-table-region:focus-visible { outline: 2px solid var(--primary); outline-offset: 4px; }
 .preface-document .preface-table-region .simple-table { width: 100%; min-width: 0; max-width: none; table-layout: auto; font-size: 14px; }
-.preface-document .preface-table-region .simple-table :is(th,td) { padding: 12px 14px; white-space: normal; overflow-wrap: anywhere; }
-.preface-document .preface-table-region .simple-table :is(th,td):first-child { min-width: 80px; }
-.preface-document #internal .simple-table :is(th,td):first-child { min-width: 120px; width: 120px; }
+.preface-document .preface-table-region .simple-table :is(th,td) { padding: 12px 14px; white-space: normal; overflow-wrap: normal; }
+.preface-document .preface-table-region .simple-table :is(th,td):first-child { width: 1%; white-space: nowrap; }
+.preface-document #internal .simple-table :is(th,td):first-child { min-width: 104px; }
 .preface-document .preface-table-region .preface-chapter-table { min-width: 580px; }
-.preface-document .preface-table-region .preface-chapter-table :is(th,td):first-child { width: 28%; }
-.preface-document .preface-table-region .preface-chapter-table :is(th,td):last-child { min-width: 72px; width: 15%; }
+.preface-document .preface-table-region .preface-chapter-table :is(th,td):first-child { width: 26%; white-space: normal; }
+.preface-document .preface-table-region .preface-chapter-table :is(th,td):last-child { min-width: 72px; width: 12%; white-space: nowrap; }
 .preface-document #role-map .simple-table { min-width: 480px; }
 .preface-document .preface-table-region .simple-table a { color: var(--primary); }
 .preface-document .preface-prose-list > li::marker { color: var(--primary); }
@@ -160,25 +183,50 @@
 .reading-header .reading-lead { color: var(--muted); }
 .reading-page .simple-table { width: 100%; max-width: 100%; }
 .reading-page .simple-table thead th { background: var(--table-heading); color: var(--table-heading-ink); }
+/* One grid for every chapter: article column plus a reserved section-rail column. The rail
+   column exists at every tier, so wide figures keep the same width from phone to desktop;
+   only the rail itself changes form (hidden → strip above → sticky side rail). */
 .reading-layout.course-layout {
-  width: min(100%, calc(var(--layout-measure) + var(--page-pad) * 2));
+  width: min(100%, calc(var(--frame) + var(--page-pad) * 2));
   max-width: none;
   margin-inline: auto;
   padding: 32px var(--page-pad) 64px;
   display: grid;
-  grid-template-columns: minmax(0,1fr);
-  gap: 32px;
+  grid-template-columns: minmax(0,1fr) var(--layout-support);
+  gap: 40px;
 }
-.reading-layout > .reading-page { width: 100%; max-width: none; margin: 0; padding: 0; }
-.reading-layout > .article-toc { display: none; margin: 0; align-self: start; }
+.reading-layout > .reading-page,
+.reading-layout > .preface-page.reading-page { width: 100%; max-width: none; margin: 0; padding: 0; grid-column: 1; grid-row: 1; }
+/* Decision chapters give the interactive graph the full frame; no section rail. */
+.reading-layout.course-layout.decision-course-layout { grid-template-columns: minmax(0,1fr); }
+.reading-layout.course-layout.decision-course-layout > .article-toc { display: none; }
+.reading-layout > .article-toc { display: none; flex-direction: column; position: sticky; margin: 0; padding: 0 0 0 16px; gap: 6px; align-self: start; min-width: 0; font-size: 13px; }
+.reading-layout > .article-toc > p { margin: 0 0 8px; font-size: 12px; }
 .reading-layout > .article-toc > a { white-space: normal; overflow: visible; text-overflow: unset; }
-.reading-layout.course-layout.decision-course-layout,
-.overview-main.outline-overview.reading-page {
-  width: min(100%, var(--layout-stage));
-  max-width: none;
-  margin-inline: auto;
+/* Tier M (44–64rem): the rail folds into a compact strip above the article. */
+@container canvas (min-width: 44rem) and (max-width: 63.99rem) {
+  .reading-layout > .article-toc {
+    grid-column: 1;
+    grid-row: 1;
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 14px;
+    position: static;
+    padding: 0 0 14px;
+    margin: 0 0 24px;
+    border-bottom: 1px solid var(--line);
+  }
+  .reading-layout > .reading-page { grid-row: 2; }
+  .reading-layout > .article-toc > p { margin: 0; }
+  .reading-layout > .article-toc > a { padding: 4px 8px; margin-left: 0; }
 }
-.outline-overview :is(.reading-header,.overview-map-section > h2,.overview-map-section > p) { max-inline-size: var(--layout-measure); margin-inline: 0; }
+/* Tier S (<44rem): single column; rail hidden — the directory drawer owns navigation. */
+@container canvas (max-width: 43.99rem) {
+  .reading-layout.course-layout { grid-template-columns: minmax(0,1fr); gap: 0; }
+}
+.outline-overview :is(.reading-header,.overview-map-section > h2,.overview-map-section > p) { max-inline-size: var(--measure); margin-inline: 0; }
 .reading-layout > .article-toc > a[aria-current=location] { background: var(--accent); color: var(--primary-hover); }
 .reading-page .verification-list { background: var(--teal-wash); border-color: #b4dacf; }
 .reading-page .verification-list svg { color: var(--teal); }
@@ -213,14 +261,14 @@ input[type=radio],input[type=checkbox] { accent-color: var(--primary); }
 .btn:not(.btn-secondary):not(.btn-ghost):not(.btn-danger) { background: var(--primary); border-color: var(--primary); color: white; }
 .btn:not(.btn-secondary):not(.btn-ghost):not(.btn-danger):hover { background: var(--primary-hover); border-color: var(--primary-hover); }
 
+/* Tier L: the section rail sits beside the article on the frame's right edge. */
 @container canvas (min-width: 64rem) {
-  .reading-layout.course-layout:not(.decision-course-layout) {
-    width: min(100%, calc(var(--layout-measure) + var(--layout-support) + 40px + var(--page-pad) * 2));
-    grid-template-columns: minmax(0,1fr) var(--layout-support);
-    gap: 40px;
-  }
-  .reading-layout.course-layout:not(.decision-course-layout) > .article-toc { display: flex; top: calc(var(--header-height) + 32px); }
+  .reading-layout > .article-toc { display: flex; grid-column: 2; grid-row: 1; top: calc(var(--header-height) + 32px); }
   .rc-master-detail { grid-template-columns: minmax(0,1fr) minmax(22rem,28rem); gap: clamp(1rem,2cqi,1.75rem); }
+}
+/* Tier XL: extra width becomes breathing room, never longer lines or a wider frame. */
+@container canvas (min-width: 100rem) {
+  .reading-layout.course-layout, .reading-page { --page-pad: 48px; }
 }
 @media (min-width: 1700px) { :root { --nav-width: 240px; } }
 @media (min-width: 1100px) and (max-width: 1399px) { :root { --nav-width: 224px; } }
@@ -238,6 +286,8 @@ input[type=radio],input[type=checkbox] { accent-color: var(--primary); }
   :root { --header-height: 56px; --page-pad: 18px; }
   .site-header { padding-inline: 16px; }
   .site-header .brand-sub { display: none; }
+  .site-header .brand { min-width: 0; }
+  .site-header .brand > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .reading-page,.overview-main.home-focused.reading-page,.reading-layout.course-layout { padding-block: 24px 48px; }
   .reading-layout > .reading-page { padding: 0; }
   .preface-document .preface-table-region .simple-table :is(th,td) { padding: 10px 12px; }

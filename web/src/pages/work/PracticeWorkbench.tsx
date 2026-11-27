@@ -276,7 +276,7 @@ function LoadedWorkbench({
   }
   function acceptSource() {
     update({
-      ...resetDecisions(inv, "本地导出内容已改变，重新核对"),
+        ...resetDecisions(inv, "来源记录内容已改变，重新核对"),
       stage: 0,
       mappingConfirmed: false,
       reviewRequired: false,
@@ -380,7 +380,7 @@ function LoadedWorkbench({
       </nav>
       {stale ? (
         <Notice tone="warning">
-          本地导出内容已变化，之前的判断需要重新核对。
+          来源记录内容已变化，之前的判断需要重新核对。
           <Button variant="secondary" onClick={acceptSource}>
             保留历史，重新核对
           </Button>
@@ -1149,7 +1149,11 @@ function LoadedWorkbench({
         <p>
           若归属有误，可在原始记录中修正教学映射，已有判断会进入待复核状态。
         </p>
-        <p>当前仅使用本地只读导出，非实时 Langfuse 查询。</p>
+        <p>
+          {trace.source.platform === "内网 Langfuse v4 API"
+            ? "数据来源：内网 Langfuse 实时只读查询；查询窗口与覆盖范围见列表页说明。"
+            : "当前仅使用本地只读导出，非实时 Langfuse 查询。"}
+        </p>
       </PracticeDrawer>
     </main>
   );

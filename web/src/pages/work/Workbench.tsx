@@ -116,7 +116,7 @@ function SourceDetails({
       </summary>
       <dl>
         <dt>来源</dt>
-        <dd>本地Langfuse导出 · 非实时</dd>
+        <dd>{trace.source.platform === "内网 Langfuse v4 API" ? "内网Langfuse · 实时只读" : "本地Langfuse导出 · 非实时"}</dd>
         <dt>Trace</dt>
         <dd>{trace.id}</dd>
         <dt>Session</dt>
@@ -575,7 +575,7 @@ function LoadedWorkbench({
       </div>
       {changedSource && (
         <Notice tone="warning">
-          这条Trace的导出内容已变化，原判断需要复核。
+          这条Trace的来源内容已变化，原判断需要复核。
           <Button
             variant="secondary"
             onClick={() =>
@@ -586,7 +586,7 @@ function LoadedWorkbench({
               })
             }
           >
-            核对后采用当前导出
+            核对后采用当前来源
           </Button>
         </Notice>
       )}
@@ -1175,7 +1175,7 @@ function LoadedFindings({
       `agent-investigation-${inv.id}.md`,
       [
         "# 智能体调优排查记录",
-        `数据：本地Langfuse实际导出（非实时）\n来源：${trace.sources.join("、")}\nTrace：${trace.id}\nSession：${trace.sessionId}\n内容指纹：${trace.source.fingerprint}\n映射：${trace.mapping.version} / ${inv.mappingConfirmed ? "已人工确认" : "待核对"}`,
+        `数据：${trace.source.platform === "内网 Langfuse v4 API" ? "内网Langfuse实时只读查询" : "本地Langfuse实际导出（非实时）"}\n来源：${trace.sources.join("、")}\nTrace：${trace.id}\nSession：${trace.sessionId}\n内容指纹：${trace.source.fingerprint}\n映射：${trace.mapping.version} / ${inv.mappingConfirmed ? "已人工确认" : "待核对"}`,
         `## 现象\n${inv.symptom || "未填写"}\n\n## 预期\n${inv.expected || "未填写"}`,
         `## 当前方向\n${stale ? "上游已变更，需要复核" : (candidate?.name ?? (inv.noIssue ? "当前未发现明确偏差" : "待核对"))}\n候选尚未验证。`,
         `## 三标准\n${criteria.map((c) => `${c.name}：${labels[inv.verdicts[c.id]]}\n${inv.notes[c.id]}`).join("\n\n")}`,

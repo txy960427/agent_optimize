@@ -19,20 +19,12 @@
 .preface-document :is(.preface-definition-list,.preface-paths) > div + div { margin-top:18px; }
 .preface-document :is(.preface-definition-list,.preface-paths) dt { font-size:16px;font-weight:600;line-height:1.8;color:var(--reading-title); }
 .preface-document :is(.preface-definition-list,.preface-paths) dd { font-size:16px;line-height:1.8;margin:5px 0 0;overflow-wrap:anywhere; }
-.preface-document .preface-table-region { width:100%;max-width:1100px;overflow-x:auto;overscroll-behavior-inline:contain;margin:18px 0 22px; }
-.preface-document .preface-table-region .simple-table { max-width:none;margin:0;table-layout:auto; }
+/* Table frame, column widths and wrapping belong to layout.css (breakout layer). */
+.preface-document .preface-table-region { overflow-x:auto;overscroll-behavior-inline:contain; }
+.preface-document .preface-table-region .simple-table { margin:0;table-layout:auto; }
 .preface-document .simple-table caption { text-align:left;font-size:14px;color:var(--reading-muted);padding:0 0 10px; }
-.preface-document .simple-table th { white-space:nowrap; }
 .preface-document .simple-table :is(th,td) { overflow-wrap:normal;word-break:normal; }
-.preface-document .simple-table :is(th,td):first-child { width:auto; }
 .preface-document .simple-table tbody th { padding-right:24px; }
-.preface-document .preface-chapter-table :is(th,td):first-child { width:1%; }
-.preface-document .preface-chapter-table :is(th,td):last-child { width:1%;min-width:96px;white-space:nowrap; }
-.preface-document .preface-chapter-table { min-width:1060px; }
-.preface-document .preface-chapter-table td:nth-child(2) { white-space:nowrap; }
-.preface-document #role-map .simple-table { min-width:660px; }
-.preface-document #role-map .simple-table :is(th,td):first-child { width:1%; }
-.preface-document #role-map td { white-space:nowrap; }
 .preface-document .simple-table a { color:#355d9b;text-decoration:underline;text-decoration-color:#bacbe4;text-underline-offset:4px; }
 .preface-document p.preface-source-note { color:var(--reading-muted);font-size:13px;line-height:1.8;max-width:var(--reading-measure); }
 .preface-document .preface-citation { font-size:12px;color:#4263ad;margin:0 3px;white-space:nowrap; }

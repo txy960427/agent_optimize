@@ -2,7 +2,9 @@
 
 本地站点，用来阅读调优指南，并在浏览器里查看已导出的 Langfuse 轨迹。页面和数据接口由同一条命令启动，只在本机 `127.0.0.1:4173` 提供服务。
 
-2026-11-26：正式实操页已接入 v3 的会话 → Trace → 步骤定位 → 完整决策图流程，入口为 [调优定位实操—langfuse](http://127.0.0.1:4173/#/cases)。历史记录在右上角，原浏览器记录继续保留。接入说明与边界见 [PRACTICE-INTEGRATION-V3.md](docs/product/PRACTICE-INTEGRATION-V3.md)。仍使用本地真实离线导出，未连接实时 Langfuse 或 LLM。
+2026-11-27：实操工作台默认**实时只读接入内网 Langfuse**（v4 observations-first API），凭据在仓库根 `.env`（不进入 Git）。右上角开关可随时切换**实时数据 ⇄ 本地导出**（`DATA_SOURCE` 只决定默认）。列表默认显示**最近 3 天有数据**的运行，支持时间/关键词/Session ID/用户 ID/ERROR 组合筛选。接入说明、配置与验收见 [LANGFUSE-LIVE-INTEGRATION.md](docs/product/LANGFUSE-LIVE-INTEGRATION.md)。未连接 LLM。
+
+2026-11-26：正式实操页已接入 v3 的会话 → Trace → 步骤定位 → 完整决策图流程，入口为 [调优定位实操—langfuse](http://127.0.0.1:4173/#/cases)。历史记录在右上角，原浏览器记录继续保留。接入说明与边界见 [PRACTICE-INTEGRATION-V3.md](docs/product/PRACTICE-INTEGRATION-V3.md)。
 
 换一台电脑时，保持下面的目录关系，安装 Node.js，在 `web` 里安装依赖后启动即可。
 
@@ -97,7 +99,7 @@ LLM 辅助入口当前关闭，页面不提供预设建议。
 - `export-store.mjs`：读取仓库根目录的 `data/*.json`，按 Trace ID 去重，并生成列表摘要。
 - `plugin.mjs`：把读取结果挂到 `/api/local-data/`。
 
-接口只接受 GET，只监听 `127.0.0.1`。它不连接内网 Langfuse，也不改写 `data` 里的文件。`data` 目录不能通过网址直接下载。
+接口只接受 GET，只监听 `127.0.0.1`。默认实时只读查询内网 Langfuse（凭据仅在服务端，不回显）；每个请求可用 `?source=live|export` 切换数据源（页面右上角开关），`DATA_SOURCE` 决定默认。两种模式都不改写原始数据。`data` 目录不能通过网址直接下载。
 
 | 方法 | 路径 | 作用 |
 | --- | --- | --- |
@@ -131,7 +133,9 @@ Invoke-RestMethod http://127.0.0.1:4173/api/local-data/manifest
 | --- | --- |
 | `npm ci` 报引擎或 Node 版本错误 | 安装 Node.js 20.19+ 或 22.12+ 后重开终端 |
 | 端口 4173 启动失败 | 关掉已占用该端口的程序，再执行 `npm run dev` |
-| 页面能开，排查页提示数据接口失败 | 确认是用 `npm run dev` 或 `npm run preview` 打开的地址，且 `data` 在仓库根目录 |
+| 页面能开，排查页提示数据接口失败 | 确认是用 `npm run dev` 或 `npm run preview` 打开的地址；live 模式核对 `.env` 凭据与内网连通性，export 模式确认 `data` 在仓库根目录 |
+| 提示缺少 LANGFUSE_* 环境变量 | 在仓库根 `.env` 配置三个凭据变量，或设 `DATA_SOURCE=export` 使用离线导出 |
+| 列表显示"记录数统计中" | 实时模式逐 Trace 统计在后台补齐，稍候刷新即可；不影响打开详情 |
 | 提示 data 目录没有 JSON | 把三个 `.json` 放到项目根的 `data/`，重启命令 |
 | 换浏览器后排查记录不见了 | 记录只在原浏览器本地，需要在新浏览器里重新填写 |
 | 首页或课程能看，排查很慢 | 第一次解析约 200MB 导出，等接口返回后再操作 |
@@ -140,4 +144,4 @@ Invoke-RestMethod http://127.0.0.1:4173/api/local-data/manifest
 
 ## 开发检查
 
-在 `web` 目录运行 `npm run test:unit` 与 `npm run build`。启动本地服务后，`npm run test:guide`检查总纲地图和决策路线，`npm run test:playback`检查点击与播放生命周期，`npm run test:reading`检查阅读与目录定位，`npm run test:e2e`检查真实导出工作台。页面检查使用独立无头Edge，不读取已有浏览器标签或桌面。
+在 `web` 目录运行 `npm run test:unit` 与 `npm run build`。启动本地服务后，`npm run test:guide`检查总纲地图和决策路线，`npm run test:playback`检查点击与播放生命周期，`npm run test:reading`检查阅读与目录定位，`npm run test:e2e`检查真实导出工作台（脚本自动切到本地导出夹具，无需改 `.env`）。`npm run test:live` 对真实内网 Langfuse 做只读验收（需要 `.env` 凭据）；服务运行时用 `npm run test:live:http` 额外检查 HTTP 层。页面检查使用独立无头Edge，不读取已有浏览器标签或桌面。

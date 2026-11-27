@@ -20,6 +20,11 @@ const requests = [];
 page.on("request", (request) => requests.push(request.url()));
 const trace = "57c4084a5554aa917049a6be681df62a",
   session = "f4344da8-b0c3-4bd3-81b4-0d6443a0e010";
+// 端到端流程使用本地离线导出（固定夹具数据）；实时链路另有 test:live 验收。
+const useExport = async () => {
+  const radio = page.getByRole("radio", { name: "本地导出", exact: true });
+  if ((await radio.getAttribute("aria-checked")) !== "true") await radio.click();
+};
 const shot = (name) =>
   page.screenshot({ path: out + "/" + name + ".png", fullPage: true });
 const go = async (route) => {
@@ -36,10 +41,28 @@ const overflow = async (label) =>
 const input = (label) => page.getByLabel(label, { exact: true });
 try {
   await go("/cases");
+  await useExport();
+  await go("/cases");
   await expect(page.locator(".pt-session-row").first()).toBeVisible();
+  // 品牌与指南一致；右上角数据源开关可见且当前为本地导出。
+  await expect(page.locator(".site-header .brand")).toContainText(
+    "AIC智能体优化技术指南",
+  );
+  await expect(
+    page.getByRole("radio", { name: "本地导出", exact: true }),
+  ).toHaveAttribute("aria-checked", "true");
+  // 实操页目录固定展示（桌面宽度），不再是抽屉。
+  assert.equal(
+    await page
+      .locator(".app-sidebar")
+      .evaluate((el) => getComputedStyle(el).visibility),
+    "visible",
+  );
   await shot("01-sessions");
   await overflow("sessions");
-  await page.getByRole("button", { name: "选中状态案例", exact: true }).click();
+  // 组合筛选：Session ID 精确匹配 + 案例参数仍兼容。
+  await page.getByLabel("Session ID", { exact: true }).fill(session);
+  await page.getByRole("button", { name: "查询", exact: true }).click();
   await expect(page.locator(".pt-session-row")).toHaveCount(1);
   await page.locator(".pt-session-row").click();
   await expect(page.locator(".pt-turn")).toHaveCount(5);
@@ -265,9 +288,8 @@ try {
   await page.getByRole("button", { name: "历史记录", exact: true }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
   await page.getByRole("button", { name: "关闭侧栏", exact: true }).click();
-  await page.getByRole("button", { name: "展开全书目录", exact: true }).click();
+  // 实操页目录固定：直接可见，无需展开。
   await expect(page.locator("#guide-sidebar")).toBeVisible();
-  await page.keyboard.press("Escape");
   // Each step keeps its own expectation; insufficient evidence can only be saved pending.
   await go("/cases?session=" + session + "&trace=" + trace);
   await page
@@ -315,6 +337,25 @@ try {
       exact: true,
     }),
   ).toBeVisible();
+  // 数据源开关：切到实时数据后列表重读，manifest.mode 变化；再切回本地导出。
+  await go("/cases");
+  await page.getByRole("radio", { name: "实时数据", exact: true }).click();
+  await expect(
+    page.getByRole("radio", { name: "实时数据", exact: true }),
+  ).toHaveAttribute("aria-checked", "true");
+  await page.waitForFunction(async () => {
+    const res = await fetch("/api/local-data/manifest");
+    return (await res.json()).mode === "langfuse-live";
+  });
+  await expect(page.locator(".pt-list-meta")).toContainText("内网实时查询");
+  await page.getByRole("radio", { name: "本地导出", exact: true }).click();
+  await expect(page.locator(".pt-list-meta")).toContainText("本地离线导出");
+  // 时间预设：近7天写入URL并刷新列表。
+  await page.getByRole("button", { name: "近7天", exact: true }).click();
+  await page.waitForFunction(() => location.hash.includes("days=7"));
+  await expect(page.locator(".pt-session-row").first()).toBeVisible();
+  await page.getByRole("button", { name: "重置", exact: true }).click();
+  await page.waitForFunction(() => !location.hash.includes("days="));
   await go("/preface");
   await expect(page.locator(".reading-page")).toBeVisible();
   await overflow("guide unaffected");

@@ -4,18 +4,29 @@ import { contentText as readContentText, messagesOf as readMessagesOf, recordTex
 import type { Manifest } from '../../../shared/local-data';
 import './contract';
 export type { Manifest };
-export type TraceSummary={id:string;sessionId:string;name:string;startTime:string;duration:number|null;input:string;output:string;inputSummaryTruncated:boolean;outputSummaryTruncated:boolean;observationCount:number;loopCount:number;generationCount:number;errorCount:number;warningCount:number;caseIds:string[];sources:string[];match?:{field:string;snippet:string}};
+export type TraceSummary={id:string;sessionId:string;name:string;startTime:string;duration:number|null;input:string;output:string;inputSummaryTruncated:boolean;outputSummaryTruncated:boolean;userId?:string;observationCount:number;loopCount:number;generationCount:number;errorCount:number;warningCount:number;caseIds:string[];sources:string[];match?:{field:string;snippet:string};rootsOnly?:boolean};
 export type CaseReference={id:string;file:string;summary:string;traceIds:string[];analysis?:Record<string,unknown>|null};
 export type RealTrace=TraceSummary&{rawInput:unknown;rawOutput:unknown;observations:Observation[];loops:Loop[];requestId:string;deliveryId:string;mapping:{requestIds:string[];deliveryIds:string[];containerIds:string[];unclassifiedIds:string[];version:string;confirmed:boolean;warnings:string[]};source:{version:string;fingerprint:string;platform:string;observationCount:number|null;origins:{file:string;index:number;fingerprint:string}[]};related:TraceSummary[];caseReferences:CaseReference[]};
-export type TracePage={items:TraceSummary[];total:number;page:number;pages:number;pageSize:number;manifest:Manifest;cases:CaseReference[];coverage:{scope:string;scanned:number;timezone:string}};
+export type TracePage={items:TraceSummary[];total:number;page:number;pages:number;pageSize:number;manifest:Manifest;cases:CaseReference[];coverage:{scope:string;scanned:number;timezone:string;truncated?:boolean;maxObservationScan?:number;window?:{fromStartTime:string;toStartTime:string}}};
 export type SessionSummary={id:string;sessionId:string|null;traceCount:number;input:string;latest:string;errorCount:number;matched:{id:string;input:string;match?:{field:string;snippet:string}}[];caseIds:string[]};
 export type SessionPage={items:SessionSummary[];total:number;page:number;pages:number;manifest:Manifest;cases:CaseReference[];coverage:TracePage['coverage']};
 export type SessionDetail={id:string;traces:TraceSummary[];coverage:string};
+// 数据源开关：live=内网Langfuse实时（默认），export=本地data目录离线导出。
+// 通过 ?source= 逐请求带给服务端；选择保存在浏览器，切换时清空Trace缓存并广播。
+export type DataSource='live'|'export';
+const SOURCE_KEY='agent-tuning-data-source';
+const sourceListeners=new Set<(source:DataSource)=>void>();
+function readSource():DataSource{try{return localStorage.getItem(SOURCE_KEY)==='export'?'export':'live'}catch{return 'live'}}
+let currentSource:DataSource=readSource();
+export function getDataSource():DataSource{return currentSource}
+export function setDataSource(source:DataSource){if(source===currentSource)return;currentSource=source;try{localStorage.setItem(SOURCE_KEY,source)}catch{/* 隐私模式下仅本次会话生效 */}cache.clear();pending.clear();sourceListeners.forEach(listener=>listener(source));}
+export function useDataSource():[DataSource,(source:DataSource)=>void]{const [source,setSource]=useState(currentSource);useEffect(()=>{const sync=()=>{const next=readSource();if(next!==currentSource){currentSource=next;cache.clear();pending.clear();sourceListeners.forEach(listener=>listener(next));}setSource(currentSource)};sync();sourceListeners.add(sync);window.addEventListener('storage',sync);return()=>{sourceListeners.delete(sync);window.removeEventListener('storage',sync)}},[]);return [source,setDataSource];}
+function withSource(path:string):string{if(currentSource==='live')return path;return path+(path.includes('?')?'&':'?')+'source='+currentSource;}
 const cache=new Map<string,RealTrace>();const pending=new Map<string,Promise<RealTrace>>();
-export async function request<T>(path:string,signal?:AbortSignal):Promise<T>{const response=await fetch('/api/local-data/'+path,{signal});let data;try{data=await response.json()}catch{throw new Error('本地数据接口未返回JSON，请确认通过npm run dev或npm run preview启动。')}if(!response.ok)throw new Error(data.error??'读取导出数据失败');return data;}
+export async function request<T>(path:string,signal?:AbortSignal):Promise<T>{const response=await fetch('/api/local-data/'+withSource(path),{signal});let data;try{data=await response.json()}catch{throw new Error('本地数据接口未返回JSON，请确认通过npm run dev或npm run preview启动。')}if(!response.ok)throw new Error(data.error??'读取导出数据失败');return data;}
 export function cachedTrace(id:string){return cache.get(id)}
-export function loadTrace(id:string,refresh=false):Promise<RealTrace>{if(!refresh&&cache.has(id))return Promise.resolve(cache.get(id)!);if(pending.has(id))return pending.get(id)!;const promise=request<RealTrace>('traces/'+encodeURIComponent(id)).then(trace=>{cache.set(id,trace);if(cache.size>8)cache.delete(cache.keys().next().value!);return trace}).finally(()=>pending.delete(id));pending.set(id,promise);return promise;}
-export function useTrace(id:string){const [trace,setTrace]=useState<RealTrace|undefined>(()=>cache.get(id));const [error,setError]=useState('');const [attempt,setAttempt]=useState(0);useEffect(()=>{let cancelled=false;setError('');setTrace(cache.get(id));if(!id)return;loadTrace(id,attempt>0).then(value=>{if(!cancelled)setTrace(value)}).catch(reason=>{if(!cancelled)setError(String(reason.message??reason))});return()=>{cancelled=true}},[id,attempt]);return {trace,error,retry:()=>setAttempt(n=>n+1)};}
+export function loadTrace(id:string,refresh=false):Promise<RealTrace>{const key=currentSource+':'+id;if(!refresh&&cache.has(key))return Promise.resolve(cache.get(key)!);if(pending.has(key))return pending.get(key)!;const promise=request<RealTrace>('traces/'+encodeURIComponent(id)).then(trace=>{cache.set(key,trace);if(cache.size>8)cache.delete(cache.keys().next().value!);return trace}).finally(()=>pending.delete(key));pending.set(key,promise);return promise;}
+export function useTrace(id:string){const [trace,setTrace]=useState<RealTrace|undefined>(()=>cache.get(currentSource+':'+id));const [error,setError]=useState('');const [attempt,setAttempt]=useState(0);const [source]=useDataSource();useEffect(()=>{let cancelled=false;setError('');setTrace(cache.get(source+':'+id));if(!id)return;loadTrace(id,attempt>0).then(value=>{if(!cancelled)setTrace(value)}).catch(reason=>{if(!cancelled)setError(String(reason.message??reason))});return()=>{cancelled=true}},[id,attempt,source]);return {trace,error,retry:()=>setAttempt(n=>n+1)};}
 export const recordText = (value: unknown) => readRecordText(value);
 export const contentText = (value: unknown) => readContentText(value);
 export const roleOf = (message: Record<string, unknown>) => readRoleOf(message);

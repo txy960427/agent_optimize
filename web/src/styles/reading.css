@@ -1,30 +1,15 @@
-/* One reading system for chapter openings, long-form text and local contents. */
+/* One reading system for chapter openings, long-form text and local contents.
+   Frame width, alignment and rail visibility belong to layout.css only. */
 .reading-page,
 .overview-main.home-focused.reading-page {
-  --reading-measure: 43em;
   --reading-ink: #343e4d;
   --reading-muted: #606c7d;
   --reading-title: #263348;
-  max-width: 1320px;
   min-width: 0;
-  margin: 0 auto;
-  padding: 28px 40px 60px;
 }
 .reading-layout.course-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 176px;
-  gap: 32px;
-  max-width: 1320px;
-  padding: 28px 40px 60px;
-  margin: 0 auto;
   background: transparent;
   align-items: start;
-}
-.reading-layout > .reading-page {
-  padding: 0;
-  margin: 0;
-  max-width: none;
-  width: 100%;
 }
 .reading-header {
   margin: 0;
@@ -50,7 +35,6 @@
   overflow-wrap: anywhere;
 }
 .reading-header .reading-lead {
-  max-width: var(--reading-measure);
   margin: 0;
   color: var(--reading-muted);
   font-size: 16px;
@@ -71,7 +55,6 @@
 }
 .reading-page > :is(.preface-section, .article-section) > p,
 .reading-page .preface-section-heading p {
-  max-width: var(--reading-measure);
   margin: 0 0 14px;
   font-size: 16px;
   line-height: 1.8;
@@ -79,9 +62,6 @@
   overflow-wrap: anywhere;
 }
 .reading-page :is(h1, h2, h3)[tabindex="-1"]:focus { outline: none; }
-.reading-page :is(.preface-purpose-goals, .preface-concepts, .preface-usage-links, .preface-scope-list) {
-  max-width: 880px;
-}
 .reading-page .preface-purpose-goals { gap: 20px 32px; margin: 20px 0; }
 .reading-page .preface-purpose-goals > div { min-width: 0; }
 .reading-page .preface-purpose-goals dt { font-size: 16px; color: var(--reading-title); }
@@ -92,17 +72,8 @@
 .reading-page .preface-usage-links a > span { min-width: 0; }
 .reading-page .preface-next { padding-top: 28px; }
 .reading-page .overview-map-section { margin-top: 32px; }
-.reading-layout > .article-toc {
-  display: flex;
-  position: sticky;
-  top: 96px;
-  margin: 0;
-  padding: 0 0 0 16px;
-  gap: 6px;
-  min-width: 0;
-  font-size: 12px;
-}
-.reading-layout > .article-toc > p { margin: 0 0 8px; font-size: 12px; color: #536985; }
+/* Rail geometry lives in layout.css; here only the link look. */
+.reading-layout > .article-toc > p { color: #536985; }
 .reading-layout > .article-toc > a {
   display: block;
   padding: 6px 8px;
@@ -115,7 +86,6 @@
 
 /* Supporting material remains readable beside the article's 16px prose. */
 .reading-page .simple-table {
-  max-width: var(--reading-measure);
   margin: 20px 0 24px;
   font-size: 15px;
   line-height: 1.75;
@@ -142,7 +112,6 @@
 
 /* File-tree density: one text scale, small indent steps, one selected row. */
 .app-content:has(.reading-page) { background: #fcfdff; }
-.reading-page :is(.preface-purpose-goals, .preface-scope-list, .preface-usage-links) { max-width: var(--reading-measure); }
 .app-sidebar {
   --directory-text: #4b5565;
   --directory-muted: #6c7685;
@@ -275,8 +244,6 @@
 .app-sidebar .sidebar-children > a[aria-current="location"] { background: var(--directory-selected); color: #35558b; }
 .app-sidebar :is(a[aria-current="page"], a[aria-current="location"]) { font-weight: 500; }
 .app-sidebar .sidebar-planned-topics { margin: 5px 0 6px 49px; gap: 7px; color: var(--directory-muted); }
-@media (min-width: 901px) { .app-shell { grid-template-columns: 240px minmax(0, 1fr); } }
-@media (max-width: 900px) { .app-sidebar { width: 272px; } }
 @media (hover: none) {
   .app-sidebar .sidebar-chapter-row,
   .app-sidebar .sidebar-lesson-row,
@@ -284,20 +251,11 @@
   .app-sidebar .sidebar-link { min-height: 36px; }
 }
 
-@media (max-width: 1250px) {
-  .reading-layout.course-layout { grid-template-columns: minmax(0, 1fr); }
-  .reading-layout > .article-toc { display: none; }
-}
+/* Structure tiers live in layout.css (@container canvas); only typography scales down here. */
 @media (max-width: 1050px) {
-  .reading-page, .overview-main.home-focused.reading-page,
-  .reading-layout.course-layout { padding: 28px 32px 56px; }
-  .reading-layout > .reading-page { padding: 0; }
   .reading-header h1 { font-size: 26px; }
 }
 @media (max-width: 760px) {
-  .reading-page, .overview-main.home-focused.reading-page,
-  .reading-layout.course-layout { padding: 28px 22px 48px; }
-  .reading-layout > .reading-page { padding: 0; }
   .reading-header h1 { font-size: 25px; }
   .reading-header { padding-bottom: 0; }
   .reading-header .reading-lead,
@@ -313,9 +271,6 @@
   .reading-page .preface-usage-links a > svg { margin-left: auto; }
 }
 @media (max-width: 400px) {
-  .reading-page, .overview-main.home-focused.reading-page,
-  .reading-layout.course-layout { padding: 24px 18px 44px; }
-  .reading-layout > .reading-page { padding: 0; }
   .reading-header h1 { font-size: 24px; }
   .reading-page > :is(.preface-section, .article-section) h2 { font-size: 19px; }
 }

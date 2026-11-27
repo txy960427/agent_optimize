@@ -1,0 +1,117 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { localDataPlugin } from '../../server/plugin.mjs';
+import { LangfuseApiError } from '../../server/langfuse-client.mjs';
+
+// 把 connect 中间件包成可await的调用，模拟 Vite 的 req/res。
+function harness(plugin, store) {
+  let handler;
+  const server = { middlewares: { use: (fn) => { handler = fn; } } };
+  plugin.configureServer(server);
+  return async (path, method = 'GET') => {
+    const res = {
+      statusCode: 200, headers: {}, body: '',
+      setHeader(k, v) { this.headers[k] = v; },
+      end(payload) { if (payload != null) this.body = String(payload); },
+    };
+    let passed = false;
+    await handler({ url: path, method }, res, () => { passed = true; });
+    let json = null;
+    try { json = JSON.parse(res.body); } catch { /* 非JSON */ }
+    return { status: res.statusCode, headers: res.headers, body: res.body, json, passed };
+  };
+}
+
+const fakeStore = (overrides = {}) => ({
+  load: async () => ({ manifest: { mode: 'langfuse-live', traceCount: 3 }, records: new Map(), cases: [] }),
+  list: async () => ({ items: [], total: 0 }),
+  sessions: async () => ({ items: [], total: 0 }),
+  session: async (id) => (id === 's1' ? { id, traces: [] } : null),
+  detail: async (id) => (id === 't1' ? { id, observations: [] } : null),
+  raw: async (id) => (id === 't1' ? { id: 't1', observations: [] } : null),
+  guideExample: async () => null,
+  ...overrides,
+});
+
+test('注入store时路由到该store，manifest反映数据来源', async () => {
+  const call = harness(localDataPlugin({ store: fakeStore() }));
+  const manifest = await call('/api/local-data/manifest');
+  assert.equal(manifest.status, 200);
+  assert.equal(manifest.json.mode, 'langfuse-live');
+  const traces = await call('/api/local-data/traces?pageSize=2');
+  assert.equal(traces.status, 200);
+  assert.equal(traces.json.total, 0);
+});
+
+test('raw路由优先使用store.raw，缺失时404', async () => {
+  const call = harness(localDataPlugin({ store: fakeStore() }));
+  const raw = await call('/api/local-data/traces/t1/raw');
+  assert.equal(raw.status, 200);
+  assert.equal(raw.json.id, 't1');
+  assert.equal((await call('/api/local-data/traces/none/raw')).status, 404);
+  assert.equal((await call('/api/local-data/traces/none')).status, 404);
+  assert.equal((await call('/api/local-data/sessions/none')).status, 404);
+});
+
+test('写方法405，未知路由404，非API路径放行', async () => {
+  const call = harness(localDataPlugin({ store: fakeStore() }));
+  assert.equal((await call('/api/local-data/traces', 'POST')).status, 405);
+  assert.equal((await call('/api/local-data/nope')).status, 404);
+  assert((await call('/other/path')).passed);
+});
+
+test('Langfuse错误按类型映射状态码：凭据502、网络503、超时504', async () => {
+  const failing = (error) => fakeStore({ load: async () => { throw error; } });
+  const auth = harness(localDataPlugin({ store: failing(new LangfuseApiError('凭据无效', { kind: 'auth', status: 401 })) }));
+  assert.equal((await auth('/api/local-data/manifest')).status, 502);
+  const network = harness(localDataPlugin({ store: failing(new LangfuseApiError('无法连接', { kind: 'network', retryable: true })) }));
+  assert.equal((await network('/api/local-data/manifest')).status, 503);
+  const timeout = harness(localDataPlugin({ store: failing(new LangfuseApiError('超时', { kind: 'timeout', retryable: true })) }));
+  assert.equal((await timeout('/api/local-data/manifest')).status, 504);
+});
+
+test('错误响应不回显密钥', async () => {
+  const secret = 'sk-lf-super-secret';
+  const store = fakeStore({ load: async () => { throw new LangfuseApiError('凭据无效，请核对 .env 配置。', { kind: 'auth' }); } });
+  const call = harness(localDataPlugin({ store, config: { langfuse: { secretKey: secret, publicKey: 'pk' } } }));
+  const result = await call('/api/local-data/manifest');
+  assert(!result.body.includes(secret));
+});
+
+test('data目录与.env禁止直接文件访问', async () => {
+  const call = harness(localDataPlugin({ store: fakeStore() }));
+  assert.equal((await call('/data/traces.json')).status, 403);
+  assert.equal((await call('/@fs/F:/agent_optimize/data/traces.json')).status, 403);
+});
+
+test('?source=live|export 运行时切换数据源，默认跟随配置', async () => {
+  const live = fakeStore({ load: async () => ({ manifest: { mode: 'langfuse-live', traceCount: 3 }, records: new Map(), cases: [] }) });
+  const offline = fakeStore({ load: async () => ({ manifest: { mode: 'local-export', traceCount: 100 }, records: new Map(), cases: [] }) });
+  const plugin = localDataPlugin({
+    config: { dataSource: 'live', langfuse: {} },
+    stores: { live, export: offline },
+  });
+  const call = harness(plugin);
+  assert.equal((await call('/api/local-data/manifest')).json.mode, 'langfuse-live');
+  assert.equal((await call('/api/local-data/manifest?source=export')).json.mode, 'local-export');
+  assert.equal((await call('/api/local-data/manifest?source=live')).json.mode, 'langfuse-live');
+  // source 参数只影响数据源选择，不透传给查询过滤。
+  const sessions = await call('/api/local-data/sessions?source=export&pageSize=2');
+  assert.equal(sessions.status, 200);
+  // 非法 source 值明确报错，不静默回退。
+  const bad = await call('/api/local-data/manifest?source=mock');
+  assert.equal(bad.status, 400);
+  assert.match(bad.json.error, /source/);
+});
+
+test('sources路由列出可用数据源与当前默认', async () => {
+  const plugin = localDataPlugin({
+    config: { dataSource: 'live', langfuse: {} },
+    stores: { live: fakeStore(), export: fakeStore() },
+  });
+  const call = harness(plugin);
+  const result = await call('/api/local-data/sources');
+  assert.equal(result.status, 200);
+  assert.equal(result.json.default, 'live');
+  assert.deepEqual(result.json.available, ['live', 'export']);
+});

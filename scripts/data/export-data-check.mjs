@@ -25,7 +25,8 @@ const keyword=await store.list(new URLSearchParams({q:'open_app',mode:'keyword',
 assert.equal((await store.list(new URLSearchParams({q:'no-such-record-unique-893251',mode:'keyword',scope:'all'}))).total,0);
 assert.equal((await store.list(new URLSearchParams({case:data.cases[0].id}))).total,2);
 assert.equal((await store.list(new URLSearchParams({from:'2099-01-01'}))).total,0);
-const http=await fetch('http://127.0.0.1:4173/api/local-data/traces?pageSize=2');assert(http.ok);const page=await http.json();assert.equal(page.items.length,2);assert(!('observations'in page.items[0]));
-assert.equal((await fetch('http://127.0.0.1:4173/api/local-data/traces/no-such-trace')).status,404);assert.equal((await fetch('http://127.0.0.1:4173/api/local-data/traces',{method:'POST'})).status,405);
-const raw=await fetch('http://127.0.0.1:4173/api/local-data/traces/'+first.id+'/raw');assert.deepEqual(await raw.json(),data.records.get(first.id).raw);
+// HTTP 层显式指定 source=export：本验收针对离线导出，不受运行中服务默认数据源影响。
+const http=await fetch('http://127.0.0.1:4173/api/local-data/traces?pageSize=2&source=export');assert(http.ok);const page=await http.json();assert.equal(page.items.length,2);assert(!('observations'in page.items[0]));
+assert.equal((await fetch('http://127.0.0.1:4173/api/local-data/traces/no-such-trace?source=export')).status,404);assert.equal((await fetch('http://127.0.0.1:4173/api/local-data/traces?source=export',{method:'POST'})).status,405);
+const raw=await fetch('http://127.0.0.1:4173/api/local-data/traces/'+first.id+'/raw?source=export');assert.deepEqual(await raw.json(),data.records.get(first.id).raw);
 console.log(JSON.stringify({passed:true,traces:100,nonEmptySessions:34,missingSessionTraces:data.manifest.tracesWithoutSession,observations:2151,mainLoops:loops,primaryModels,unclassified,allRecordsPreserved:true,noFabricatedPhase5:true,auxiliaryModelSeparated:true,caseDuplicatesMerged:true,pagination:true,exactIdLookup:true,keywordCoverage:true,readOnlyHttp:true},null,2));

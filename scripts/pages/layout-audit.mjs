@@ -33,6 +33,8 @@ for (const size of [{width:1920,height:1080},{width:1440,height:900},{width:1366
         actions: box('.home-entry-actions'), jump: box('.catalog-jump'),
         preview: box('.home-sop-preview, .guide-cover-scene'), spread: box('.guide-reading-spread'),
         prose: box('#internal > p'), table: box('#internal .preface-table-region'),
+        title: box('.reading-header h1'), breadcrumb: box('.reading-header > .breadcrumb'),
+        lead: box('.reading-header .reading-lead'),
       };
     });
     reports.push({name, ...size, ...metrics});
@@ -41,6 +43,12 @@ for (const size of [{width:1920,height:1080},{width:1440,height:900},{width:1366
 }
 await fs.writeFile(path.join(output,'metrics.json'), JSON.stringify(reports,null,2));
 if (process.argv.includes('--verify')) {
+  const readingPages = ['preface','course','outline','decision'];
+  for (const size of [{width:1920},{width:1440},{width:1280},{width:1100},{width:900},{width:768},{width:390},{width:320}]) {
+    const group = reports.filter(r => r.width === size.width && readingPages.includes(r.name));
+    const xs = group.map(r => r.title.x);
+    assert(Math.max(...xs) - Math.min(...xs) <= 1, `Cross-page prose left edge jumps at ${size.width}px: ${JSON.stringify(group.map(r=>[r.name,r.title.x]))}`);
+  }
   for (const report of reports) {
     const key = `${report.name} ${report.width}×${report.height}`;
     assert(!report.overflow, `${key}: document overflow`);
@@ -53,11 +61,17 @@ if (process.argv.includes('--verify')) {
     }
     if (report.name === 'preface') {
       assert(Math.abs(report.prose.x-report.table.x) <= 1, `${key}: table and prose have different left edges`);
-      assert(Math.abs(report.prose.width-report.table.width) <= 1, `${key}: table extends outside reading column`);
+      assert(report.table.width >= report.prose.width - 1, `${key}: wide table narrower than prose column`);
+      assert(report.table.x + report.table.width <= report.main.x + report.main.width + 1, `${key}: table breaks out of the frame`);
     }
-    if (report.width >= 1100 && !['home1','home2','cases'].includes(report.name)) {
-      assert(report.sidebar.width >= 224 && report.sidebar.width <= 240, `${key}: desktop reading sidebar width`);
-    } else assert(report.sidebar.visibility === 'hidden', `${key}: sidebar occupies home, investigation or small screen`);
+    if (['preface','course','outline','decision'].includes(report.name)) {
+      assert(Math.abs(report.title.x - report.breadcrumb.x) <= 1, `${key}: title and breadcrumb misaligned`);
+      assert(Math.abs(report.title.x - report.lead.x) <= 1, `${key}: title and lead misaligned`);
+      assert(report.lead.width <= 700, `${key}: prose line length beyond measure: ${report.lead.width}`);
+    }
+    if (report.width >= 1100 && !['home1','home2'].includes(report.name)) {
+      assert(report.sidebar.width >= 224 && report.sidebar.width <= 240, `${key}: desktop reading/practice sidebar width`);
+    } else assert(report.sidebar.visibility === 'hidden', `${key}: sidebar occupies home or small screen`);
   }
   await page.setViewportSize({width:390,height:844});
   await page.goto('http://127.0.0.1:4173/#/preface?section=chapter-guide');
@@ -83,7 +97,8 @@ if (process.argv.includes('--verify')) {
   assert.equal(await page.locator('.app-content').getAttribute('inert'),null,'Desktop content remains inert after resize');
   for (const width of [1440,390]) {
     await page.setViewportSize({width,height:width===1440?900:844});
-    for(const route of ['/?home=1','/?home=2','/cases']) {
+    // 首页仍是抽屉式目录。
+    for(const route of ['/?home=1','/?home=2']) {
       await page.goto('http://127.0.0.1:4173/#'+route);
       const peek=page.getByRole('button',{name:'展开全书目录',exact:true});
       await peek.waitFor();
@@ -105,8 +120,14 @@ if (process.argv.includes('--verify')) {
       assert.equal(visible,width>=1100?'visible':'hidden','Reading directory did not follow viewport');
       await page.goBack();
       await page.getByRole('button',{name:'展开全书目录',exact:true}).waitFor();
-      assert.equal(await page.locator('.app-sidebar').evaluate(el=>getComputedStyle(el).visibility),'hidden','Returning to home or investigation did not collapse directory');
+      assert.equal(await page.locator('.app-sidebar').evaluate(el=>getComputedStyle(el).visibility),'hidden','Returning to home did not collapse directory');
     }
+    // 实操页目录固定：桌面常显，小屏走移动端抽屉。
+    await page.goto('http://127.0.0.1:4173/#/cases');
+    await page.locator('#main').waitFor();
+    const practiceVisible=await page.locator('.app-sidebar').evaluate(el=>getComputedStyle(el).visibility);
+    assert.equal(practiceVisible,width>=1100?'visible':'hidden','Practice directory must stay pinned on desktop');
+    assert.equal(await page.locator('.navigation-peek').count(),0,'Practice must not use the peek drawer');
   }
   await page.goto('http://127.0.0.1:4173/#/cases');
   const investigation=await page.evaluate(async()=>{
@@ -124,20 +145,21 @@ if (process.argv.includes('--verify')) {
       await workspace.goto(`http://127.0.0.1:4173/#/${name}/${investigation.id}`,{waitUntil:'networkidle'});
       await workspace.locator(name==='work'?'main.pt-work,main.real-workspace':'main.real-findings').waitFor();
       assert.equal(await workspace.locator('.not-found').count(),0,'Stored investigation did not load');
-      const peek=workspace.getByRole('button',{name:'展开全书目录',exact:true});
-      await peek.waitFor();
-      assert.equal(await workspace.locator('.app-sidebar').evaluate(el=>getComputedStyle(el).visibility),'hidden');
+      // 实操工作区目录同样固定：桌面常显、无peek抽屉。
+      const pinned=await workspace.locator('.app-sidebar').evaluate(el=>getComputedStyle(el).visibility);
+      assert.equal(pinned,width>=1100?'visible':'hidden','Workspace directory must stay pinned on desktop');
+      assert.equal(await workspace.locator('.navigation-peek').count(),0,'Workspace must not use the peek drawer');
       const recordBefore=await workspace.evaluate(()=>JSON.parse(localStorage.getItem('agent-tuning-real-export-v1')).investigations[0]);
       assert.equal(recordBefore.id,investigation.id,'Active record is missing');
-      const before=await workspace.locator('.app-content').boundingBox();
-      await peek.click();
-      await workspace.getByRole('dialog',{name:'全书目录与实操'}).waitFor();
-      const after=await workspace.locator('.app-content').boundingBox();
-      assert.equal(after.width,before.width,'Opening directory resized actual investigation');
-      await workspace.keyboard.press('Escape');
+      if(width>=1100){
+        await workspace.locator('.app-sidebar').getByRole('link',{name:'调优定位实操—langfuse',exact:true}).click();
+        await workspace.locator('main.pt-cases').waitFor();
+        await workspace.goBack();
+        await workspace.locator(name==='work'?'main.pt-work,main.real-workspace':'main.real-findings').waitFor();
+      }
       const recordAfter=await workspace.evaluate(()=>JSON.parse(localStorage.getItem('agent-tuning-real-export-v1')).investigations[0]);
-      assert.deepEqual(recordAfter,recordBefore,'Directory changed the actual investigation record');
-      if(width===1440)await workspace.screenshot({path:path.join(output,name+'-directory-collapsed.png')});
+      assert.deepEqual(recordAfter,recordBefore,'Directory navigation changed the actual investigation record');
+      if(width===1440)await workspace.screenshot({path:path.join(output,name+'-directory-pinned.png')});
     }
   }
   } finally { await workspace.close(); }
@@ -152,7 +174,7 @@ if (process.argv.includes('--verify')) {
   const contrast = (a,b) => {const x=luminance(colors[a]),y=luminance(colors[b]);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05)};
   const contrasts=Object.fromEntries([['primary','panel'],['ink','panel'],['muted','panel'],['teal-ink','teal-wash'],['amber-ink','amber-wash']].map(([a,b])=>[a+'/'+b,+contrast(a,b).toFixed(2)]));
   for(const [name,ratio] of Object.entries(contrasts)) assert(ratio>=4.5,`${name}: contrast ${ratio}`);
-  const result={passed:true,viewports:reports.length/pages.length,pages:pages.map(([name])=>name),desktopHeroesFit:true,entriesAboveFold:true,readingTableAlignment:true,keyboardTableScroll:true,drawerFocusAndResize:true,homeAndPracticeDefaultCollapsed:true,overlayWithoutCanvasShift:true,readingAndBackNavigation:true,actualInvestigationPreserved:true,contrasts};
+  const result={passed:true,viewports:reports.length/pages.length,pages:pages.map(([name])=>name),desktopHeroesFit:true,entriesAboveFold:true,readingTableAlignment:true,keyboardTableScroll:true,drawerFocusAndResize:true,homeDefaultCollapsed:true,practiceDirectoryPinned:true,overlayWithoutCanvasShift:true,readingAndBackNavigation:true,actualInvestigationPreserved:true,contrasts};
   await fs.writeFile(path.join(output,'result.json'),JSON.stringify(result,null,2));
   console.log(JSON.stringify(result,null,2));
 } else console.log(`Recorded ${reports.length} page/viewports in ${output}`);

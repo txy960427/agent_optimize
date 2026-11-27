@@ -82,11 +82,108 @@
   padding: 8px;
   cursor: pointer;
 }
-.app-shell.practice-shell.navigation-overlay {
-  display: block;
+/* 实操台与指南同构：左侧目录固定，右侧内容自适应。
+   头部实际高度56px，shell与sidebar用同一变量对齐sticky偏移。 */
+.app-shell.practice-shell {
+  display: grid;
+  grid-template-columns: var(--nav-width) minmax(0, 1fr);
   min-height: calc(100dvh - 56px);
   --header-height: 56px;
   background: #f5f6f8;
+}
+.practice-shell > .app-sidebar {
+  top: 56px;
+  height: calc(100dvh - 56px);
+  background: #f0f3f8;
+  border-right: 1px solid #dce1e8;
+}
+/* 右上角数据源开关：实时内网 ⇄ 本地导出 */
+.pt-source-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid #3b506d;
+  border-radius: 7px;
+  background: #1d3252;
+}
+.pt-source-switch button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: #aebed4;
+  font-size: 11px;
+  padding: 4px 9px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.pt-source-switch button:hover {
+  color: #e7eef9;
+}
+.pt-source-switch button.active {
+  background: #2e65d3;
+  color: #fff;
+}
+.pt-source-switch button:focus-visible {
+  outline: 2px solid #7ea4e8;
+  outline-offset: 1px;
+}
+@media (max-width: 1099px) {
+  .app-shell.practice-shell {
+    display: block;
+  }
+}
+.pt-source-label-short {
+  display: none;
+}
+@media (max-width: 600px) {
+  .pt-source-switch button {
+    padding: 4px 6px;
+    font-size: 10px;
+  }
+  .pt-source-label {
+    display: none;
+  }
+  .pt-source-label-short {
+    display: inline;
+  }
+  .practice-header .header-right {
+    gap: 6px;
+    min-width: 0;
+  }
+  .practice-header .pt-history-trigger {
+    font-size: 10px;
+    gap: 4px;
+    padding: 8px 3px;
+  }
+}
+@media (max-width: 380px) {
+  .site-header.practice-header {
+    gap: 8px;
+  }
+  .site-header.practice-header .brand {
+    font-size: 12px;
+    min-width: 0;
+    overflow: hidden;
+  }
+  .site-header.practice-header .brand > span:last-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .site-header.practice-header .brand-mark {
+    width: 26px;
+    height: 26px;
+    flex-shrink: 0;
+  }
+  .pt-source-switch button {
+    padding: 4px 5px;
+  }
+  .pt-source-switch button svg {
+    display: none;
+  }
 }
 .practice-shell > .app-content {
   min-width: 0;
@@ -301,6 +398,171 @@
   color: #667284;
   font-size: 11px;
 }
+/* Langfuse 风格组合筛选栏：时间预设优先，维度字段其次，条件可组合可一键清除。 */
+.pt-filterbar {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  background: #fff;
+  border: 1px solid #dce1e8;
+  border-radius: 8px;
+}
+.pt-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.pt-time-presets {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  background: #f1f3f6;
+  border: 1px solid #dce1e8;
+  border-radius: 7px;
+}
+.pt-time-presets button {
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: #4e5d73;
+  font-size: 12px;
+  padding: 5px 11px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.pt-time-presets button:hover {
+  color: #2456b8;
+}
+.pt-time-presets button.active {
+  background: #fff;
+  color: #2456b8;
+  font-weight: 600;
+  box-shadow: 0 1px 3px #182b5014;
+}
+.pt-date-range {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #667284;
+  font-size: 12px;
+}
+.pt-date-range input {
+  border: 1px solid #dce1e8;
+  border-radius: 5px;
+  padding: 5px 7px;
+  font-size: 12px;
+  color: #34425a;
+  background: #fff;
+}
+.pt-status-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #667284;
+}
+.pt-status-filter select {
+  border: 1px solid #dce1e8;
+  border-radius: 5px;
+  padding: 5px 7px;
+  font-size: 12px;
+  color: #34425a;
+  background: #fff;
+}
+.pt-filter-reset {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 0;
+  background: transparent;
+  color: #667284;
+  font-size: 12px;
+  padding: 6px 4px;
+  cursor: pointer;
+}
+.pt-filter-reset:hover {
+  color: #b53743;
+}
+.pt-filter-fields {
+  border-top: 1px solid #edf0f5;
+  padding-top: 10px;
+}
+.pt-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex: 1 1 200px;
+  min-width: 170px;
+  font-size: 12px;
+  color: #667284;
+}
+.pt-field:first-child {
+  flex: 2 1 260px;
+}
+.pt-field > span {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.pt-field input {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid #dce1e8;
+  border-radius: 5px;
+  padding: 6px 9px;
+  font-size: 12px;
+  color: #253043;
+  background: #fff;
+}
+.pt-field input:focus-visible,
+.pt-date-range input:focus-visible,
+.pt-status-filter select:focus-visible {
+  outline: 2px solid #2e65d3;
+  outline-offset: 0;
+  border-color: #2e65d3;
+}
+.pt-filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 10px;
+}
+.pt-filter-chips button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid #a8bee9;
+  border-radius: 999px;
+  background: #edf3ff;
+  color: #2456b8;
+  font-size: 11px;
+  padding: 3px 10px;
+  cursor: pointer;
+}
+.pt-filter-chips button:hover {
+  background: #e0eaff;
+}
+.pt-list-meta {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 16px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid #dce1e8;
+  font-size: 11px;
+  color: #667284;
+}
+.pt-row-error {
+  font-style: normal;
+  color: #b53743;
+  background: #fcebed;
+  border-radius: 4px;
+  padding: 1px 6px;
+  font-size: 10px;
+}
 .pt-list-tabs {
   display: flex;
   gap: 18px;
@@ -333,6 +595,8 @@
   background: #fff;
   border: 1px solid #dce1e8;
   border-top: 0;
+  border-radius: 0 0 8px 8px;
+  overflow: hidden;
 }
 .pt-session-columns,
 .pt-session-row {
@@ -1759,7 +2023,7 @@
     font-size: 11px;
     padding: 8px 3px;
   }
-  .app-shell.practice-shell.navigation-overlay {
+  .app-shell.practice-shell {
     grid-template-columns: 1fr;
   }
   .practice-shell > .app-content {
@@ -1813,6 +2077,23 @@
   .pt-query > .pt-filter-button {
     font-size: 10px;
     padding-left: 8px;
+  }
+  .pt-filterbar {
+    padding: 10px;
+    gap: 8px;
+  }
+  .pt-time-presets {
+    flex-wrap: wrap;
+  }
+  .pt-time-presets button {
+    font-size: 11px;
+    padding: 4px 8px;
+  }
+  .pt-field {
+    flex-basis: 100%;
+  }
+  .pt-list-meta {
+    font-size: 10px;
   }
   .pt-list-tabs {
     gap: 12px;

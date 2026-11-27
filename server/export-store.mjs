@@ -3,6 +3,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { contentText, messagesOf, roleOf } from './message-text.mjs';
+import { filterSummaries, paginate, groupSessions, autoMode } from './trace-queries.mjs';
 export { contentText, messagesOf, roleOf };
 
 export const defaultDataDirectory=fileURLToPath(new URL('../data/',import.meta.url));
@@ -63,38 +64,23 @@ export function createExportStore(dataDirectory=defaultDataDirectory){
    }
    const summaries=[...records.values()].map(entry=>{
     const t=entry.raw;const input=latest(t.input,'user');const output=latest(t.output,'assistant');const errors=t.observations.filter(o=>o.level==='ERROR').length;const warnings=t.observations.filter(o=>o.level==='WARNING').length;
-    return {id:t.id,sessionId:t.sessionId??'',name:t.name??'',startTime:t.timestamp??t.observations[0]?.startTime??'',duration:Number.isFinite(t.latency)?t.latency:null,input:clip(input),output:clip(output),inputSummaryTruncated:input.length>900,outputSummaryTruncated:output.length>900,observationCount:t.observations.length,loopCount:entry.mapping.loops.length,generationCount:t.observations.filter(o=>o.type==='GENERATION').length,errorCount:errors,warningCount:warnings,caseIds:cases.filter(c=>c.traceIds.includes(t.id)).map(c=>c.id),sources:entry.origins.map(o=>o.file)};
+    return {id:t.id,sessionId:t.sessionId??'',name:t.name??'',startTime:t.timestamp??t.observations[0]?.startTime??'',duration:Number.isFinite(t.latency)?t.latency:null,input:clip(input),output:clip(output),inputSummaryTruncated:input.length>900,outputSummaryTruncated:output.length>900,userId:t.userId??'',observationCount:t.observations.length,loopCount:entry.mapping.loops.length,generationCount:t.observations.filter(o=>o.type==='GENERATION').length,errorCount:errors,warningCount:warnings,caseIds:cases.filter(c=>c.traceIds.includes(t.id)).map(c=>c.id),sources:entry.origins.map(o=>o.file)};
    }).sort((a,b)=>b.startTime.localeCompare(a.startTime));
    const manifest={version:nextSignature,traceCount:records.size,sessionCount:new Set(summaries.map(t=>t.sessionId).filter(Boolean)).size,tracesWithoutSession:summaries.filter(t=>!t.sessionId).length,observationCount:[...records.values()].reduce((n,t)=>n+t.raw.observations.length,0),errorCount:summaries.reduce((n,t)=>n+t.errorCount,0),earliest:summaries.at(-1)?.startTime,latest:summaries[0]?.startTime,sources,conflicts,caseCount:cases.length,mode:'local-export'};
    cached={records,summaries,cases,manifest};signature=nextSignature;return cached;
   })();try{return await pending}finally{pending=undefined}
  }
  async function list(query,all=false){
-  const store=await load();const q=(query.get('q')??'').trim().toLowerCase();const mode=query.get('mode')??'keyword';const scope=query.get('scope')??'summary';const selectedCase=query.get('case');const from=query.get('from');const to=query.get('to');const status=query.get('status');let hits=new Map();
-  const items=store.summaries.filter(summary=>{
-   if(selectedCase&&!summary.caseIds.includes(selectedCase))return false;
-   if(status==='error'&&!summary.errorCount)return false;
-   const localDay=new Date(new Date(summary.startTime).getTime()+8*3600000).toISOString().slice(0,10);if(from&&localDay<from||to&&localDay>to)return false;
-   if(!q)return true;
-   if(mode==='session')return summary.sessionId.toLowerCase()===q||summary.id.toLowerCase()===q;
-   const raw=store.records.get(summary.id).raw;
-   const fields=[['trace.id',raw.id],['trace.name',raw.name],['trace.input',raw.input],['trace.output',raw.output]];
-   if(scope==='all')for(const o of raw.observations)fields.push([`observation:${o.id}.name`,o.name],[`observation:${o.id}.input`,o.input],[`observation:${o.id}.output`,o.output],[`observation:${o.id}.statusMessage`,o.statusMessage]);
-   for(const [field,value]of fields){const text=str(value);const index=text.toLowerCase().indexOf(q);if(index>=0){hits.set(summary.id,{field,snippet:(index>60?'…':'')+text.slice(Math.max(0,index-60),index+q.length+100)+(index+q.length+100<text.length?'…':'')});return true;}}return false;
-  });
-  const finite=(value,fallback)=>Number.isFinite(Number(value))&&Number(value)>0?Math.floor(Number(value)):fallback;const pageSize=Math.min(30,finite(query.get('pageSize'),15));const pages=Math.max(1,Math.ceil(items.length/pageSize));const page=Math.min(pages,finite(query.get('page'),1));
-  return {items:(all?items:items.slice((page-1)*pageSize,page*pageSize)).map(t=>({...t,match:hits.get(t.id)})),total:items.length,page,pageSize,pages,manifest:store.manifest,cases:store.cases.map(({analysis,...c})=>c),coverage:{scope:scope==='all'?'Trace与全部Observation的名称、输入、输出和状态信息':'Trace的名称、原始输入与原始输出',scanned:store.summaries.length,timezone:'Asia/Shanghai'}};
+  const store=await load();const scope=query.get('scope')??'summary';const hits=new Map();
+  const items=filterSummaries(store.summaries,query,{rawOf:id=>store.records.get(id).raw,hits});
+  const result=paginate(items,query,{hits,manifest:store.manifest,cases:store.cases.map(({analysis,...c})=>c),coverage:{scope:scope==='all'?'Trace与全部Observation的名称、输入、输出和状态信息':'Trace的名称、原始输入与原始输出',scanned:store.summaries.length,timezone:'Asia/Shanghai'}});
+  if(all)result.items=items.map(t=>({...t,match:hits.get(t.id)}));
+  return result;
  }
  async function sessions(query){
-  const store=await load(),normalized=new URLSearchParams(query),q=(query.get('q')??'').trim();
-  if((query.get('mode')??'auto')==='auto')normalized.set('mode',/^(?:[\da-f]{32}|[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})$/i.test(q)?'session':'keyword');
-  normalized.set('scope','all');const matches=await list(normalized,true),hits=new Map(matches.items.map(t=>[t.id,t]));
-  const groups=new Map();for(const t of store.summaries){const key=t.sessionId?'session:'+t.sessionId:'trace:'+t.id;if(!groups.has(key))groups.set(key,[]);groups.get(key).push(t);}
-  const items=[...groups.values()].filter(rows=>rows.some(t=>hits.has(t.id))).filter(rows=>normalized.get('mode')==='session'&&!!q||query.get('group')!=='unassigned'||!rows[0].sessionId).filter(rows=>normalized.get('mode')==='session'&&!!q||query.get('group')!=='sessions'||!!rows[0].sessionId).map(rows=>{
-   const ordered=[...rows].sort((a,b)=>a.startTime.localeCompare(b.startTime)),matched=ordered.filter(t=>hits.has(t.id));return {id:rows[0].sessionId||rows[0].id,sessionId:rows[0].sessionId||null,traceCount:rows.length,input:ordered[0].input,latest:rows[0].startTime,errorCount:rows.reduce((n,t)=>n+t.errorCount,0),matched:matched.map(t=>({id:t.id,input:t.input,match:hits.get(t.id)?.match})),caseIds:[...new Set(rows.flatMap(t=>t.caseIds))]};
-  }).sort((a,b)=>b.latest.localeCompare(a.latest));
-  const pageSize=Math.min(30,Math.max(1,Math.floor(Number(query.get('pageSize')))||15)),pages=Math.max(1,Math.ceil(items.length/pageSize)),page=Math.min(pages,Math.max(1,Math.floor(Number(query.get('page')))||1));
-  return {items:items.slice((page-1)*pageSize,page*pageSize),total:items.length,page,pages,manifest:store.manifest,cases:matches.cases,coverage:matches.coverage};
+  const store=await load(),normalized=autoMode(query);
+  const matches=await list(normalized,true),hits=new Map(matches.items.map(t=>[t.id,t]));
+  return groupSessions(store.summaries,normalized,{hits,manifest:store.manifest,cases:matches.cases,coverage:matches.coverage});
  }
  async function session(id){const store=await load(),traces=store.summaries.filter(t=>t.sessionId===id&&id).sort((a,b)=>a.startTime.localeCompare(b.startTime));return traces.length?{id,traces,coverage:'当前导出中的完整会话；不代表内网全部运行'}:null;}
  async function detail(id){const store=await load();const entry=store.records.get(id);if(!entry)return null;const t=entry.raw;const summary=store.summaries.find(x=>x.id===id);return {...summary,rawInput:t.input,rawOutput:t.output,observations:t.observations,loops:entry.mapping.loops,requestId:entry.mapping.requestIds[0]??entry.mapping.containerIds[0]??'',deliveryId:entry.mapping.deliveryIds.at(-1)??entry.mapping.containerIds[0]??'',mapping:entry.mapping,source:{version:store.manifest.version,fingerprint:entry.fingerprint,origins:entry.origins,observationCount:t.observationCount??null,platform:'Langfuse JSON导出'},related:summary.sessionId?store.summaries.filter(x=>x.sessionId===summary.sessionId&&x.id!==id):[],caseReferences:store.cases.filter(c=>c.traceIds.includes(id))};}

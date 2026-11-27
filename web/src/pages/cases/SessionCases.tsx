@@ -4,15 +4,17 @@ import {
   ArrowRight,
   Database,
   Search,
-  SlidersHorizontal,
   GitBranch,
   Info,
   RefreshCw,
+  RotateCcw,
+  X,
 } from "lucide-react";
 import type { Investigation } from "../../domain/data";
 import {
   localTime,
   request,
+  useDataSource,
   useTrace,
   type SessionPage,
   type SessionDetail,
@@ -30,29 +32,47 @@ type Props = {
   onResume: (id: string) => void;
   go: (path: string) => void;
 };
+// 时间预设：默认最近3天（锚定最新有数据的一天）；自定义走 from/to 日期。
+const TIME_PRESETS = [
+  { id: "3", label: "最近3天" },
+  { id: "7", label: "近7天" },
+  { id: "30", label: "近30天" },
+  { id: "90", label: "近90天" },
+  { id: "custom", label: "自定义" },
+];
+const dayText = (iso: string) =>
+  iso
+    ? new Date(new Date(iso).getTime() + 8 * 3600000)
+        .toISOString()
+        .slice(5, 10)
+        .replace("-", "/")
+    : "";
 export function Cases({ params, onStart, go }: Props) {
   const sessionId = params.get("session") ?? "",
     traceId = params.get("trace") ?? "",
     q = params.get("q") ?? "",
-    group = params.get("group") ?? "sessions",
     caseId = params.get("case") ?? "";
+  const days = params.get("days") ?? "3";
   const [query, setQuery] = useState(q),
-    [mode, setMode] = useState(params.get("mode") ?? "auto"),
-    [filters, setFilters] = useState(false),
     [from, setFrom] = useState(params.get("from") ?? ""),
     [to, setTo] = useState(params.get("to") ?? ""),
+    [user, setUser] = useState(params.get("user") ?? ""),
+    [sessionQuery, setSessionQuery] = useState(params.get("sid") ?? ""),
     [status, setStatus] = useState(params.get("status") ?? "");
+  const [source] = useDataSource();
   const [data, setData] = useState<SessionPage>(),
     [session, setSession] = useState<SessionDetail>(),
     [error, setError] = useState(""),
     [loading, setLoading] = useState(true),
     [attempt, setAttempt] = useState(0);
   const searchKey = params.toString();
+  const timeMode = from || to ? "custom" : days;
   useEffect(() => {
     setQuery(q);
-    setMode(params.get("mode") ?? "auto");
     setFrom(params.get("from") ?? "");
     setTo(params.get("to") ?? "");
+    setUser(params.get("user") ?? "");
+    setSessionQuery(params.get("sid") ?? "");
     setStatus(params.get("status") ?? "");
   }, [q, searchKey]);
   useEffect(() => {
@@ -61,7 +81,7 @@ export function Cases({ params, onStart, go }: Props) {
     setError("");
     setSession(undefined);
     const queryParams = new URLSearchParams(searchKey);
-    if (!queryParams.has("group")) queryParams.set("group", "sessions");
+    queryParams.delete("view");
     request<SessionPage | SessionDetail>(
       sessionId
         ? "sessions/" + encodeURIComponent(sessionId)
@@ -80,7 +100,7 @@ export function Cases({ params, onStart, go }: Props) {
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [searchKey, sessionId, attempt]);
+  }, [searchKey, sessionId, attempt, source]);
   const selected = session
     ? (session.traces.find((t) => t.id === traceId)?.id ??
       session.traces[0]?.id ??
@@ -98,17 +118,47 @@ export function Cases({ params, onStart, go }: Props) {
     }
     go("/cases?" + next);
   }
-  function search() {
+  function applyFilters() {
     change({
       q: query.trim(),
-      mode,
-      from,
-      to,
+      user: user.trim(),
+      sid: sessionQuery.trim(),
       status,
+      // 自定义日期随查询一起生效；预设模式清掉残留的 from/to。
+      from: timeMode === "custom" ? from : "",
+      to: timeMode === "custom" ? to : "",
+      days: timeMode === "custom" || timeMode === "3" ? "" : timeMode,
       page: "1",
       session: "",
       trace: "",
     });
+  }
+  function pickTime(id: string) {
+    if (id === "custom") {
+      // 进入自定义：预填当前窗口日期，等用户改完点查询。
+      const window = data?.coverage.window;
+      const toDay = (iso: string) =>
+        new Date(new Date(iso).getTime() + 8 * 3600000 - 86400000)
+          .toISOString()
+          .slice(0, 10);
+      setFrom(
+        window ? new Date(window.fromStartTime).toISOString().slice(0, 10) : "",
+      );
+      setTo(window ? toDay(window.toStartTime) : "");
+      return;
+    }
+    setFrom("");
+    setTo("");
+    change({ days: id === "3" ? "" : id, from: "", to: "", page: "1" });
+  }
+  function resetFilters() {
+    setQuery("");
+    setUser("");
+    setSessionQuery("");
+    setStatus("");
+    setFrom("");
+    setTo("");
+    go("/cases");
   }
   function openRow(row: SessionPage["items"][number]) {
     change({
@@ -117,6 +167,11 @@ export function Cases({ params, onStart, go }: Props) {
     });
   }
   const viewing = !!sessionId || !!traceId;
+  const hasFilters = !!(q || user || sessionQuery || status || from || to || days !== "3" || caseId);
+  const window = data?.coverage.window;
+  const windowLabel = window
+    ? `${dayText(window.fromStartTime)} – ${dayText(new Date(new Date(window.toStartTime).getTime() - 86400000).toISOString())}`
+    : "";
   return (
     <main id="main" tabIndex={-1} className="pt-cases">
       {viewing ? (
@@ -127,7 +182,7 @@ export function Cases({ params, onStart, go }: Props) {
               onClick={() => change({ session: "", trace: "" })}
             >
               <ArrowLeft size={14} />
-              返回会话
+              返回列表
             </Button>
             <span>/</span>
             <span>
@@ -181,7 +236,11 @@ export function Cases({ params, onStart, go }: Props) {
                         </p>
                         <small>
                           {localTime(row.startTime, true)}
-                          <span>{row.observationCount} 条记录</span>
+                          <span>
+                            {row.rootsOnly
+                              ? "记录数统计中"
+                              : `${row.observationCount} 条记录`}
+                          </span>
                         </small>
                       </div>
                     </button>
@@ -245,7 +304,9 @@ export function Cases({ params, onStart, go }: Props) {
                       <details>
                         <summary>来源与查询范围</summary>
                         <p>
-                          本地导出，非实时查询。
+                          {trace.source.platform === "内网 Langfuse v4 API"
+                            ? "内网 Langfuse 实时只读查询。"
+                            : "本地导出，非实时查询。"}
                           {trace.source.origins.map((o) => o.file).join("、")}
                           。保留原始ID、父子关系与输入输出。
                         </p>
@@ -268,106 +329,160 @@ export function Cases({ params, onStart, go }: Props) {
         <>
           <header className="pt-title">
             <h1>调优定位实操—langfuse</h1>
-            <p>先找到会话，再选择其中一次运行进行定位。</p>
+            <p>
+              按时间、用户、Session 或关键词组合筛选，挑一条运行进入定位。
+              {source === "live"
+                ? "默认显示最近3天有数据的运行。"
+                : "当前读取 data 目录离线导出。"}
+            </p>
           </header>
           <form
-            className="pt-query"
+            className="pt-filterbar"
             onSubmit={(e) => {
               e.preventDefault();
-              search();
+              applyFilters();
             }}
           >
-            <label className="sr-only" htmlFor="pt-query-input">
-              查找会话或运行
-            </label>
-            <Search size={17} />
-            <select
-              aria-label="查询方式"
-              value={mode}
-              onChange={(e) => setMode(e.target.value)}
-            >
-              <option value="auto">ID / 关键词</option>
-              <option value="session">完整Session / Trace ID</option>
-              <option value="keyword">关键词</option>
-            </select>
-            <input
-              id="pt-query-input"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Session ID、Trace ID，或请求、回复与工具关键词"
-            />
-            <Button variant="secondary" type="submit" disabled={loading}>
-              查询
-            </Button>
-            <button
-              type="button"
-              className="pt-filter-button"
-              aria-expanded={filters}
-              onClick={() => setFilters(!filters)}
-            >
-              <SlidersHorizontal size={15} />
-              筛选
-            </button>
-          </form>
-          {filters && (
-            <div className="pt-filters">
-              <label>
-                起始日期
-                <input
-                  type="date"
-                  value={from}
-                  onChange={(e) => setFrom(e.target.value)}
-                />
-              </label>
-              <label>
-                结束日期
-                <input
-                  type="date"
-                  value={to}
-                  onChange={(e) => setTo(e.target.value)}
-                />
-              </label>
-              <label>
-                执行状态
+            <div className="pt-filter-row">
+              <div className="pt-time-presets" role="group" aria-label="时间范围">
+                {TIME_PRESETS.map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    className={timeMode === preset.id ? "active" : ""}
+                    aria-pressed={timeMode === preset.id}
+                    onClick={() => pickTime(preset.id)}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+              {timeMode === "custom" && (
+                <div className="pt-date-range">
+                  <label>
+                    <span className="sr-only">起始日期</span>
+                    <input
+                      type="date"
+                      aria-label="起始日期"
+                      value={from}
+                      onChange={(e) => setFrom(e.target.value)}
+                    />
+                  </label>
+                  <span>→</span>
+                  <label>
+                    <span className="sr-only">结束日期</span>
+                    <input
+                      type="date"
+                      aria-label="结束日期"
+                      value={to}
+                      onChange={(e) => setTo(e.target.value)}
+                    />
+                  </label>
+                </div>
+              )}
+              <label className="pt-status-filter">
+                <span>状态</span>
                 <select
+                  aria-label="执行状态"
                   value={status}
-                  onChange={(e) => setStatus(e.target.value)}
+                  onChange={(e) => {
+                    setStatus(e.target.value);
+                    change({ status: e.target.value, page: "1" });
+                  }}
                 >
                   <option value="">全部</option>
                   <option value="error">包含ERROR</option>
                 </select>
               </label>
-              <span>条件将在查询后应用。</span>
+              <Button variant="secondary" type="submit" disabled={loading}>
+                <Search size={14} />
+                查询
+              </Button>
+              {hasFilters && (
+                <button
+                  type="button"
+                  className="pt-filter-reset"
+                  onClick={resetFilters}
+                >
+                  <RotateCcw size={13} />
+                  重置
+                </button>
+              )}
+            </div>
+            <div className="pt-filter-row pt-filter-fields">
+              <label className="pt-field">
+                <span>关键词</span>
+                <input
+                  aria-label="关键词"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="请求、回复、工具或完整 Trace ID"
+                />
+              </label>
+              <label className="pt-field">
+                <span>Session ID</span>
+                <input
+                  aria-label="Session ID"
+                  value={sessionQuery}
+                  onChange={(e) => setSessionQuery(e.target.value)}
+                  placeholder="精确匹配会话"
+                />
+              </label>
+              <label className="pt-field">
+                <span>用户 ID</span>
+                <input
+                  aria-label="用户 ID"
+                  value={user}
+                  onChange={(e) => setUser(e.target.value)}
+                  placeholder="精确匹配 userId"
+                />
+              </label>
+            </div>
+          </form>
+          {hasFilters && (
+            <div className="pt-filter-chips" aria-label="当前筛选条件">
+              {q && (
+                <button onClick={() => change({ q: "", page: "1" })}>
+                  关键词：{q}
+                  <X size={11} />
+                </button>
+              )}
+              {sessionQuery && (
+                <button onClick={() => change({ sid: "", page: "1" })}>
+                  Session：{sessionQuery.slice(0, 20)}
+                  <X size={11} />
+                </button>
+              )}
+              {user && (
+                <button onClick={() => change({ user: "", page: "1" })}>
+                  用户：{user}
+                  <X size={11} />
+                </button>
+              )}
+              {status === "error" && (
+                <button onClick={() => change({ status: "", page: "1" })}>
+                  包含ERROR
+                  <X size={11} />
+                </button>
+              )}
+              {caseId && (
+                <button onClick={() => change({ case: "", page: "1" })}>
+                  案例：{caseId.includes("selection") ? "选中状态" : "工具参数"}
+                  <X size={11} />
+                </button>
+              )}
             </div>
           )}
-          <div className="pt-list-tabs">
-            <button
-              className={group === "sessions" && !caseId ? "selected" : ""}
-              onClick={() => change({ group: "sessions", case: "", page: "1" })}
-            >
-              会话 {data?.manifest.sessionCount ?? ""}
-            </button>
-            {data?.cases.map((c) => (
-              <button
-                key={c.id}
-                className={caseId === c.id ? "selected" : ""}
-                onClick={() =>
-                  change({ case: c.id, group: "sessions", page: "1" })
-                }
-              >
-                {c.id.includes("selection") ? "选中状态案例" : "工具参数案例"}
-              </button>
-            ))}
-            <button
-              className={group === "unassigned" ? "selected" : ""}
-              onClick={() =>
-                change({ group: "unassigned", case: "", page: "1" })
-              }
-            >
-              未关联Session {data?.manifest.tracesWithoutSession ?? ""}
-            </button>
+          <div className="pt-list-meta">
             <span>
-              {data?.manifest.traceCount ?? "—"} 条Trace · 当前导出范围
+              {data?.total ?? 0} 组结果
+              {windowLabel && <> · 窗口 {windowLabel}（UTC+8）</>}
+            </span>
+            <span>
+              {data?.manifest.traceCount ?? "—"} 条Trace ·{" "}
+              {data?.manifest.mode === "langfuse-live"
+                ? "内网实时查询"
+                : "本地离线导出"}
             </span>
           </div>
           {error ? (
@@ -383,7 +498,7 @@ export function Cases({ params, onStart, go }: Props) {
             </Notice>
           ) : loading ? (
             <div className="pt-loading" role="status">
-              正在查找会话…
+              正在查询运行记录…
             </div>
           ) : data?.items.length ? (
             <section className="pt-session-list">
@@ -411,6 +526,11 @@ export function Cases({ params, onStart, go }: Props) {
                         <code>
                           {row.sessionId ?? "未记录Session · " + row.id}
                         </code>
+                        {row.errorCount > 0 && (
+                          <em className="pt-row-error">
+                            {row.errorCount} ERROR
+                          </em>
+                        )}
                         {q && (
                           <span>
                             {row.matched.length} 条命中 · 保留完整会话
@@ -465,7 +585,9 @@ export function Cases({ params, onStart, go }: Props) {
           </footer>
           <p className="pt-coverage">
             <Info size={14} />
-            检索覆盖当前导出的Trace与Observation名称、输入输出和状态信息。没有Session的运行独立保留；未记录ERROR不代表业务正常。
+            {data?.manifest.mode === "langfuse-live"
+              ? `检索覆盖内网查询窗口内的Trace；全量范围按扫描上限有界读取${data?.coverage.truncated ? "（本次已达上限，结果可能不全，请缩小时间范围或关键词）" : ""}，不代表内网全库。没有Session的运行独立保留；未记录ERROR不代表业务正常。`
+              : "检索覆盖当前导出的Trace与Observation名称、输入输出和状态信息。没有Session的运行独立保留；未记录ERROR不代表业务正常。"}
           </p>
         </>
       )}

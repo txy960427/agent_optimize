@@ -43,11 +43,28 @@ test('宽屏布局约定放在样式入口最后，现有页面和新组件共�
     assert.match(layout, new RegExp(`\\.${name}\\b`));
   }
   assert.match(layout, /container-name:\s*canvas/);
-  assert.match(layout, /--layout-measure:\s*40rem/);
+  assert.match(layout, /--measure:\s*42rem/);
+  assert.match(layout, /--frame:\s*75rem/);
+  assert.match(layout, /\.breakout\b/);
   for (const page of ['.preface-page', '.real-cases', '.reading-layout.course-layout']) {
     assert.match(layout, new RegExp(page.replace('.', '\\.')));
   }
   assert.match(await read('web/src/styles/home-focus.css'), /\.home-revision.guide-home/);
+});
+
+test('版心宽度与目录轨只有一个属主：历史样式不得再写宽度或显隐', async () => {
+  const legacy = ['styles.css', 'experience.css', 'refinements.css', 'reading.css', 'guide.css'];
+  const banned = [
+    /\.course-layout\s*\{[^}]*(max-width|grid-template-columns|padding)/,
+    /\.course-main\s*\{[^}]*(max-width|padding)/,
+    /\.article-toc\s*\{[^}]*(display|margin|top\s*:|font-size)/,
+    /\.overview-main\.home-focused\s*\{[^}]*(max-width|padding)/,
+    /\.preface-page\s*\{[^}]*(max-width|padding)/,
+  ];
+  for (const file of legacy) {
+    const css = await read('web/src/styles/' + file);
+    for (const rule of banned) assert.doesNotMatch(css, rule, `${file} 重新接管了版心: ${rule}`);
+  }
 });
 
 test('原先挤在长行里的页面可以按行阅读', async () => {
