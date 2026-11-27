@@ -8,7 +8,7 @@ await fs.mkdir(output, { recursive: true });
 const browser = await chromium.launch({ channel: 'msedge', headless: true });
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
 const pages = [
-  ['home1', '/?home=1'], ['home2', '/?home=2'],
+  ['home', '/'],
   ['preface', '/preface?section=internal'], ['course', '/learn/context'], ['cases', '/cases'],
   ['outline', '/guide'], ['decision', '/learn/decisions?section=route'],
 ];
@@ -29,9 +29,9 @@ for (const size of [{width:1920,height:1080},{width:1440,height:900},{width:1366
       };
       return { overflow: document.documentElement.scrollWidth > innerWidth + 1,
         header: box('.site-header'), sidebar: box('.app-sidebar'), main: box('#main'),
-        hero: box('.home-split-hero, .home-book-hero'), copy: box('.home-hero-message'),
-        actions: box('.home-entry-actions'), jump: box('.catalog-jump'),
-        preview: box('.home-sop-preview, .guide-cover-scene'), spread: box('.guide-reading-spread'),
+        hero: box('.atlas-hero'), copy: box('.atlas-message'),
+        actions: box('.atlas-actions'), jump: box('.atlas-catalog-jump'),
+        preview: box('.hero-concepts'), spread: box('.chapter-index-cards'),
         prose: box('#internal > p'), table: box('#internal .preface-table-region'),
         title: box('.reading-header h1'), breadcrumb: box('.reading-header > .breadcrumb'),
         lead: box('.reading-header .reading-lead'),
@@ -69,9 +69,9 @@ if (process.argv.includes('--verify')) {
       assert(Math.abs(report.title.x - report.lead.x) <= 1, `${key}: title and lead misaligned`);
       assert(report.lead.width <= 700, `${key}: prose line length beyond measure: ${report.lead.width}`);
     }
-    if (report.width >= 1100 && !['home1','home2'].includes(report.name)) {
-      assert(report.sidebar.width >= 224 && report.sidebar.width <= 240, `${key}: desktop reading/practice sidebar width`);
-    } else assert(report.sidebar.visibility === 'hidden', `${key}: sidebar occupies home or small screen`);
+    if (report.width >= 1100 && !['home','cases'].includes(report.name)) {
+      assert(report.sidebar.width >= 224 && report.sidebar.width <= 240, `${key}: desktop reading sidebar width`);
+    } else assert(report.sidebar.visibility === 'hidden', `${key}: sidebar occupies home, investigation or small screen`);
   }
   await page.setViewportSize({width:390,height:844});
   await page.goto('http://127.0.0.1:4173/#/preface?section=chapter-guide');
@@ -97,8 +97,8 @@ if (process.argv.includes('--verify')) {
   assert.equal(await page.locator('.app-content').getAttribute('inert'),null,'Desktop content remains inert after resize');
   for (const width of [1440,390]) {
     await page.setViewportSize({width,height:width===1440?900:844});
-    // 首页仍是抽屉式目录。
-    for(const route of ['/?home=1','/?home=2']) {
+    // 唯一首页仍是抽屉式目录。
+    for(const route of ['/']) {
       await page.goto('http://127.0.0.1:4173/#'+route);
       const peek=page.getByRole('button',{name:'展开全书目录',exact:true});
       await peek.waitFor();
