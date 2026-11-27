@@ -22,7 +22,8 @@ async function atSection(id) {
     const atBottom = scrollY + innerHeight >= document.documentElement.scrollHeight - 2;
     return top >= header + 18 && (top < innerHeight * .65 || atBottom && top < innerHeight - 48);
   }), { message: 'Anchor is obscured or not visible: ' + id }).toBe(true);
-  assert(await page.locator(`#${id} :is(h2,h3)`).first().evaluate(el => document.activeElement === el), 'Focus did not reach ' + id);
+  // 焦点跟随由 RAF 驱动，可能比位置断言晚一两帧，改为轮询等待而不是即时断言。
+  await expect.poll(() => page.locator(`#${id} :is(h2,h3)`).first().evaluate(el => document.activeElement === el), { message: 'Focus did not reach ' + id }).toBe(true);
   await expect(page.locator('.app-sidebar a[aria-current="location"]')).toHaveAttribute('href', new RegExp('section=' + id + '$'));
 }
 async function sidebarDoesNotOverlap() {

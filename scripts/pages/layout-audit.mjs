@@ -69,9 +69,10 @@ if (process.argv.includes('--verify')) {
       assert(Math.abs(report.title.x - report.lead.x) <= 1, `${key}: title and lead misaligned`);
       assert(report.lead.width <= 700, `${key}: prose line length beyond measure: ${report.lead.width}`);
     }
-    if (report.width >= 1100 && !['home','cases'].includes(report.name)) {
-      assert(report.sidebar.width >= 224 && report.sidebar.width <= 240, `${key}: desktop reading sidebar width`);
-    } else assert(report.sidebar.visibility === 'hidden', `${key}: sidebar occupies home, investigation or small screen`);
+    // 阅读与实操页桌面目录常显（224–240px）；唯一首页与小屏一律折叠。
+    if (report.width >= 1100 && !['home'].includes(report.name)) {
+      assert(report.sidebar.width >= 224 && report.sidebar.width <= 240, `${key}: desktop reading/practice sidebar width`);
+    } else assert(report.sidebar.visibility === 'hidden', `${key}: sidebar occupies home or small screen`);
   }
   await page.setViewportSize({width:390,height:844});
   await page.goto('http://127.0.0.1:4173/#/preface?section=chapter-guide');
