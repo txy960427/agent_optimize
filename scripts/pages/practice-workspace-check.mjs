@@ -40,7 +40,26 @@ const overflow = async (label) =>
   );
 const input = (label) => page.getByLabel(label, { exact: true });
 try {
+  // 服务重启窗口：页面已打开但后端短暂不可达时，不得把裸"Failed to fetch"抛给用户，
+  // 应给出人话提示+重试按钮，且服务恢复后点重试能直接恢复（无需刷新页面）。
+  await page.route("**/api/local-data/**", (route) => route.abort());
   await go("/cases");
+  await page.unroute("**/api/local-data/**");
+  const fetchNotice = page.locator(".pt-cases .notice").filter({
+    has: page.getByRole("button", { name: "重试", exact: true }),
+  }).first();
+  await expect(fetchNotice).toBeVisible();
+  const noticeText = await fetchNotice.innerText();
+  assert(
+    !noticeText.includes("Failed to fetch"),
+    "网络错误不应裸露英文原文：" + noticeText,
+  );
+  assert(
+    noticeText.includes("数据服务") && noticeText.includes("重试"),
+    "应提示数据服务暂不可达并给重试入口：" + noticeText,
+  );
+  await fetchNotice.getByRole("button", { name: "重试", exact: true }).click();
+  await expect(page.locator(".pt-session-row").first()).toBeVisible();
   await useExport();
   await go("/cases");
   await expect(page.locator(".pt-session-row").first()).toBeVisible();
@@ -76,11 +95,101 @@ try {
     .click();
   await expect(page.locator(".pt-step-select")).toHaveCount(2);
   const workRoute = await page.evaluate(() => location.hash.slice(1));
+  // B1：进入工作台默认展示 Trace 总览（整体输入 vs 最终输出），不是直接落在某一步。
+  await expect(page.locator(".pt-trace-overview")).toBeVisible();
+  await expect(page.locator(".pt-trace-overview")).toContainText("用户请求");
+  await expect(page.locator(".pt-trace-overview")).toContainText("最终回复");
+  // L1 总览文本化：显示人话（user正文/最后一条assistant），协议字段收进折叠。
+  const overviewSurface = page.locator(".pt-trace-overview");
+  await expect(overviewSurface).toContainText("帮我打开当前选中患者的扫描");
+  await expect(overviewSurface).toContainText("没有选中任何患者");
+  assert(
+    !(await overviewSurface.innerText()).includes("_copilotkit_request_id"),
+    "总览不应直接铺开协议字段",
+  );
+  await expect(page.locator(".pt-overview-meta")).toBeVisible();
+  // 原始JSON收进折叠，展开后RecordReader与引用功能保留。
+  const rawInputFold = overviewSurface.locator("details.pt-raw-fold").first();
+  await rawInputFold.locator(":scope > summary").click();
+  await expect(rawInputFold.locator(".record-reader")).toBeVisible();
+  await rawInputFold
+    .getByRole("button", { name: "引用当前字段", exact: true })
+    .click();
+  await rawInputFold.locator(":scope > summary").click();
+  // UI微调：面包屑已含页面名，不重复大标题；设计说明文字不出现在界面上。
+  assert.equal(await page.locator(".pt-work-title h1").count(), 0);
+  const overviewText = await page.locator(".pt-step-inspector").innerText();
+  for (const banned of [
+    "本次运行收到的原始请求",
+    "本次运行交付的最终结果",
+    "先看整体，再进入步骤",
+    "调用前实际收到的信息",
+    "模型产出与本步动作结果",
+  ])
+    assert(!overviewText.includes(banned), "设计说明泄漏到界面：" + banned);
+  await shot("02b-trace-overview");
+  // 左树三段式：① 请求接收 → 步骤区 → ⑥ 输出交付。
+  await expect(page.locator(".pt-tree-boundary-in")).toBeVisible();
+  await expect(page.locator(".pt-tree-boundary-out")).toBeVisible();
+  // L2 边界=事件清单：每条记录一行（名称+一句话摘要），点击才展开原文；不再直接铺原始JSON大块。
+  await page.locator(".pt-tree-boundary-in").click();
+  await expect(page.locator(".pt-step-reader h2")).toContainText("请求准备");
+  const events = page.locator(".pt-boundary-events > details");
+  await expect(events).toHaveCount(7);
+  await expect(page.locator(".pt-boundary-events")).toContainText(
+    "打开患者扫描",
+  );
+  await expect(page.locator(".pt-boundary-events")).toContainText(
+    "无独立输出记录",
+  );
+  assert.equal(
+    await page.locator(".pt-record-scroll > .record-reader").count(),
+    0,
+    "边界视图不应直接铺开Trace原始输入",
+  );
+  await events.first().locator(":scope > summary").click();
+  await expect(events.first().locator(".record-reader")).toBeVisible();
+  await events.first().locator(":scope > summary").click();
+  await page.locator(".pt-trace-root").click();
+  // 左树副标题=本步实际动作（不是通用话术）；末步无动作显示"最终回复"。
+  await expect(page.locator(".pt-step-select").first()).toContainText(
+    "get_workspace_status",
+  );
+  await expect(page.locator(".pt-step-select").nth(1)).toContainText(
+    "最终回复",
+  );
+  await page.locator(".pt-step-select").first().click();
+  await expect(page.locator(".pt-trace-overview")).toHaveCount(0);
   assert.equal(await page.locator(".pt-phase-list").count(), 0);
   await page.locator(".pt-step-select").nth(1).click();
   assert.equal(await page.locator(".pt-phase-list").count(), 0);
   await expect(page.locator(".pt-step-reader h2")).toContainText("步骤 2");
+  // L3 因果三段：任务锚点 → 新反馈(仅执行反馈，摘要化) → 模型决策 → 动作结果。
+  const causal = page.locator(".pt-step-causal");
+  await expect(causal).toBeVisible();
+  await expect(causal.locator(".pt-causal-anchor")).toContainText(
+    "帮我打开当前选中患者的扫描",
+  );
+  const feedbackBlock = causal.locator(".pt-causal-feedback");
+  await expect(feedbackBlock).toContainText("本步新反馈");
+  // 只展示带tool_call_id的真实执行反馈；31条schema说明不铺在这里。
+  const fbText = await feedbackBlock.innerText();
+  assert(fbText.includes("mainFrameIndex"), "执行反馈内容可见");
+  assert(!fbText.includes("input_schema"), "schema说明不混入反馈段");
+  assert(
+    !fbText.includes("Absolute path to the directory"),
+    "工具描述全文不铺在反馈段",
+  );
+  await expect(causal.locator(".pt-causal-decision")).toContainText("模型决策");
+  await expect(causal.locator(".pt-causal-decision")).toContainText(
+    "没有选中任何患者",
+  );
+  await expect(causal.locator(".pt-causal-actions")).toContainText("动作结果");
   await page.locator(".pt-step-select").first().click();
+  // 步骤1有动作请求：tool_calls渲染为卡片（工具名+参数摘要），全文可展开。
+  const callCard = page.locator(".pt-call-card").first();
+  await expect(callCard).toContainText("get_workspace_status");
+  await callCard.getByRole("button", { name: /展开参数|收起参数/ }).click();
   await page.getByRole("button", { name: "查看内部拆解", exact: true }).click();
   await expect(page.locator(".pt-phase-list")).toHaveCount(1);
   await page.locator(".pt-phase-list button").first().click();
@@ -125,6 +234,12 @@ try {
   await expect(
     page.getByRole("heading", { name: "定位到：步骤 1", exact: true }),
   ).toBeVisible();
+  // 语义树规则1：D1候选=本步调用+同agent接收本步动作反馈的后续调用。
+  // 本trace步骤1决策输入的31条tool消息实为schema说明（无tool_call_id），
+  // 真实执行反馈落在步骤2调用输入中——选择"接收本步动作反馈的后续调用"核对。
+  await expect(
+    input("选择待核对模型调用").locator("option"),
+  ).toHaveCount(2);
   await input("选择待核对模型调用").selectOption("58c0bfb7499f9b0e");
   await page
     .getByRole("button", { name: "确认步骤，进入方向排查", exact: true })
@@ -145,8 +260,11 @@ try {
   );
   await page.locator('.react-flow__node[data-id="D1"]').click();
   await page.getByRole("tab", { name: "原文与引用", exact: true }).click();
+  // 步骤2调用（58c0bfb7499f9b0e）实际输入35条：31条schema说明归"工具与技能说明"，
+  // feedback组=1条assistant动作请求+1条带tool_call_id的执行反馈。
   await expect(page.locator(".rr-message")).toHaveCount(35);
   await input("过滤上下文来源分组").selectOption("feedback");
+  await expect(page.locator(".rr-message")).toHaveCount(2);
   await input("过滤消息角色").selectOption("tool");
   await expect(page.locator(".rr-message")).toHaveCount(1);
   await page.locator(".rr-message header button").first().click();

@@ -5,6 +5,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { mapTrace, defaultDataDirectory } from './export-store.mjs';
+import { deriveSemanticTree } from './derive-semantic-tree.mjs';
 import { createLangfuseClient, normalizeObservation, buildTrace, traceSummary, generationCalls } from './langfuse-client.mjs';
 import { filterSummaries, paginate, groupSessions, autoMode, resolveWindow, anchorWindow } from './trace-queries.mjs';
 
@@ -296,6 +297,8 @@ export function createLangfuseStore({
     const caseIds = store.cases.filter(c => c.traceIds.includes(id)).map(c => c.id);
     const summary = known?.summary ?? traceSummary(trace, mapping, caseIds);
     const full = { ...summary, observationCount: trace.observations.length, loopCount: mapping.loops.length, rootsOnly: false };
+    let semanticTree = null;
+    try { semanticTree = deriveSemanticTree(trace.observations); } catch { semanticTree = null; }
     return {
       ...full,
       rawInput: trace.input, rawOutput: trace.output, observations: trace.observations,
@@ -303,6 +306,7 @@ export function createLangfuseStore({
       requestId: mapping.requestIds[0] ?? mapping.containerIds[0] ?? '',
       deliveryId: mapping.deliveryIds.at(-1) ?? mapping.containerIds[0] ?? '',
       mapping,
+      semanticTree,
       source: {
         version: store.manifest.version, fingerprint,
         origins: [{ file: 'langfuse', index: 0, fingerprint }],

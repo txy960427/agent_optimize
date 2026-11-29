@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { chromium } from '../../web/node_modules/@playwright/test/index.mjs';
+import { createServer } from '../../web/node_modules/vite/dist/node/index.js';
 
 const output = path.resolve(process.argv[2] || 'test-results/layout-audit');
 await fs.mkdir(output, { recursive: true });
@@ -131,10 +132,13 @@ if (process.argv.includes('--verify')) {
     assert.equal(await page.locator('.navigation-peek').count(),0,'Practice must not use the peek drawer');
   }
   await page.goto('http://127.0.0.1:4173/#/cases');
-  const investigation=await page.evaluate(async()=>{
-    const {newInvestigation}=await import('/src/domain/data.ts');
-    return newInvestigation('57c4084a5554aa917049a6be681df62a',[],'目录检查：保留当前排查记录','目录开关不改变输入');
-  });
+  // 排查记录在Node侧用与页面相同的领域函数生成（预览构建产物无/src模块，不能在浏览器里动态import源码）。
+  const vite=await createServer({root:new URL('../../web/',import.meta.url).pathname.replace(/^\/([A-Z]:)/i,'$1'),configFile:false,server:{middlewareMode:true},appType:'custom'});
+  let investigation;
+  try {
+    const {newInvestigation}=await vite.ssrLoadModule('/src/domain/data.ts');
+    investigation=newInvestigation('57c4084a5554aa917049a6be681df62a',[],'目录检查：保留当前排查记录','目录开关不改变输入');
+  } finally { await vite.close(); }
   const workspace=await browser.newPage({reducedMotion:'reduce',storageState:{cookies:[],origins:[{
     origin:'http://127.0.0.1:4173',
     localStorage:[{name:'agent-tuning-real-export-v1',value:JSON.stringify({investigations:[investigation],selectedObject:'system',returnTo:'/work/'+investigation.id,positions:{}})}],
@@ -169,7 +173,10 @@ if (process.argv.includes('--verify')) {
     return Object.fromEntries(['primary','panel','ink','muted','teal-ink','teal-wash','amber-ink','amber-wash'].map(key=>[key,s.getPropertyValue('--'+key).trim()]));
   });
   const luminance = hex => {
-    const rgb=hex.replace('#','').match(/../g).map(c=>parseInt(c,16)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);
+    // 兼容 #rgb 简写（如 --panel:#fff）与 #rrggbb。
+    let h=hex.replace('#','');
+    if(h.length===3)h=[...h].map(c=>c+c).join('');
+    const rgb=h.match(/../g).map(c=>parseInt(c,16)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);
     return rgb[0]*.2126+rgb[1]*.7152+rgb[2]*.0722;
   };
   const contrast = (a,b) => {const x=luminance(colors[a]),y=luminance(colors[b]);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05)};

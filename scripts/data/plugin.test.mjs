@@ -1,7 +1,44 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { localDataPlugin } from '../../server/plugin.mjs';
+import { createExportStore } from '../../server/export-store.mjs';
 import { LangfuseApiError } from '../../server/langfuse-client.mjs';
+import { nestedSubagentA, asObservations } from './semantic-fixtures.mjs';
+
+test('夹具Trace经导出store读取：detail携带语义树（嵌套子agent不拍平）', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'semantic-fixture-store-'));
+  const rows = asObservations(nestedSubagentA());
+  const rootRow = rows.find((r) => r.isRootObservation);
+  await fs.writeFile(path.join(dir, 'fixture-nested.json'), JSON.stringify({
+    traces: [{
+      id: 'nestA', name: 'host-agent', sessionId: 's-nestA', timestamp: rootRow.startTime, latency: 30,
+      input: rootRow.input, output: rootRow.output, observations: rows,
+    }],
+  }));
+  const store = createExportStore(dir);
+  const call = harness(localDataPlugin({ store }));
+  const detail = await call('/api/local-data/traces/nestA');
+  assert.equal(detail.status, 200);
+  assert(detail.json.semanticTree, 'detail 应携带 semanticTree');
+  const tree = detail.json.semanticTree;
+  const agents = [];
+  (function walk(n) {
+    if (!n) return;
+    if (n.kind === 'agent') agents.push(n);
+    for (const s of n.steps ?? []) walk(s);
+    for (const a of n.actions ?? []) walk(a.child);
+    for (const c of n.children ?? []) walk(c);
+    for (const x of n.sections ?? []) walk(x);
+  })(tree);
+  assert.deepEqual(agents.map((a) => a.name), ['host-agent', 'planning-subagent']);
+  assert.equal(agents[0].steps.length, 2, '父agent步骤不含子agent循环');
+  // 旧mapping字段保留（v1算法，含子agent锚点，供旧页面回退）；语义树才是步骤隔离的事实来源。
+  assert.equal(detail.json.loops.length, 4);
+  assert.equal(detail.json.mapping.version, 'langgraph-export-mapping-v1');
+});
 
 // 把 connect 中间件包成可await的调用，模拟 Vite 的 req/res。
 function harness(plugin, store) {

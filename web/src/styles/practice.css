@@ -401,8 +401,8 @@
 /* Langfuse 风格组合筛选栏：时间预设优先，维度字段其次，条件可组合可一键清除。 */
 .pt-filterbar {
   display: grid;
-  gap: 10px;
-  padding: 12px 14px;
+  gap: 8px;
+  padding: 10px 12px;
   background: #fff;
   border: 1px solid #dce1e8;
   border-radius: 8px;
@@ -486,36 +486,46 @@
   color: #b53743;
 }
 .pt-filter-fields {
-  border-top: 1px solid #edf0f5;
-  padding-top: 10px;
+  gap: 8px;
 }
-.pt-field {
+/* 字段=标签+输入框一体：标签在框内左侧，整体定宽靠左，不再被拉伸出大空隙。
+   注意用 .pt-filter-fields 提高优先级，避免被下方通用表单 .pt-field 覆盖。 */
+.pt-filter-fields .pt-field {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  flex: 1 1 200px;
-  min-width: 170px;
+  gap: 6px;
+  flex: 0 1 auto;
+  margin: 0;
+  border: 1px solid #dce1e8;
+  border-radius: 6px;
+  background: #fff;
+  padding: 0 9px;
   font-size: 12px;
   color: #667284;
 }
-.pt-field:first-child {
-  flex: 2 1 260px;
+.pt-filter-fields .pt-field:focus-within {
+  border-color: #2e65d3;
+  box-shadow: 0 0 0 1px #2e65d3;
 }
-.pt-field > span {
+.pt-filter-fields .pt-field > span {
   flex-shrink: 0;
   white-space: nowrap;
 }
-.pt-field input {
-  flex: 1;
-  min-width: 0;
-  border: 1px solid #dce1e8;
-  border-radius: 5px;
-  padding: 6px 9px;
+.pt-filter-fields .pt-field input {
+  border: 0;
+  background: transparent;
+  padding: 6px 0;
   font-size: 12px;
   color: #253043;
-  background: #fff;
+  width: 150px;
+  min-width: 0;
 }
-.pt-field input:focus-visible,
+.pt-filter-fields .pt-field:first-child input {
+  width: 230px;
+}
+.pt-filter-fields .pt-field input:focus-visible {
+  outline: none;
+}
 .pt-date-range input:focus-visible,
 .pt-status-filter select:focus-visible {
   outline: 2px solid #2e65d3;
@@ -526,7 +536,6 @@
   display: flex;
   flex-wrap: wrap;
   gap: 7px;
-  margin-top: 10px;
 }
 .pt-filter-chips button {
   display: inline-flex;
@@ -549,8 +558,8 @@
   flex-wrap: wrap;
   gap: 8px;
   align-items: center;
-  margin-top: 16px;
-  padding-bottom: 8px;
+  margin-top: 10px;
+  padding-bottom: 6px;
   border-bottom: 1px solid #dce1e8;
   font-size: 11px;
   color: #667284;
@@ -904,8 +913,7 @@
   justify-content: space-between;
   align-items: center;
   gap: 16px;
-  padding: 17px 0;
-  min-height: 91px;
+  padding: 10px 0;
 }
 .pt-work-title > div {
   min-width: 0;
@@ -916,13 +924,10 @@
   gap: 8px;
   flex-wrap: wrap;
 }
-.pt-work-title h1 {
-  font-size: 20px;
-}
 .pt-work-title p {
   font-size: 12px;
   color: #667284;
-  margin: 5px 0 0;
+  margin: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -942,8 +947,8 @@
   border-radius: 6px;
   overflow: hidden;
   background: white;
-  min-height: 580px;
-  height: calc(100dvh - 216px);
+  min-height: 480px;
+  height: calc(100dvh - 172px);
 }
 .pt-step-tree {
   display: flex;
@@ -1101,6 +1106,162 @@
   color: #97a1af;
   font-size: 9px;
 }
+.pt-tree-boundary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  background: none;
+  border: 0;
+  border-left: 3px solid transparent;
+  padding: 9px 14px;
+  text-align: left;
+  font-size: 11px;
+  font-weight: 600;
+  color: #667284;
+  cursor: pointer;
+}
+.pt-tree-boundary small {
+  font-weight: 400;
+  font-size: 10px;
+  color: #8390a2;
+}
+.pt-tree-boundary:hover {
+  background: #f0f3f8;
+}
+.pt-tree-boundary.selected {
+  background: #eaf0fc;
+  border-left-color: #2e65d3;
+  color: #2456b8;
+}
+.pt-tree-boundary-in {
+  border-top: 1px solid #e6eaf0;
+  margin-top: 4px;
+}
+.pt-tree-boundary-out {
+  border-top: 1px solid #e6eaf0;
+  margin-top: 8px;
+}
+.pt-trace-overview {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.pt-overview-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: #667284;
+  margin: 0;
+}
+.pt-raw-fold {
+  border: 1px solid #e6eaf0;
+  border-radius: 6px;
+  background: #fafbfd;
+}
+.pt-raw-fold > summary {
+  padding: 8px 12px;
+  font-size: 11px;
+  color: #2e65d3;
+  cursor: pointer;
+}
+.pt-raw-fold[open] > summary {
+  border-bottom: 1px solid #e6eaf0;
+}
+.pt-raw-fold > .record-reader {
+  padding: 10px 12px;
+}
+.pt-boundary-events {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.pt-boundary-events > details > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.pt-boundary-events > details > summary > strong {
+  font-size: 12px;
+  font-weight: 500;
+}
+.pt-event-digest {
+  font-size: 11px;
+  color: #667284;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+/* 输入/输出双栏跟随右栏实际宽度的容器声明；断言规则在 .pt-step-io 基础规则之后。 */
+.pt-step-inspector {
+  container-type: inline-size;
+  container-name: inspector;
+}
+.pt-child-segments {
+  margin: 2px 14px 6px 26px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.pt-child-segments button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: #f4f7fb;
+  border: 1px solid #dfe6ef;
+  border-radius: 6px;
+  padding: 6px 9px;
+  font-size: 10px;
+  color: #3d5170;
+  cursor: pointer;
+  text-align: left;
+}
+.pt-child-segments button:hover {
+  background: #eaf0fc;
+}
+.pt-child-segments button.selected {
+  background: #eaf0fc;
+  border-color: #2e65d3;
+  color: #2456b8;
+}
+.pt-segment-view {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.pt-related-runs {
+  border-top: 1px solid #e6eaf0;
+  margin: 12px 14px 0;
+  padding-top: 10px;
+  font-size: 10px;
+  color: #778397;
+}
+.pt-related-runs summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.pt-related-run {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 2px;
+}
+.pt-related-run a {
+  color: #3d5170;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+}
+.pt-step-select .badge {
+  margin-top: 4px;
+  margin-right: 4px;
+}
 .pt-boundaries {
   border-top: 1px solid #e6eaf0;
   margin: 16px 14px 0;
@@ -1131,7 +1292,7 @@
 .pt-step-reader {
   display: flex;
   flex-direction: column;
-  min-height: 150px;
+  min-height: 120px;
   flex: 1;
 }
 .pt-step-reader > header {
@@ -1139,7 +1300,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 15px 20px;
+  padding: 10px 16px;
   border-bottom: 1px solid #e6eaf0;
 }
 .pt-step-reader > header h2 {
@@ -1160,32 +1321,143 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 18px 20px;
+  padding: 12px 16px;
   overflow-wrap: anywhere;
   scrollbar-gutter: stable;
 }
 .pt-step-io {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 25px;
+  gap: 16px;
+}
+/* 右栏不足 620px（如 1100px 视口带侧栏）时输入/输出改单栏，避免两列过窄。 */
+@container inspector (max-width: 620px) {
+  .pt-step-io {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+}
+/* L3 因果链：任务锚点(灰小) → 新反馈 → 模型决策(重) → 动作结果，竖线串联。 */
+.pt-step-causal {
+  display: flex;
+  flex-direction: column;
+}
+.pt-step-causal > section {
+  position: relative;
+  padding: 10px 0 12px 22px;
+  border-left: 2px solid #e1e6ef;
+  margin-left: 8px;
+}
+.pt-step-causal > section:last-child {
+  border-left-color: transparent;
+}
+.pt-step-causal > section > header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.pt-step-causal > section > header h3 {
+  font-size: 13px;
+}
+.pt-causal-num {
+  position: absolute;
+  left: -11px;
+  top: 10px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #eef1fc;
+  color: #2e65d3;
+  font-size: 11px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.pt-causal-anchor {
+  border-left-color: transparent !important;
+  padding-top: 0 !important;
+  padding-bottom: 6px !important;
+}
+.pt-causal-label {
+  font-size: 10px;
+  color: #8390a2;
+  display: block;
+  margin-bottom: 3px;
+}
+.pt-causal-anchor > p {
+  margin: 0;
+  font-size: 12px;
+  color: #667284;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.pt-causal-decision {
+  background: #f7f9ff;
+  border-radius: 0 6px 6px 0;
+}
+.pt-causal-decision > header h3 {
+  font-size: 14px;
+}
+.pt-causal-decision .pt-message pre {
+  font-size: 13px;
+  color: #253043;
+}
+.pt-call-card {
+  border: 1px solid #d9e2f5;
+  border-radius: 6px;
+  background: white;
+  padding: 8px 10px;
+  margin-bottom: 8px;
+}
+.pt-call-card > header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.pt-call-card > header strong {
+  font-size: 12px;
+  font-family: ui-monospace, monospace;
+}
+.pt-call-card > header button {
+  margin-left: auto;
+  border: 0;
+  background: none;
+  color: #2e65d3;
+  font-size: 10px;
+  cursor: pointer;
+}
+.pt-call-card > p {
+  margin: 6px 0 0;
+  font-size: 11px;
+  color: #667284;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pt-call-card > pre {
+  margin: 6px 0 0;
+  font-size: 11px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 300px;
+  overflow: auto;
 }
 .pt-step-io > section {
   min-width: 0;
 }
 .pt-step-io > section > header {
-  margin-bottom: 15px;
+  margin-bottom: 8px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }
-.pt-step-io > section > header > span {
-  font-size: 10px;
-  color: #8390a2;
-}
 .pt-message {
-  padding: 0 0 15px;
-  margin-bottom: 15px;
+  padding: 0 0 10px;
+  margin-bottom: 10px;
   border-bottom: 1px solid #e8ecf1;
 }
 .pt-message > header {
@@ -1193,7 +1465,7 @@
   align-items: center;
   gap: 7px;
   font-size: 11px;
-  margin-bottom: 9px;
+  margin-bottom: 6px;
 }
 .pt-message strong {
   font-size: 11px;
@@ -1255,11 +1527,11 @@
   color: #53647c;
 }
 .pt-task-dock {
-  padding: 16px 20px;
+  padding: 12px 16px;
   background: #fafbfd;
   border-top: 1px solid #dce1e8;
   flex-shrink: 0;
-  max-height: 53%;
+  max-height: 46%;
   overflow: auto;
 }
 .pt-task-dock > header {
@@ -1268,7 +1540,7 @@
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
-  margin-bottom: 12px;
+  margin-bottom: 8px;
 }
 .pt-task-dock h2 {
   font-size: 13px;
@@ -1940,10 +2212,6 @@
   .pt-trace-workspace {
     grid-template-columns: 215px minmax(0, 1fr);
   }
-  .pt-step-io {
-    grid-template-columns: 1fr;
-    gap: 15px;
-  }
   .pt-decision-layout {
     grid-template-columns: minmax(0, 1fr) 340px;
     gap: 10px;
@@ -2089,8 +2357,13 @@
     font-size: 11px;
     padding: 4px 8px;
   }
-  .pt-field {
-    flex-basis: 100%;
+  .pt-filter-fields .pt-field {
+    flex: 1 1 100%;
+  }
+  .pt-filter-fields .pt-field input,
+  .pt-filter-fields .pt-field:first-child input {
+    flex: 1;
+    width: auto;
   }
   .pt-list-meta {
     font-size: 10px;
@@ -2148,12 +2421,9 @@
     font-size: 16px;
   }
   .pt-work-title {
-    padding: 12px 0;
+    padding: 8px 0;
     flex-wrap: wrap;
     gap: 8px;
-  }
-  .pt-work-title h1 {
-    font-size: 18px;
   }
   .pt-work-title p {
     max-width: 100%;
@@ -2214,20 +2484,16 @@
     min-height: 310px;
   }
   .pt-step-reader > header {
-    padding: 12px;
+    padding: 9px 12px;
     flex-wrap: wrap;
   }
   .pt-step-reader > header h2 {
     font-size: 14px;
   }
   .pt-record-scroll {
-    padding: 14px 12px;
+    padding: 10px 12px;
     max-height: 650px;
     overflow: auto;
-  }
-  .pt-step-io {
-    grid-template-columns: 1fr;
-    gap: 18px;
   }
   .pt-message pre {
     font-size: 11px;
@@ -2235,7 +2501,7 @@
   .pt-task-dock {
     max-height: none;
     overflow: visible;
-    padding: 15px 12px;
+    padding: 12px;
   }
   .pt-methods {
     gap: 5px;

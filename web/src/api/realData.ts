@@ -6,7 +6,14 @@ import './contract';
 export type { Manifest };
 export type TraceSummary={id:string;sessionId:string;name:string;startTime:string;duration:number|null;input:string;output:string;inputSummaryTruncated:boolean;outputSummaryTruncated:boolean;userId?:string;observationCount:number;loopCount:number;generationCount:number;errorCount:number;warningCount:number;caseIds:string[];sources:string[];match?:{field:string;snippet:string};rootsOnly?:boolean};
 export type CaseReference={id:string;file:string;summary:string;traceIds:string[];analysis?:Record<string,unknown>|null};
-export type RealTrace=TraceSummary&{rawInput:unknown;rawOutput:unknown;observations:Observation[];loops:Loop[];requestId:string;deliveryId:string;mapping:{requestIds:string[];deliveryIds:string[];containerIds:string[];unclassifiedIds:string[];version:string;confirmed:boolean;warnings:string[]};source:{version:string;fingerprint:string;platform:string;observationCount:number|null;origins:{file:string;index:number;fingerprint:string}[]};related:TraceSummary[];caseReferences:CaseReference[]};
+// 语义树（服务端推导，原始数据不变）：agent段=模型驱动步骤区；workflow段=流程节点区；
+// step=一次决策循环（指南"步骤"）；action.child / step.child=子运行下钻入口。
+export type SemanticAction={recordId:string;name:string;wrapperIds:string[];rule:string;skillLoad?:{skillId:string;rule:string};child?:SemanticSegment};
+export type SemanticStep={kind:'step';index:number;name:string;decisionId:string|null;modelIds:string[];containerId?:string|null;recordIds:string[];actions:SemanticAction[];errorIds:string[];rule:string;startTime:string;endTime:string|null;phases:Record<number,string[]>;parallel?:boolean;followsSkill?:string;retryOf?:number;child?:SemanticSegment};
+export type SemanticFlowStep={kind:'flow-step';index:number;name:string;containerId:string;recordIds:string[];errorIds:string[];rule:string;startTime:string;endTime:string|null;children?:SemanticSegment[]};
+export type SemanticSegment={kind:'agent'|'workflow';name:string;containerId:string;path:string[];rule:string;startTime:string;endTime:string|null;recordIds:string[];steps:(SemanticStep|SemanticFlowStep)[];hasDecision?:boolean;handoffTo?:string;children?:SemanticSegment[]};
+export type SemanticTree={kind:'trace';traceId:string;containerId:string|null;name:string;startTime:string;endTime:string|null;boundaryIn:{recordIds:string[]};boundaryOut:{recordIds:string[]};sections:SemanticSegment[];recordIds:string[];rule:string;mode:'agent'|'workflow'};
+export type RealTrace=TraceSummary&{rawInput:unknown;rawOutput:unknown;observations:Observation[];loops:Loop[];requestId:string;deliveryId:string;mapping:{requestIds:string[];deliveryIds:string[];containerIds:string[];unclassifiedIds:string[];version:string;confirmed:boolean;warnings:string[]};semanticTree?:SemanticTree|null;source:{version:string;fingerprint:string;platform:string;observationCount:number|null;origins:{file:string;index:number;fingerprint:string}[]};related:TraceSummary[];caseReferences:CaseReference[]};
 export type TracePage={items:TraceSummary[];total:number;page:number;pages:number;pageSize:number;manifest:Manifest;cases:CaseReference[];coverage:{scope:string;scanned:number;timezone:string;truncated?:boolean;maxObservationScan?:number;window?:{fromStartTime:string;toStartTime:string}}};
 export type SessionSummary={id:string;sessionId:string|null;traceCount:number;input:string;latest:string;errorCount:number;matched:{id:string;input:string;match?:{field:string;snippet:string}}[];caseIds:string[]};
 export type SessionPage={items:SessionSummary[];total:number;page:number;pages:number;manifest:Manifest;cases:CaseReference[];coverage:TracePage['coverage']};
@@ -46,9 +53,13 @@ export function recordLocation(trace:RealTrace,inv:Investigation,id:string){cons
 
 export const contextGroups=[{id:'task',label:'任务与用户输入'},{id:'rules',label:'系统角色与规则'},{id:'tools',label:'工具与技能说明'},{id:'knowledge',label:'记忆与外部知识'},{id:'history',label:'会话历史与状态'},{id:'feedback',label:'工具调用与执行反馈'},{id:'unknown',label:'未分类或混合内容'}];
 export function contextGroup(message:Record<string,unknown>,index:number,messages:Record<string,unknown>[]){
- const role=roleOf(message);let content=message.content??(message.kwargs as Record<string,unknown>|undefined)?.content;
+ const role=roleOf(message);const kwargs=message.kwargs as Record<string,unknown>|undefined;let content=message.content??kwargs?.content;
  if(content&&typeof content==='object'&&!Array.isArray(content)){const c=content as Record<string,unknown>;if(c.type==='function'&&c.function||c.type==='tool'&&c.input_schema)return 'tools';}
  const name=String(message.name??'');if(/^(memory|retriev|knowledge)[._-]/i.test(name))return 'knowledge';
  if(role==='system')return 'rules';if(role==='user')return index===messages.map(roleOf).lastIndexOf('user')?'task':'history';
- const calls=message.tool_calls??(message.kwargs as Record<string,unknown>|undefined)?.tool_calls;if(role==='tool'||Array.isArray(calls)&&calls.length>0)return 'feedback';if(role==='assistant')return 'history';return 'unknown';
+ const calls=message.tool_calls??kwargs?.tool_calls;if(Array.isArray(calls)&&calls.length>0)return 'feedback';
+ // role=tool不全是执行反馈：内网埋点把工具schema说明也标成tool（无tool_call_id）。
+ // 带tool_call_id的才是执行反馈；schema形态的tool消息归工具说明；其余保守归未分类。
+ if(role==='tool'){const callId=message.tool_call_id??kwargs?.tool_call_id;if(typeof callId==='string'&&callId)return 'feedback';const c=content&&typeof content==='object'&&!Array.isArray(content)?content as Record<string,unknown>:null;if(c&&(c.type==='function'&&c.function||c.type==='tool'||c.parameters||c.input_schema))return 'tools';return 'unknown';}
+ if(role==='assistant')return 'history';return 'unknown';
 }

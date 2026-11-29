@@ -18,11 +18,18 @@ import type {
 import { phaseNames } from "../../domain/data";
 import {
   associatedModels,
+  contrastCandidates,
   emptyCheck,
   practiceState,
   resetDecisions,
   stepsFor,
 } from "../../domain/practice";
+import {
+  userRequestText,
+  finalReplyText,
+  recordDigest,
+  stepActionLabel,
+} from "../../domain/display-extract";
 import {
   useTrace,
   mappingFor,
@@ -31,6 +38,7 @@ import {
   contentText,
   recordText,
   type RealTrace,
+  type SemanticSegment,
 } from "../../api/realData";
 import {
   Badge,
@@ -77,10 +85,13 @@ function TextBlock({
   title,
   value,
   role,
+  preview = 1600,
 }: {
   title: string;
   value: unknown;
   role?: string;
+  /** 折叠前展示的字符数；摘要模式用小值，全文经展开按钮取证。 */
+  preview?: number;
 }) {
   let display = value;
   if (role === "tool") {
@@ -106,17 +117,44 @@ function TextBlock({
   const [open, setOpen] = useState(false);
   return (
     <article className="pt-message">
-      <header>
-        {role && <Badge>{role}</Badge>}
-        <strong>{title}</strong>
-      </header>
-      <pre>{text ? (open ? text : text.slice(0, 1600)) : "未记录文本"}</pre>
-      {text.length > 1600 && (
+      {(role || title) && (
+        <header>
+          {role && <Badge>{role}</Badge>}
+          {title && <strong>{title}</strong>}
+        </header>
+      )}
+      <pre>{text ? (open ? text : text.slice(0, preview)) : "未记录文本"}</pre>
+      {text.length > preview && (
         <button onClick={() => setOpen(!open)}>
           {open
             ? "收起"
             : "展开完整内容（" + text.length.toLocaleString() + " 字）"}
         </button>
+      )}
+    </article>
+  );
+}
+// L3 动作请求卡：工具名+参数摘要为主，原始参数JSON可展开取证。
+function CallCard({ call }: { call: Record<string, unknown> }) {
+  const [open, setOpen] = useState(false);
+  const name = String(call.name ?? "未知工具");
+  const args = call.args ?? call.arguments ?? {};
+  const argText =
+    typeof args === "string" ? args : recordText(args);
+  const summary = argText.replace(/\s+/g, " ").trim();
+  return (
+    <article className="pt-call-card">
+      <header>
+        <Badge tone="amber">tool_call</Badge>
+        <strong>{name}</strong>
+        <button onClick={() => setOpen(!open)}>
+          {open ? "收起参数" : "展开参数"}
+        </button>
+      </header>
+      {open ? (
+        <pre>{argText}</pre>
+      ) : (
+        <p>{summary ? summary.slice(0, 120) : "无参数"}</p>
       )}
     </article>
   );
@@ -132,17 +170,26 @@ function LoadedWorkbench({
   const practice = practiceState(inv),
     steps = stepsFor(trace, inv),
     map = mappingFor(trace, inv);
+  // L1 总览：人话摘要（原始JSON在折叠里取证）。
+  const overviewRequest = userRequestText(trace.rawInput),
+    overviewReply = finalReplyText(trace.rawOutput),
+    errorCount = trace.observations.filter((o) => o.level === "ERROR").length;
   const [reader, setReader] = useState<{
     step: number;
     phase?: PhaseNumber;
     raw?: string;
     boundary?: "input" | "output";
+    overview?: boolean;
+    segment?: string;
   }>(() => ({
     step: inv.loop,
+    // B1：首次进入默认 Trace 总览（整体输入 vs 最终输出）；已有定位引用时直达记录。
     ...(inv.observationId &&
     inv.references?.some((r) => r.observationId === inv.observationId)
       ? { raw: inv.observationId }
-      : {}),
+      : inv.stage === 0
+        ? { overview: true }
+        : {}),
   }));
   const [expanded, setExpanded] = useState<number[]>([]),
     [mode, setMode] = useState("steps"),
@@ -167,7 +214,7 @@ function LoadedWorkbench({
     });
   }
   function selectStep(index: number) {
-    setReader({ step: index });
+    setReader({ step: index, overview: false });
     setError("");
     if (practice.pane === "inspect" && inv.stage < 2) {
       const changed = index !== inv.loop && !!inv.modelObservationId;
@@ -321,8 +368,14 @@ function LoadedWorkbench({
   }
   const actualModel = reading?.model;
   const inputMessages = reading?.messages ?? [],
-    lastUser = [...inputMessages].reverse().find((m) => roleOf(m) === "user"),
-    lastFeedback = reading?.feedback.at(-1);
+    lastUser = [...inputMessages].reverse().find((m) => roleOf(m) === "user");
+  // 本步新反馈=输入里带tool_call_id的真实执行反馈（schema说明不算，全文在完整输入折叠里）。
+  const stepFeedback = inputMessages.filter((m) => {
+    const id =
+      m.tool_call_id ??
+      (m.kwargs as Record<string, unknown> | undefined)?.tool_call_id;
+    return typeof id === "string" && id;
+  });
   const outMessages = messagesOf(actualModel?.output) ?? [];
   const outMessage =
     outMessages.find((m) => roleOf(m) === "assistant") ??
@@ -336,7 +389,43 @@ function LoadedWorkbench({
   const calls =
     outMessage?.tool_calls ??
     (outMessage?.kwargs as Record<string, unknown> | undefined)?.tool_calls;
+  const callList: Record<string, unknown>[] = Array.isArray(calls)
+    ? (calls as Record<string, unknown>[])
+    : [];
   const rawRecord = trace.observations.find((o) => o.id === reader.raw);
+  // 子运行下钻：按容器ID在语义树中定位段（只读视图，不改变定位步骤）。
+  function findSegment(
+    containerId: string,
+    segments: SemanticSegment[] = trace.semanticTree?.sections ?? [],
+  ): SemanticSegment | null {
+    for (const seg of segments) {
+      if (seg.containerId === containerId) return seg;
+      for (const step of seg.steps) {
+        if (step.kind === "step") {
+          if (step.child) {
+            const hit = findSegment(containerId, [step.child]);
+            if (hit) return hit;
+          }
+          for (const action of step.actions) {
+            if (action.child) {
+              const hit = findSegment(containerId, [action.child]);
+              if (hit) return hit;
+            }
+          }
+        }
+        for (const child of (step as { children?: SemanticSegment[] }).children ?? []) {
+          const hit = findSegment(containerId, [child]);
+          if (hit) return hit;
+        }
+      }
+      for (const child of seg.children ?? []) {
+        const hit = findSegment(containerId, [child]);
+        if (hit) return hit;
+      }
+    }
+    return null;
+  }
+  const segmentView = reader.segment ? findSegment(reader.segment) : null;
   const sessionPath =
     "/cases?" +
     new URLSearchParams(
@@ -397,8 +486,10 @@ function LoadedWorkbench({
         <>
           <header className="pt-work-title">
             <div>
-              <h1>运行拆解与定位</h1>
-              <p>{trace.input || trace.name}</p>
+              {/* 面包屑已含页面名，不再重复大标题；这里只保留本次运行的请求摘要。 */}
+              <p title={trace.input || trace.name}>
+                {trace.input || trace.name}
+              </p>
             </div>
             <div>
               <Badge>{steps.length} 个步骤</Badge>
@@ -456,16 +547,25 @@ function LoadedWorkbench({
                 ) : (
                   <>
                     <button
-                      className={`pt-trace-root ${reader.boundary ? "selected" : ""}`}
+                      className={`pt-trace-root ${reader.overview ? "selected" : ""}`}
                       onClick={() =>
-                        setReader({ step: reader.step, boundary: "input" })
+                        setReader({ step: reader.step, overview: true })
                       }
                     >
                       <GitBranch size={15} />
                       <span>
                         <strong>Trace · {trace.name}</strong>
-                        <small>{steps.length} 个步骤</small>
+                        <small>总览 · {steps.length} 个步骤</small>
                       </span>
+                    </button>
+                    <button
+                      className={`pt-tree-boundary pt-tree-boundary-in ${reader.boundary === "input" ? "selected" : ""}`}
+                      onClick={() =>
+                        setReader({ step: 1, boundary: "input" })
+                      }
+                    >
+                      ① 请求接收
+                      <small>{map.requestIds.length} 条记录</small>
                     </button>
                     {steps.map((step) => (
                       <div className="pt-step-entry" key={step.loop.id}>
@@ -484,10 +584,30 @@ function LoadedWorkbench({
                           <span>
                             <strong>步骤 {step.loop.index}</strong>
                             <small>
-                              {step.actions.length
-                                ? "执行动作并接收反馈"
-                                : "根据输入组织回复"}
+                              {step.semanticStep
+                                ? stepActionLabel(step.semanticStep)
+                                : step.childSegments.length
+                                  ? "派发子运行 · " +
+                                    step.childSegments
+                                      .map((c) => c.name)
+                                      .join("、")
+                                  : step.actions.length
+                                    ? "执行动作并接收反馈"
+                                    : "根据输入组织回复"}
                             </small>
+                            {step.semanticStep?.followsSkill && (
+                              <Badge tone="neutral">
+                                skill · {step.semanticStep.followsSkill}
+                              </Badge>
+                            )}
+                            {step.semanticStep?.retryOf != null && (
+                              <Badge tone="amber">
+                                疑似重试步骤 {step.semanticStep.retryOf}
+                              </Badge>
+                            )}
+                            {step.semanticStep?.parallel && (
+                              <Badge tone="neutral">并行动作</Badge>
+                            )}
                           </span>
                           {practice.stepChecks[step.loop.index]?.verdict ===
                           "yes" ? (
@@ -497,6 +617,30 @@ function LoadedWorkbench({
                             <AlertTriangle size={14} />
                           ) : null}
                         </button>
+                        {step.childSegments.length > 0 && (
+                          <div className="pt-child-segments">
+                            {step.childSegments.map((child) => (
+                              <button
+                                key={child.containerId}
+                                className={
+                                  reader.segment === child.containerId
+                                    ? "selected"
+                                    : ""
+                                }
+                                onClick={() =>
+                                  setReader({
+                                    step: step.loop.index,
+                                    segment: child.containerId,
+                                  })
+                                }
+                              >
+                                <GitBranch size={12} />
+                                {child.kind === "agent" ? "子Agent" : "流程"} ·{" "}
+                                {child.name}
+                              </button>
+                            ))}
+                          </div>
+                        )}
                         {expanded.includes(step.loop.index) && (
                           <div className="pt-phase-list">
                             {([2, 3, 4, 5] as PhaseNumber[]).map((phase) => (
@@ -523,23 +667,53 @@ function LoadedWorkbench({
                         )}
                       </div>
                     ))}
-                    <details className="pt-boundaries">
-                      <summary>请求准备 / 输出交付</summary>
-                      <button
-                        onClick={() =>
-                          setReader({ step: 1, boundary: "input" })
-                        }
-                      >
-                        请求准备 · {map.requestIds.length} 条记录
-                      </button>
-                      <button
-                        onClick={() =>
-                          setReader({ step: steps.length, boundary: "output" })
-                        }
-                      >
-                        输出交付 · {map.deliveryIds.length} 条记录
-                      </button>
-                    </details>
+                    <button
+                      className={`pt-tree-boundary pt-tree-boundary-out ${reader.boundary === "output" ? "selected" : ""}`}
+                      onClick={() =>
+                        setReader({ step: steps.length, boundary: "output" })
+                      }
+                    >
+                      ⑥ 输出交付
+                      <small>{map.deliveryIds.length} 条记录</small>
+                    </button>
+                    {(trace.related?.length ?? 0) > 0 && (
+                      <details className="pt-related-runs">
+                        <summary>
+                          同Session关联运行 · {trace.related.length}
+                        </summary>
+                        {contrastCandidates(trace, inv).map((run) => (
+                          <div className="pt-related-run" key={run.id}>
+                            <a
+                              href={
+                                "#/cases?" +
+                                new URLSearchParams({
+                                  session: trace.sessionId,
+                                  trace: run.id,
+                                })
+                              }
+                            >
+                              {run.input || run.id}
+                            </a>
+                            <button
+                              className="pt-text-button"
+                              onClick={() => {
+                                update({
+                                  contrastIds: [...inv.contrastIds, run.id],
+                                });
+                                notify("已加入对照，可在排查结论中查看");
+                              }}
+                            >
+                              加入对照
+                            </button>
+                          </div>
+                        ))}
+                        {inv.contrastIds.length > 0 && (
+                          <p className="pt-muted">
+                            已加入对照 {inv.contrastIds.length} 条
+                          </p>
+                        )}
+                      </details>
+                    )}
                   </>
                 )}
               </div>
@@ -632,21 +806,34 @@ function LoadedWorkbench({
                     <header>
                       <div>
                         <h2>
-                          {reader.raw
-                            ? rawRecord?.name
-                            : reader.boundary
-                              ? reader.boundary === "input"
-                                ? "Trace · 请求准备"
-                                : "Trace · 输出交付"
-                              : `步骤 ${reading?.loop.index ?? "—"} · 输入与输出`}
+                          {segmentView
+                            ? `${segmentView.kind === "agent" ? "子Agent" : "流程"} · ${segmentView.name}`
+                            : reader.overview
+                              ? "Trace 总览"
+                              : reader.raw
+                                ? rawRecord?.name
+                                : reader.boundary
+                                  ? reader.boundary === "input"
+                                    ? "Trace · 请求准备"
+                                    : "Trace · 输出交付"
+                                  : `步骤 ${reading?.loop.index ?? "—"}`}
                         </h2>
-                        <span>
-                          {reader.raw
-                            ? rawRecord?.id
-                            : reader.boundary
-                              ? "主循环之外的准备与交付记录"
-                              : (actualModel?.model ?? "实际记录")}
-                        </span>
+                        {(segmentView || reader.raw || reader.boundary) && (
+                          <span>
+                            {segmentView
+                              ? segmentView.path.join(" / ")
+                              : reader.raw
+                                ? rawRecord?.id
+                                : "主循环之外的准备与交付记录"}
+                          </span>
+                        )}
+                        {!segmentView &&
+                          !reader.raw &&
+                          !reader.boundary &&
+                          !reader.overview &&
+                          actualModel?.model && (
+                            <span>{actualModel.model}</span>
+                          )}
                       </div>
                       <div>
                         {practice.pane !== "inspect" &&
@@ -658,7 +845,17 @@ function LoadedWorkbench({
                               返回正在核对的步骤 {inv.loop}
                             </button>
                           )}
-                        {reading && !reader.raw && !reader.boundary && (
+                        {segmentView && (
+                          <Button
+                            variant="secondary"
+                            onClick={() =>
+                              setReader({ step: reader.step })
+                            }
+                          >
+                            返回父步骤
+                          </Button>
+                        )}
+                        {reading && !reader.raw && !reader.boundary && !reader.overview && !segmentView && (
                           <Button
                             variant="secondary"
                             onClick={() => {
@@ -682,12 +879,123 @@ function LoadedWorkbench({
                     <div
                       className="pt-record-scroll"
                       key={
-                        (reader.raw ?? reader.boundary ?? reader.step) +
+                        (reader.overview
+                          ? "overview"
+                          : (reader.raw ?? reader.boundary ?? reader.step)) +
                         ":" +
                         (reader.phase ?? "")
                       }
                     >
-                      {reader.raw ? (
+                      {segmentView ? (
+                        <div className="pt-segment-view">
+                          <Notice tone="info">
+                            这是步骤 {reader.step} 派发的
+                            {segmentView.kind === "agent"
+                              ? "子Agent运行，有独立的决策步骤；核对子运行不改变父步骤的定位。"
+                              : "代码流程（workflow），无模型决策循环；按流程节点阅读输入输出。"}
+                          </Notice>
+                          {segmentView.steps.map((step) => {
+                            const ids =
+                              step.kind === "step"
+                                ? [
+                                    ...(step.decisionId ? [step.decisionId] : []),
+                                    ...step.actions.map((a) => a.recordId),
+                                  ]
+                                : [step.containerId, ...step.recordIds];
+                            return (
+                              <details
+                                className="pt-internal-record"
+                                key={step.index}
+                              >
+                                <summary>
+                                  {step.kind === "step"
+                                    ? `步骤 ${step.index}`
+                                    : `流程节点 ${step.index}`}{" "}
+                                  · {step.name}
+                                  {step.kind === "step" && step.followsSkill
+                                    ? ` · 疑似遵循 skill: ${step.followsSkill}`
+                                    : ""}
+                                </summary>
+                                {ids.map((id) => {
+                                  const o = trace.observations.find(
+                                    (x) => x.id === id,
+                                  );
+                                  if (!o) return null;
+                                  return (
+                                    <RecordReader
+                                      key={id}
+                                      record={o}
+                                      traceId={trace.id}
+                                      onReference={refer}
+                                      notify={notify}
+                                    />
+                                  );
+                                })}
+                              </details>
+                            );
+                          })}
+                        </div>
+                      ) : reader.overview ? (
+                        <div className="pt-trace-overview">
+                          <div className="pt-step-io">
+                            <section>
+                              <header>
+                                <h3>用户请求</h3>
+                                <Badge>user</Badge>
+                              </header>
+                              <TextBlock
+                                title=""
+                                value={overviewRequest.text}
+                              />
+                              {overviewRequest.structured && (
+                                <p className="pt-muted">
+                                  请求正文为结构化数据，已按原样格式化。
+                                </p>
+                              )}
+                            </section>
+                            <section>
+                              <header>
+                                <h3>最终回复</h3>
+                                <Badge>assistant</Badge>
+                              </header>
+                              <TextBlock
+                                title=""
+                                value={overviewReply.text}
+                              />
+                              {overviewReply.fallback && (
+                                <p className="pt-muted">
+                                  未识别到最终回复消息，以上为输出回退摘要。
+                                </p>
+                              )}
+                            </section>
+                          </div>
+                          <p className="pt-overview-meta">
+                            {steps.length} 个步骤 ·{" "}
+                            {trace.observations.length} 条记录
+                            {errorCount > 0 && (
+                              <Badge tone="red">ERROR {errorCount}</Badge>
+                            )}
+                          </p>
+                          <details className="pt-raw-fold">
+                            <summary>查看原始输入 JSON</summary>
+                            <RecordReader
+                              boundary={{ field: "input", value: trace.rawInput }}
+                              traceId={trace.id}
+                              onReference={refer}
+                              notify={notify}
+                            />
+                          </details>
+                          <details className="pt-raw-fold">
+                            <summary>查看原始输出 JSON</summary>
+                            <RecordReader
+                              boundary={{ field: "output", value: trace.rawOutput }}
+                              traceId={trace.id}
+                              onReference={refer}
+                              notify={notify}
+                            />
+                          </details>
+                        </div>
+                      ) : reader.raw ? (
                         <>
                           <RecordReader
                             key={reader.raw}
@@ -715,54 +1023,64 @@ function LoadedWorkbench({
                           />
                         </>
                       ) : reader.boundary ? (
-                        <>
-                          <RecordReader
-                            boundary={{
-                              field: reader.boundary,
-                              value:
-                                reader.boundary === "input"
-                                  ? trace.rawInput
-                                  : trace.rawOutput,
-                            }}
-                            traceId={trace.id}
-                            onReference={refer}
-                            notify={notify}
-                          />
-                          {(reader.boundary === "input"
-                            ? map.requestIds
-                            : map.deliveryIds
-                          ).map((id) => {
-                            const o = trace.observations.find(
-                              (o) => o.id === id,
-                            );
-                            return (
-                              <details className="pt-internal-record" key={id}>
-                                <summary>
-                                  {o?.name} · {id}
-                                </summary>
-                                <RecordReader
-                                  record={o}
-                                  traceId={trace.id}
-                                  onReference={refer}
-                                  notify={notify}
-                                />
-                              </details>
-                            );
-                          })}
-                        </>
+                        (() => {
+                          const ids =
+                            reader.boundary === "input"
+                              ? map.requestIds
+                              : map.deliveryIds;
+                          return ids.length ? (
+                            <div className="pt-boundary-events">
+                              {ids.map((id) => {
+                                const o = trace.observations.find(
+                                  (o) => o.id === id,
+                                );
+                                return (
+                                  <details
+                                    className="pt-internal-record"
+                                    key={id}
+                                  >
+                                    <summary>
+                                      <Badge
+                                        tone={
+                                          o?.level === "ERROR"
+                                            ? "red"
+                                            : "neutral"
+                                        }
+                                      >
+                                        {o?.type ?? "记录"}
+                                      </Badge>
+                                      <strong>{o?.name ?? id}</strong>
+                                      <span className="pt-event-digest">
+                                        {recordDigest(o)}
+                                      </span>
+                                    </summary>
+                                    <RecordReader
+                                      record={o}
+                                      traceId={trace.id}
+                                      onReference={refer}
+                                      notify={notify}
+                                    />
+                                  </details>
+                                );
+                              })}
+                            </div>
+                          ) : (
+                            <Empty title="这个边界没有独立记录">
+                              {reader.boundary === "input"
+                                ? "请求进入主循环前没有额外埋点。"
+                                : "交付前没有额外埋点。"}
+                            </Empty>
+                          );
+                        })()
                       ) : reading ? (
                         <>
-                          <div className="pt-step-io">
-                            <section>
-                              <header>
-                                <h3>本步输入</h3>
-                                <span>调用前实际收到的信息</span>
-                              </header>
+                          {/* L3 因果链：任务锚点 → 本步新反馈 → 模型决策 → 动作结果。 */}
+                          <div className="pt-step-causal">
+                            <section className="pt-causal-anchor">
+                              <span className="pt-causal-label">用户任务</span>
                               {lastUser ? (
-                                <TextBlock
-                                  title="用户任务"
-                                  role="user"
-                                  value={contentText(
+                                <p>
+                                  {contentText(
                                     lastUser.content ??
                                       (
                                         lastUser.kwargs as
@@ -770,23 +1088,39 @@ function LoadedWorkbench({
                                           | undefined
                                       )?.content,
                                   )}
-                                />
+                                </p>
                               ) : (
-                                <p>未提取到用户任务，请查看完整输入。</p>
+                                <p className="pt-muted">
+                                  未提取到用户任务，请查看完整输入。
+                                </p>
                               )}
-                              {lastFeedback && (
-                                <TextBlock
-                                  title="前序动作反馈"
-                                  role="tool"
-                                  value={contentText(
-                                    lastFeedback.content ??
-                                      (
-                                        lastFeedback.kwargs as
-                                          | Record<string, unknown>
-                                          | undefined
-                                      )?.content,
-                                  )}
-                                />
+                            </section>
+                            <section className="pt-causal-feedback">
+                              <header>
+                                <span className="pt-causal-num">⑴</span>
+                                <h3>本步新反馈</h3>
+                              </header>
+                              {stepFeedback.length ? (
+                                stepFeedback.map((m, i) => (
+                                  <TextBlock
+                                    key={i}
+                                    title="执行反馈"
+                                    role="tool"
+                                    preview={400}
+                                    value={contentText(
+                                      m.content ??
+                                        (
+                                          m.kwargs as
+                                            | Record<string, unknown>
+                                            | undefined
+                                        )?.content,
+                                    )}
+                                  />
+                                ))
+                              ) : (
+                                <p className="pt-muted">
+                                  本步没有新的动作反馈（首个步骤或反馈未独立记录）。
+                                </p>
                               )}
                               <details className="pt-full-input">
                                 <summary>
@@ -816,10 +1150,10 @@ function LoadedWorkbench({
                                 )}
                               </details>
                             </section>
-                            <section>
+                            <section className="pt-causal-decision">
                               <header>
-                                <h3>本步输出</h3>
-                                <span>模型产出与本步动作结果</span>
+                                <span className="pt-causal-num">⑵</span>
+                                <h3>模型决策</h3>
                               </header>
                               <TextBlock
                                 key={actualModel?.id}
@@ -832,17 +1166,24 @@ function LoadedWorkbench({
                                     : "")
                                 }
                               />
-                              {calls != null && (
-                                <TextBlock
-                                  title="动作请求 · tool_calls"
-                                  value={calls}
-                                />
-                              )}{" "}
+                              {callList.map((call, i) => (
+                                <CallCard key={i} call={call} />
+                              ))}
+                            </section>
+                            <section className="pt-causal-actions">
+                              <header>
+                                <span className="pt-causal-num">⑶</span>
+                                <h3>动作结果</h3>
+                              </header>
                               {reading.actions.map((action) => (
                                 <TextBlock
                                   key={action.id}
-                                  title={"动作结果 · " + action.name}
+                                  title={
+                                    action.name +
+                                    (action.level === "ERROR" ? " · ERROR" : "")
+                                  }
                                   role="tool"
+                                  preview={400}
                                   value={action.output}
                                 />
                               ))}
@@ -913,19 +1254,17 @@ function LoadedWorkbench({
                       <>
                         <header>
                           <h2>定位异常步骤</h2>
-                          <span>
-                            {practice.scope === "step"
-                              ? "仅核对步骤 " + inv.loop
-                              : "在所有步骤中查找"}{" "}
-                            {practice.scope === "step" && (
+                          {practice.scope === "step" && (
+                            <span>
+                              仅核对步骤 {inv.loop}{" "}
                               <button
                                 className="pt-text-button"
                                 onClick={() => setPractice({ scope: "all" })}
                               >
                                 改为全部步骤
                               </button>
-                            )}
-                          </span>
+                            </span>
+                          )}
                         </header>
                         <div
                           className="pt-methods"

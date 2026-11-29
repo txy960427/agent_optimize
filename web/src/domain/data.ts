@@ -77,6 +77,13 @@ export interface Investigation {sourceVersion?:string;sourceFingerprint?:string;
 export type StepCheck={expected:string;verdict:Verdict;note:string;missing:string};
 export type PracticeState={pane:'inspect'|'expected'|'judge'|'confirm';scope:'all'|'step';stepChecks:Record<string,StepCheck>;rootSubmitted?:boolean;drafts?:Record<string,Answer>;draftNotes?:Record<string,string>;criteriaDraft?:Record<Criterion,Verdict>;criteriaNotes?:Record<Criterion,string>};
 export interface Investigation {practice?:PracticeState}
+// crypto.randomUUID 仅在安全上下文（https/localhost）可用；内网IP走http时用 getRandomValues 兜底。
+function investigationId():string{
+ if(typeof crypto.randomUUID==='function')return crypto.randomUUID();
+ const bytes=crypto.getRandomValues(new Uint8Array(16));bytes[6]=(bytes[6]&0x0f)|0x40;bytes[8]=(bytes[8]&0x3f)|0x80;
+ const hex=[...bytes].map(b=>b.toString(16).padStart(2,'0')).join('');
+ return `${hex.slice(0,8)}-${hex.slice(8,12)}-${hex.slice(12,16)}-${hex.slice(16,20)}-${hex.slice(20)}`;
+}
 export function newInvestigation(traceId:string,contrastIds:string[],symptom:string,expected:string):Investigation {
- const now=new Date().toISOString();return {id:`inv-${crypto.randomUUID()}`,traceId,contrastIds,createdAt:now,updatedAt:now,stage:0,loop:1,phase:3,method:'keyword',keyword:'',symptom,expected,checks:{},verdicts:{complete:'',precise:'',consistent:''},notes:{complete:'',precise:'',consistent:''},answers:{},decisionNotes:{},pending:'',candidateLoops:[],reviewRequired:false,verification:'固定任务、模型和其他设置，只改一个候选对象；对比当前步骤与完整任务，并检查新异常。',verificationResult:'',noIssue:false,history:[]};
+ const now=new Date().toISOString();return {id:`inv-${investigationId()}`,traceId,contrastIds,createdAt:now,updatedAt:now,stage:0,loop:1,phase:3,method:'keyword',keyword:'',symptom,expected,checks:{},verdicts:{complete:'',precise:'',consistent:''},notes:{complete:'',precise:'',consistent:''},answers:{},decisionNotes:{},pending:'',candidateLoops:[],reviewRequired:false,verification:'固定任务、模型和其他设置，只改一个候选对象；对比当前步骤与完整任务，并检查新异常。',verificationResult:'',noIssue:false,history:[]};
 }

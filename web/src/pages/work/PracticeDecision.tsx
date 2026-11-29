@@ -8,7 +8,7 @@ import {
   type Criterion,
   type Investigation,
 } from "../../domain/data";
-import { practiceState, keepAnswersBefore } from "../../domain/practice";
+import { practiceState, keepAnswersBefore, stepToolEvidence } from "../../domain/practice";
 import {
   messagesOf,
   contentText,
@@ -187,7 +187,8 @@ export function PracticeDecision({
   );
   const messages = messagesOf(model?.input) ?? [],
     task = [...messages].reverse().find((m) => roleOf(m) === "user");
-  const relatedTools = trace.observations.filter((o) => o.name === "tools");
+  // 规则3：H4 证据严格限定当前定位步骤的动作记录（语义树优先，回退旧④环节），不倒全 trace 工具。
+  const relatedTools = stepToolEvidence(trace, inv);
   return (
     <section className="pt-decision">
       <header className="pt-work-title">
@@ -301,7 +302,12 @@ export function PracticeDecision({
                 />
                 {inspected === "H4" && (
                   <section>
-                    <h3>工具执行原文</h3>
+                    <h3>工具执行原文（限步骤 {inv.loop}）</h3>
+                    {relatedTools.length === 0 && (
+                      <Notice tone="info">
+                        当前步骤没有工具执行记录。若异常发生在本步骤，优先核对决策输出与预期动作的差异。
+                      </Notice>
+                    )}
                     {relatedTools.map((o) => (
                       <details key={o.id}>
                         <summary>
