@@ -12,11 +12,16 @@
   --layout-frame: var(--frame);
   --layout-gutter: clamp(.75rem, .55rem + .8vi, 2rem);
   --layout-pad: clamp(20px, 2.5vi, 40px);
+  /* Sidebar-to-prose breathing room on the docked-directory tier (~56–64px total,
+     matching Stripe/Resend-class docs shells). Fluid: never below 32px + 24px gutter. */
+  --layout-lead: clamp(32px, 3vi, 48px);
+  --nav-gutter: 24px;
   --layout-support: 12.5rem;
   --layout-stage: var(--frame);
   --layout-work: 110rem;
   --reading-measure: var(--measure);
   --page-pad: var(--layout-pad);
+  --lead-in: 0px;
   --header-height: 60px;
   --nav-width: 232px;
   --page-bg: #f8f9fc;
@@ -144,12 +149,17 @@
   text-align: left;
   padding: 32px var(--page-pad) 64px;
 }
-/* Every reading surface shares one frame, so the prose left edge never jumps between pages. */
+/* Every reading surface shares one frame, so the prose left edge never jumps between pages.
+   --lead-in is the minimum distance from the canvas edge to the frame: 0 by default
+   (drawer tiers), raised to the nav gutter when the directory is docked. The frame then
+   centers inside the remaining space, so wide screens keep symmetric margins. */
 .reading-page,
 .preface-page.reading-page {
-  width: min(100%, calc(var(--frame) + var(--page-pad) * 2));
+  --frame-fit: min(calc(100% - var(--lead-in)), calc(var(--frame) + var(--page-pad) * 2));
+  width: var(--frame-fit);
   max-width: none;
   margin-inline: auto;
+  margin-left: max(var(--lead-in), calc((100% - var(--frame-fit)) / 2));
 }
 .preface-page.reading-page { padding: 32px var(--page-pad) 64px; }
 /* Prose keeps the shared line length on the frame's left edge; never re-center it per page. */
@@ -187,9 +197,11 @@
    column exists at every tier, so wide figures keep the same width from phone to desktop;
    only the rail itself changes form (hidden → strip above → sticky side rail). */
 .reading-layout.course-layout {
-  width: min(100%, calc(var(--frame) + var(--page-pad) * 2));
+  --frame-fit: min(calc(100% - var(--lead-in)), calc(var(--frame) + var(--page-pad) * 2));
+  width: var(--frame-fit);
   max-width: none;
   margin-inline: auto;
+  margin-left: max(var(--lead-in), calc((100% - var(--frame-fit)) / 2));
   padding: 32px var(--page-pad) 64px;
   display: grid;
   grid-template-columns: minmax(0,1fr) var(--layout-support);
@@ -268,10 +280,23 @@ input[type=radio],input[type=checkbox] { accent-color: var(--primary); }
 }
 /* Tier XL: extra width becomes breathing room, never longer lines or a wider frame. */
 @container canvas (min-width: 100rem) {
-  .reading-layout.course-layout, .reading-page { --page-pad: 48px; }
+  .app-content { --page-pad: max(var(--layout-lead), 48px); }
 }
 @media (min-width: 1700px) { :root { --nav-width: 240px; } }
 @media (min-width: 1100px) and (max-width: 1399px) { :root { --nav-width: 224px; } }
+/* Docked-directory tier: reserve a real gutter between the sidebar edge and the frame,
+   then keep the reading pad itself at 32–48px. Total breathing room ≈ 56–72px,
+   fluid at every width; drawer tiers below 1100px keep the compact pad. */
+@media (min-width: 1100px) {
+  /* Set on the shell so nested reading pages inherit once; setting it on both the
+     wrapper and the inner page would double the inset (custom props cascade). */
+  .app-shell {
+    --lead-in: var(--nav-gutter);
+    --page-pad: var(--layout-lead);
+  }
+  /* Workbench surfaces keep their full width but never hug the sidebar either. */
+  .practice-shell :is(main.pt-cases,main.pt-work,main.real-findings) { padding-inline-start: max(48px, calc(var(--nav-gutter) + var(--layout-lead))); }
+}
 @media (max-width: 1099px) {
   .app-shell { display: block; }
   .mobile-menu { display: inline-flex; }
