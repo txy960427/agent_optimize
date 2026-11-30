@@ -177,12 +177,28 @@ try {
       }),
       entry = await fresh.newPage();
     await entry.goto(root + "/#/cases?trace=cd5c0f884399faff1f8d73bad9b6b95f");
+    // 数据源能力随服务端配置变化：配置了内网凭据时实时可用，未配置时禁用。
+    const sources = await (
+      await fetch(root + "/api/local-data/sources")
+    ).json();
+    const liveAvailable = sources.available.includes("live");
+    const preferred = liveAvailable ? "live" : "export";
+    await entry
+      .getByRole("radio", {
+        name: preferred === "live" ? "实时数据" : "本地导出",
+        exact: true,
+      })
+      .click();
     await expect(
-      entry.getByRole("radio", { name: "本地导出", exact: true }),
+      entry.getByRole("radio", {
+        name: preferred === "live" ? "实时数据" : "本地导出",
+        exact: true,
+      }),
     ).toHaveAttribute("aria-checked", "true");
-    await expect(
-      entry.getByRole("radio", { name: "实时数据", exact: true }),
-    ).toBeDisabled();
+    if (!liveAvailable)
+      await expect(
+        entry.getByRole("radio", { name: "实时数据", exact: true }),
+      ).toBeDisabled();
     await entry
       .getByRole("button", { name: "拆解这条 Trace", exact: true })
       .click();
@@ -248,7 +264,7 @@ try {
         await expect(
           page.getByRole("textbox", { name: "实际偏差", exact: true }),
         ).toHaveValue("实际结果与约定不一致（测试输入）");
-        await page.getByRole("button", { name: "关键词", exact: true }).click();
+        // 关键词搜索常驻运行结构面板顶部，无需先切换定位入口。
         await page
           .getByRole("textbox", { name: "关键词", exact: true })
           .fill("open_app");

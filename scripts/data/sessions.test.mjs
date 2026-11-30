@@ -1,7 +1,38 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createExportStore } from "../../server/export-store.mjs";
+import { groupSessions } from "../../server/trace-queries.mjs";
 const store = createExportStore();
+test("会话异常口径=存在ERROR的Trace条数，不是ERROR埋点总数", () => {
+  // 一条Trace带4个ERROR埋点只算1条异常运行；另一条1个ERROR也算1条。
+  const summaries = [
+    { id: "t1", sessionId: "s1", startTime: "2026-11-28T10:00:00Z", input: "a", output: "", errorCount: 4, caseIds: [] },
+    { id: "t2", sessionId: "s1", startTime: "2026-11-28T11:00:00Z", input: "b", output: "", errorCount: 1, caseIds: [] },
+    { id: "t3", sessionId: "s1", startTime: "2026-11-28T12:00:00Z", input: "c", output: "", errorCount: 0, caseIds: [] },
+  ];
+  const page = groupSessions(summaries, new URLSearchParams(), {
+    hits: new Map(summaries.map((t) => [t.id, t])), manifest: {}, cases: [], coverage: {},
+  });
+  const row = page.items.find((x) => x.sessionId === "s1");
+  assert.equal(row.errorTraceCount, 2, "异常Trace数=2，而不是ERROR总数5");
+  assert.equal(row.errorCount, 5, "ERROR埋点总数保留供明细使用");
+});
+test("会话列表行带用户ID与累计耗时等关键列数据", () => {
+  const summaries = [
+    { id: "t1", sessionId: "s1", startTime: "2026-11-28T10:00:00Z", input: "a", output: "", errorCount: 0, caseIds: [], userId: "u-9", duration: 2.5 },
+    { id: "t2", sessionId: "s1", startTime: "2026-11-28T11:00:00Z", input: "b", output: "", errorCount: 0, caseIds: [], userId: "u-9", duration: 4 },
+    { id: "t3", sessionId: "", startTime: "2026-11-28T12:00:00Z", input: "c", output: "", errorCount: 0, caseIds: [], userId: "", duration: null },
+  ];
+  const page = groupSessions(summaries, new URLSearchParams(), {
+    hits: new Map(summaries.map((t) => [t.id, t])), manifest: {}, cases: [], coverage: {},
+  });
+  const row = page.items.find((x) => x.sessionId === "s1");
+  assert.equal(row.userId, "u-9", "行内应有用户ID");
+  assert.equal(row.duration, 6.5, "行内应有累计耗时（秒）");
+  const lone = page.items.find((x) => x.id === "t3");
+  assert.equal(lone.userId, "", "未记录userId如实为空");
+  assert.equal(lone.duration, null, "无耗时记录时不伪造");
+});
 test("默认聚合真实Session，缺失Session的Trace独立保留", async () => {
   const list = await store.sessions(
     new URLSearchParams("group=sessions&pageSize=30"),

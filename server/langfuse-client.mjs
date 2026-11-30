@@ -146,13 +146,14 @@ export function createLangfuseClient({ baseUrl, publicKey, secretKey, timeoutMs 
       return (await request('/api/public/projects')).data ?? [];
     },
     // cursor翻页：meta.cursor 缺失才结束；空data仍可能带cursor，必须继续。
-    async listObservations({ traceId, sessionId, isRootObservation, type, fields = 'core,basic', fromStartTime, toStartTime, filter, limit = 100, maxRows = Infinity } = {}) {
+    async listObservations({ traceId, sessionId, userId, isRootObservation, type, fields = 'core,basic', fromStartTime, toStartTime, filter, limit = 100, maxRows = Infinity } = {}) {
       const rows = [];
       let cursor;
       do {
         const params = new URLSearchParams({ limit: String(limit), fields });
         if (traceId) params.set('traceId', traceId);
         if (sessionId) params.set('sessionId', sessionId);
+        if (userId) params.set('userId', userId);
         if (isRootObservation != null) params.set('isRootObservation', String(isRootObservation));
         if (type) params.set('type', type);
         if (fromStartTime) params.set('fromStartTime', fromStartTime);

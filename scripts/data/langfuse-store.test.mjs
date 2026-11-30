@@ -58,6 +58,7 @@ function fakeClient(extraRows = []) {
       let selected = all;
       if (params.traceId) selected = selected.filter((r) => r.traceId === params.traceId);
       if (params.sessionId) selected = selected.filter((r) => r.sessionId === params.sessionId);
+      if (params.userId) selected = selected.filter((r) => r.userId === params.userId);
       if (params.isRootObservation != null) selected = selected.filter((r) => r.isRootObservation === params.isRootObservation);
       if (params.filter) selected = selected.filter((r) => matches(r, params.filter));
       selected = selected.filter((r) => inWindow(r, params));
@@ -220,6 +221,27 @@ test('Trace详情：原文归一化、映射守恒、来源指纹与同Session�
   assert.equal(await store.detail('no-such-trace'), null);
 });
 
+test('详情错误数=完整读取实数，并回写会话列表，消除外有内无', async () => {
+  // 窗口外的Trace：窗口统计不含它（errorCount=0），但完整读取有1个ERROR埋点。
+  const old = row({ id: 'rX', traceId: 'tX', parentObservationId: null, isRootObservation: true, type: 'AGENT', name: 'host-agent', startTime: '2026-10-05T02:00:00.000Z', latency: 2, sessionId: 'sX', input: io({ messages: [{ type: 'human', content: '历史异常运行' }] }), output: io({ messages: [{ type: 'ai', content: '失败' }] }) });
+  const oldErr = row({ id: 'gX', traceId: 'tX', parentObservationId: 'rX', type: 'GENERATION', name: 'ChatOpenAI', level: 'ERROR', statusMessage: '历史调用失败', startTime: '2026-10-05T02:00:01.000Z', sessionId: 'sX', output: io({ content: '报错' }) });
+  const client = fakeClient([old, oldErr]);
+  const store = createLangfuseStore({ client, dataDirectory: await fixtureCases(), now: () => NOW });
+  const before = await store.session('sX');
+  assert.equal(before.traces[0].errorCount, 0, '窗口统计不含历史Trace，根记录阶段无错误信息');
+  const detail = await store.detail('tX');
+  assert.equal(detail.errorCount, 1, '详情以完整读取实数为准');
+  assert.equal(detail.warningCount, detail.observations.filter((o) => o.level === 'WARNING').length);
+  // 回写后：同会话列表与聚合口径同步为实数（存储内摘要被修正）。
+  const loaded = await store.load();
+  const known = loaded.summaries.find((s) => s.id === 'tX');
+  if (known) assert.equal(known.errorCount, 1, '窗口内摘要应被详情实数回写');
+  const t2 = await store.detail('t2');
+  assert.equal(t2.errorCount, 1);
+  const after = await store.session('s1');
+  assert.equal(after.traces.find((t) => t.id === 't2').errorCount, 1);
+});
+
 test('raw返回API重建的原始结构，指纹稳定', async () => {
   const { store } = await makeStore();
   const raw = await store.raw('t1');
@@ -318,6 +340,41 @@ test('userId精确过滤（导出与实时同构），空userId如实为空', as
   assert.equal((await store.list(new URLSearchParams({ user: 'nobody' }))).total, 0);
   const base = await store.list(new URLSearchParams());
   assert.equal(base.items.find((t) => t.id === 't1').userId, '', '未记录userId时如实为空串');
+});
+
+test('关键词、Session ID、用户 ID 不受时间窗限制', async () => {
+  const old = row({ id: 'r9', traceId: 't9', parentObservationId: null, isRootObservation: true, type: 'AGENT', name: 'host-agent', startTime: '2026-10-01T02:00:00.000Z', latency: 1, sessionId: 's9', userId: 'u-old', input: io({ messages: [{ type: 'human', content: '历史专属词' }] }), output: io({ messages: [{ type: 'ai', content: '历史回复' }] }) });
+  const child = row({ id: 'g9', traceId: 't9', parentObservationId: 'r9', type: 'GENERATION', name: 'ChatOpenAI', level: 'ERROR', statusMessage: '窗口外的模型失败', startTime: '2026-10-01T02:00:01.000Z', sessionId: 's9', userId: 'u-old' });
+  const client = fakeClient([old, child]);
+  const store = createLangfuseStore({ client, dataDirectory: await fixtureCases(), now: () => NOW });
+  const found = await store.sessions(new URLSearchParams({ sid: 's9' }));
+  assert.equal(found.total, 1);
+  assert.equal(found.items[0].sessionId, 's9');
+  assert.equal(found.coverage.identityLookup, true);
+  const dated = await store.sessions(new URLSearchParams({ sid: 's9', from: '2026-11-20', to: '2026-11-22' }));
+  assert.equal(dated.total, 1);
+  assert.equal(dated.items[0].sessionId, 's9');
+  const week = await store.sessions(new URLSearchParams({ sid: 's9', days: '7' }));
+  assert.equal(week.total, 1);
+  const byUser = await store.sessions(new URLSearchParams({ user: 'u-old', from: '2026-11-20', to: '2026-11-22' }));
+  assert.equal(byUser.total, 1);
+  assert.equal(byUser.items[0].userId, 'u-old');
+  const byWord = await store.sessions(new URLSearchParams({ q: '历史专属词', days: '7' }));
+  assert.equal(byWord.total, 1);
+  assert.equal(byWord.items[0].sessionId, 's9');
+  const byChild = await store.sessions(new URLSearchParams({ q: '窗口外的模型失败', from: '2026-11-20', to: '2026-11-22' }));
+  assert.equal(byChild.total, 1);
+  const browse = await store.sessions(new URLSearchParams({ from: '2026-11-20', to: '2026-11-22' }));
+  assert.equal(browse.items.some((item) => item.sessionId === 's9'), false);
+});
+
+test('关键词不限时间，但单次根记录扫描有上限', async () => {
+  const old = row({ id: 'r9', traceId: 't9', parentObservationId: null, isRootObservation: true, type: 'AGENT', name: 'host-agent', startTime: '2026-10-01T02:00:00.000Z', latency: 1, sessionId: 's9', input: io({ messages: [{ type: 'human', content: '很老的词' }] }), output: io({ messages: [{ type: 'ai', content: '历史回复' }] }) });
+  const client = fakeClient([old]);
+  const store = createLangfuseStore({ client, dataDirectory: await fixtureCases(), maxIdentityRoots: 1, now: () => NOW });
+  const page = await store.sessions(new URLSearchParams({ q: '很老的词' }));
+  assert.equal(page.total, 0);
+  assert.equal(page.coverage.truncated, true);
 });
 
 test('sid精确过滤Session，与关键词可组合', async () => {

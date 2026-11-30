@@ -29,10 +29,11 @@ async function atSection(id) {
 async function sidebarDoesNotOverlap() {
   const geometry = await page.evaluate(() => {
     const nav = document.querySelector('.app-sidebar nav');
-    const footer = document.querySelector('.sidebar-footer');
-    return { bottom: nav.getBoundingClientRect().bottom, footerTop: footer.getBoundingClientRect().top, scrollHeight: nav.scrollHeight, height: nav.clientHeight };
+    const sidebar = document.querySelector('.app-sidebar');
+    // 侧栏脚注已按设计移除；目录滚动区不得溢出侧栏底边。
+    return { bottom: nav.getBoundingClientRect().bottom, footerTop: sidebar.getBoundingClientRect().bottom, scrollHeight: nav.scrollHeight, height: nav.clientHeight };
   });
-  assert(geometry.bottom <= geometry.footerTop - 8, 'Directory content overlaps its footer: ' + JSON.stringify(geometry));
+  assert(geometry.bottom <= geometry.footerTop - 8, 'Directory content overflows the sidebar: ' + JSON.stringify(geometry));
   return geometry;
 }
 try {

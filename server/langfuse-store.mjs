@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 import { mapTrace, defaultDataDirectory } from './export-store.mjs';
 import { deriveSemanticTree } from './derive-semantic-tree.mjs';
 import { createLangfuseClient, normalizeObservation, buildTrace, traceSummary, generationCalls } from './langfuse-client.mjs';
-import { filterSummaries, paginate, groupSessions, autoMode, resolveWindow, anchorWindow } from './trace-queries.mjs';
+import { filterSummaries, paginate, groupSessions, autoMode, resolveWindow, anchorWindow, withoutTime } from './trace-queries.mjs';
 
 const hash = value => createHash('sha256').update(value).digest('hex');
 const str = value => typeof value === 'string' ? value : JSON.stringify(value) ?? '';
@@ -49,6 +49,7 @@ export function createLangfuseStore({
   defaultDays = 3,
   maxLookbackDays = 365,
   maxObservationScan = 3000,
+  maxIdentityRoots = 2000,
   now = () => Date.now(),
 } = {}) {
   const api = client ?? createLangfuseClient(config.langfuse);
@@ -264,12 +265,138 @@ export function createLangfuseStore({
     return result;
   }
 
+  function packaged(rows, cases) {
+    if (!rows.length) return [];
+    return [...groupByTrace(rows)].map(([traceId, observations]) => {
+      const trace = buildTrace(observations);
+      trace.rootsOnly = observations.every(o => o.isRootObservation);
+      const caseIds = cases.filter(c => c.traceIds.includes(traceId)).map(c => c.id);
+      const summary = traceSummary(trace, mapTrace(trace), caseIds);
+      summary.rootsOnly = trace.rootsOnly;
+      return { summary, trace };
+    });
+  }
+
+  // 这三个条件按 ID 或原文去查，不带 fromStartTime / toStartTime。
+  async function summariesForSession(id, cases) {
+    const rows = await api.listObservations({ sessionId: id, fields: 'core,basic,io' });
+    return packaged(rows, cases);
+  }
+  async function summariesForUser(id, cases) {
+    const rows = await api.listObservations({ userId: id, fields: 'core,basic,io' });
+    return packaged(rows, cases);
+  }
+  async function summariesForTrace(id, cases) {
+    const rows = await api.listObservations({ traceId: id, fields: 'core,basic,io' });
+    return packaged(rows, cases);
+  }
+
+  async function collectIdentity(query, cases) {
+    const sid = (query.get('sid') ?? '').trim();
+    const user = (query.get('user') ?? '').trim();
+    const q = (query.get('q') ?? '').trim();
+    const mode = query.get('mode') ?? 'keyword';
+    let truncated = false;
+    let fetched = [];
+    if (sid) fetched = await summariesForSession(sid, cases);
+    else if (user) fetched = await summariesForUser(user, cases);
+    else if (mode === 'session') {
+      const [bySession, byTrace] = await Promise.all([summariesForSession(q, cases), summariesForTrace(q, cases)]);
+      const seen = new Set();
+      fetched = [...bySession, ...byTrace].filter(item => seen.has(item.summary.id) ? false : seen.add(item.summary.id));
+    } else {
+      const rows = await api.listObservations({ isRootObservation: true, fields: 'core,basic,io', maxRows: maxIdentityRoots });
+      truncated = rows.length >= maxIdentityRoots;
+      fetched = packaged(rows, cases);
+    }
+    return {
+      summaries: fetched.map(item => item.summary),
+      traces: new Map(fetched.map(item => [item.summary.id, item.trace])),
+      truncated,
+    };
+  }
+
+  // 根记录没命中时，再按扫描上限补读子记录。status=error 以补读后的错误数为准。
+  async function hitsFor(summaries, traces, query) {
+    const hits = new Map();
+    const q = (query.get('q') ?? '').trim();
+    const deep = !!q && (query.get('scope') ?? 'summary') === 'all' && (query.get('mode') ?? 'keyword') !== 'session';
+    const rawOf = id => traces.get(id);
+    if (!deep) {
+      const localHits = new Map();
+      for (const item of filterSummaries(summaries, query, { rawOf, hits: localHits, includeObservations: true })) {
+        hits.set(item.id, { ...item, match: localHits.get(item.id) });
+      }
+      return { hits, scanned: summaries.length, truncated: false };
+    }
+    const structural = new URLSearchParams(query);
+    structural.delete('q');
+    structural.delete('status');
+    const candidates = filterSummaries(summaries, structural, { rawOf, hits: new Map(), includeObservations: false })
+      .sort((a, b) => b.startTime.localeCompare(a.startTime));
+    const pending = [];
+    for (const summary of candidates) {
+      const trace = traces.get(summary.id);
+      const rootHits = new Map();
+      const matched = filterSummaries([summary], query, { rawOf: () => trace, hits: rootHits, includeObservations: true });
+      if (matched.length && !(query.get('status') === 'error' && trace?.rootsOnly)) {
+        hits.set(summary.id, { ...summary, match: rootHits.get(summary.id) });
+      } else pending.push(summary);
+    }
+    // 根记录已经能对上的不再逐条补读。只有落在子记录里的词，才从新到旧继续扫。
+    let budget = maxObservationScan;
+    let scanned = 0;
+    let truncated = false;
+    for (const summary of pending) {
+      if (scanned > 0 && budget <= 0) { truncated = true; break; }
+      const entry = await fullTrace(summary.id);
+      if (!entry) continue;
+      const cost = entry.trace.observations.length;
+      scanned += cost;
+      budget -= cost;
+      const trace = entry.trace;
+      traces.set(summary.id, trace);
+      summary.errorCount = trace.observations.filter(o => (o.level ?? 'DEFAULT') === 'ERROR').length;
+      summary.warningCount = trace.observations.filter(o => (o.level ?? 'DEFAULT') === 'WARNING').length;
+      summary.rootsOnly = false;
+      const deepHits = new Map();
+      const matched = filterSummaries([summary], query, { rawOf: () => trace, hits: deepHits, includeObservations: true });
+      if (matched.length) hits.set(summary.id, { ...summary, match: deepHits.get(summary.id) });
+      if (budget <= 0) { truncated = true; break; }
+    }
+    return { hits, scanned, truncated };
+  }
+
   async function sessions(query) {
-    const store = await load(false, query);
     const normalized = autoMode(query);
-    const matches = await list(normalized, true);
-    const hits = new Map(matches.items.map(t => [t.id, t]));
-    return groupSessions(store.summaries, normalized, { hits, manifest: store.manifest, cases: matches.cases, coverage: matches.coverage });
+    const identity = ['q', 'sid', 'user'].some(key => (normalized.get(key) ?? '').trim());
+    if (!identity) {
+      const store = await load(false, query);
+      const matches = await list(normalized, true);
+      const hits = new Map(matches.items.map(t => [t.id, t]));
+      return groupSessions(store.summaries, normalized, { hits, manifest: store.manifest, cases: matches.cases, coverage: matches.coverage });
+    }
+    // 关键词、Session ID、用户 ID 不看时间预设，也不看自定义起止日期。
+    // 定位查询和默认窗口并行，避免为了查一个 ID 先把最近 3 天拉完。
+    const free = withoutTime(normalized);
+    const [store, collected] = await Promise.all([
+      load(false, null),
+      collectIdentity(free, []),
+    ]);
+    for (const summary of collected.summaries) {
+      summary.caseIds = store.cases.filter(c => c.traceIds.includes(summary.id)).map(c => c.id);
+    }
+    const matched = await hitsFor(collected.summaries, collected.traces, free);
+    const page = groupSessions(collected.summaries, free, {
+      hits: matched.hits,
+      manifest: store.manifest,
+      cases: store.cases.map(({ analysis, ...c }) => c),
+      coverage: coverageOf(store, free.get('scope') ?? 'summary', matched.scanned, {
+        identityLookup: true,
+        ...(collected.truncated || matched.truncated ? { truncated: true, maxObservationScan, maxIdentityRoots } : {}),
+      }),
+    });
+    return page;
   }
 
   async function session(id) {
@@ -296,7 +423,13 @@ export function createLangfuseStore({
     const known = store.records.get(id);
     const caseIds = store.cases.filter(c => c.traceIds.includes(id)).map(c => c.id);
     const summary = known?.summary ?? traceSummary(trace, mapping, caseIds);
-    const full = { ...summary, observationCount: trace.observations.length, loopCount: mapping.loops.length, rootsOnly: false };
+    // 错误/警告/记录数以本次完整读取为准（根记录阶段缺basic字段组，level全为DEFAULT），
+    // 并回写窗口摘要与会话列表，避免"外层有异常、详情无异常"的口径漂移。
+    const errorCount = trace.observations.filter(o => (o.level ?? 'DEFAULT') === 'ERROR').length;
+    const warningCount = trace.observations.filter(o => (o.level ?? 'DEFAULT') === 'WARNING').length;
+    const fresh = { observationCount: trace.observations.length, loopCount: mapping.loops.length, generationCount: trace.observations.filter(o => o.type === 'GENERATION').length, errorCount, warningCount, rootsOnly: false };
+    if (known) Object.assign(known.summary, fresh);
+    const full = { ...summary, ...fresh };
     let semanticTree = null;
     try { semanticTree = deriveSemanticTree(trace.observations); } catch { semanticTree = null; }
     return {

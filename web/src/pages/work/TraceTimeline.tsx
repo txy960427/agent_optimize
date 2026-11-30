@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, ChevronRight } from "lucide-react";
+import { ArrowLeft, Copy } from "lucide-react";
 import type {
   Investigation,
   PracticeState,
@@ -19,14 +19,16 @@ import {
   practiceState,
   resetDecisions,
 } from "../../domain/practice";
-import { recordText } from "../../api/realData";
-import { Button, Notice, VerdictOptions } from "../../components/ui";
+import { localTime, recordText } from "../../api/realData";
+import { Button, Notice, Segments, VerdictOptions } from "../../components/ui";
 import { ScopeLink, TraceStepDetails } from "./TraceStepDetails";
 import {
   TraceWorkspaceDrawer,
   type WorkspaceDrawer,
 } from "./TraceWorkspaceDrawer";
 import type { Reference } from "./RecordReader";
+import { DataSourceSwitch } from "../../app/DataSourceSwitch";
+import { PracticeHistory } from "./PracticeDrawer";
 import "../../styles/trace-timeline.css";
 
 type Props = {
@@ -36,6 +38,7 @@ type Props = {
   go: (path: string) => void;
   notify: (text: string) => void;
   saved: "saved" | "saving" | "error";
+  investigations: Investigation[];
 };
 export function TraceTimeline({
   trace,
@@ -44,6 +47,7 @@ export function TraceTimeline({
   go,
   notify,
   saved,
+  investigations,
 }: Props) {
   const data = useMemo(
     () => workspaceFor(trace, inv),
@@ -66,8 +70,8 @@ export function TraceTimeline({
     timeline.checking ??
     (inv.stage === 1 && !practice.timeline ? selected : undefined);
   const checkingItem = checking ? data.positions.get(checking) : undefined;
-  const [method, setMethod] = useState<Investigation["method"] | "">("");
   const [error, setError] = useState(""),
+    [copied, setCopied] = useState(false),
     [drawer, setDrawer] = useState<WorkspaceDrawer | null>(null),
     [search, setSearch] = useState<{
       ids: string[];
@@ -229,6 +233,45 @@ export function TraceTimeline({
       (position.models.length ? "模型调用" : "未记录动作名称")
     );
   }
+  function stepCode(position: WorkspacePosition) {
+    const text = names(position);
+    if (
+      !text ||
+      text === position.title ||
+      text === "未记录动作名称" ||
+      text === "模型调用"
+    )
+      return "";
+    return text;
+  }
+  function skillLabel(position: WorkspacePosition) {
+    const followed =
+      "followsSkill" in position.source && position.source.followsSkill
+        ? String(position.source.followsSkill)
+        : "";
+    const ids = [
+      ...new Set(
+        [followed, ...position.skillReads.map((skill) => skill.skillId)].filter(
+          Boolean,
+        ),
+      ),
+    ];
+    return ids.join("、");
+  }
+  function clipLine(text: string, limit = 42, empty = "未提取到文本") {
+    const flat = text.replace(/\s+/g, " ").trim();
+    if (!flat) return empty;
+    return flat.length > limit ? flat.slice(0, limit) + "…" : flat;
+  }
+  const alertIds = new Set(
+    trace.observations
+      .filter((item) => item.level === "ERROR" || item.level === "WARNING")
+      .map((item) => item.id),
+  );
+  function isAlert(key: string) {
+    const position = data.positions.get(key);
+    return Boolean(position?.ids.some((id) => alertIds.has(id)));
+  }
   function badge(key: string) {
     const value = checkFor(key).verdict;
     return (
@@ -244,6 +287,8 @@ export function TraceTimeline({
     );
   }
   function segment(group: WorkspaceSegment, heading = true) {
+    let previousSkill = "";
+    let previousCode = "";
     return (
       <div className="tw-group" key={group.id}>
         {heading && (
@@ -254,47 +299,48 @@ export function TraceTimeline({
             {group.name}
           </div>
         )}
-        {group.steps.map((position) => (
+        {group.steps.map((position) => {
+          const skill = skillLabel(position);
+          const showSkill = Boolean(skill) && skill !== previousSkill;
+          if (skill) previousSkill = skill;
+          const code = stepCode(position);
+          const showCode = Boolean(code) && code !== previousCode;
+          if (code) previousCode = code;
+          return (
           <div className="tw-row" key={position.key}>
             <button
               className={
                 "tw-step " +
                 (selected === position.key ? "selected " : "") +
-                (search?.keys.includes(position.key) ? "matched" : "")
+                (search?.keys.includes(position.key) ? "matched " : "") +
+                (isAlert(position.key) ? "is-alert" : "")
               }
               onClick={() => pick(position.key)}
               aria-pressed={selected === position.key}
             >
-              <strong>{position.title}</strong>
-              <code title={names(position)}>{names(position)}</code>
-              <small>{seconds(position)}</small>
-            </button>
-            {(position.models.length > 1 ||
-              position.executions.length > 1 ||
-              ("parallel" in position.source && position.source.parallel) ||
-              ("followsSkill" in position.source &&
-                position.source.followsSkill) ||
-              checkFor(position.key).verdict ||
-              checking === position.key) && (
-              <div className="tw-row-meta">
-                {position.models.length > 1 && (
-                  <span>{position.models.length} 次模型调用</span>
+              <span className="tw-step-main">
+                <strong>{position.title}</strong>
+                {showSkill && (
+                  <span
+                    className="tw-skill"
+                    title="按此前读取记录推导，需在右侧核对实际输入"
+                  >
+                    Skill · {skill}
+                  </span>
                 )}
-                {position.executions.length > 1 && (
-                  <span>{position.executions.length} 个执行记录</span>
+                {showCode && <code title={code}>{code}</code>}
+              </span>
+              <span className="tw-step-end">
+                {isAlert(position.key) && (
+                  <span className="tw-tag tw-alert">异常</span>
                 )}
-                {"parallel" in position.source && position.source.parallel && (
-                  <span>并行动作</span>
-                )}
-                {"followsSkill" in position.source &&
-                  position.source.followsSkill && (
-                    <span title="按此前读取记录推导，需核对实际输入">
-                      Skill 线索 · {position.source.followsSkill}
-                    </span>
-                  )}
                 {badge(position.key)}
-              </div>
-            )}
+                {"parallel" in position.source && position.source.parallel && (
+                  <span className="tw-tag">并行</span>
+                )}
+                <small>{seconds(position)}</small>
+              </span>
+            </button>
             {position.children.map((child) => (
               <ScopeLink
                 key={child.id}
@@ -303,17 +349,9 @@ export function TraceTimeline({
                 onEnter={enter}
               />
             ))}
-            {position.skillReads.map((skill) => (
-              <button
-                className="tw-skill"
-                key={skill.recordId}
-                onClick={() => record(skill.recordId)}
-              >
-                Skill 读取 · {skill.skillId}
-              </button>
-            ))}
           </div>
-        ))}
+          );
+        })}
         {group.children.map((child) => (
           <ScopeLink key={child.id} group={child} caller="" onEnter={enter} />
         ))}
@@ -468,78 +506,110 @@ export function TraceTimeline({
       practice: { pane: "inspect", scope: "all", stepChecks: {} },
     });
   }
+  const method = inv.method;
+  const methodNote =
+    method === "status"
+      ? alertIds.size
+        ? `已标出 ${alertIds.size} 个异常步骤。输入已经异常，就回查上游。`
+        : "无异常记录。不符预期时改用关键词或从头对比。"
+      : "预期内就继续；输入异常回查上游，否则标候选。";
+  const sessionQuery =
+    "/cases?" +
+    new URLSearchParams(
+      trace.sessionId
+        ? { session: trace.sessionId, trace: trace.id }
+        : { trace: trace.id },
+    );
   return (
     <main id="main" tabIndex={-1} className="pt-work tw">
-      <nav className="tw-breadcrumb" aria-label="实操路径">
-        <button
-          onClick={() =>
-            go(
-              "/cases?" +
-                new URLSearchParams(
-                  trace.sessionId
-                    ? { session: trace.sessionId, trace: trace.id }
-                    : { trace: trace.id },
-                ),
-            )
-          }
-        >
-          <ArrowLeft size={13} />
-          会话与 Trace
-        </button>
-        <span>/</span>
-        <strong>运行拆解与定位</strong>
-        <ChevronRight size={13} />
-        <button
-          disabled={!inv.location && !inv.modelObservationId}
-          onClick={() => update({ stage: practice.rootSubmitted ? 3 : 2 })}
-        >
-          优化方向排查
-        </button>
-        <span className="tw-save">
-          {saved === "error"
-            ? "保存失败"
-            : saved === "saving"
-              ? "保存中…"
-              : "已保存到本机"}
-        </span>
-      </nav>
-      <header className="tw-summary">
-        <div>
-          <h1>{trace.input || trace.name}</h1>
-          <details>
-            <summary>最终回复</summary>
-            <p>{trace.output || "未记录"}</p>
-          </details>
+      <header className="tw-head">
+        {/* 与会话详情同一条来路：返回列表 / 返回会话详情 / 当前页。
+            请求原文不在这里再写一遍，右上角只留数据源和历史。 */}
+        <nav className="pt-breadcrumb" aria-label="实操路径">
+          <Button variant="ghost" onClick={() => go("/cases")}>
+            <ArrowLeft size={14} />
+            返回列表
+          </Button>
+          <span>/</span>
+          <Button variant="ghost" onClick={() => go(sessionQuery)}>
+            返回会话详情
+          </Button>
+          <span>/</span>
+          <strong>运行拆解与定位</strong>
+          <div className="pt-title-tools">
+            {saved !== "saved" && (
+              <span className="pt-save-state" role="status">
+                {saved === "error" ? "保存失败" : "保存中…"}
+              </span>
+            )}
+            {(inv.location || inv.modelObservationId) && (
+              <button
+                type="button"
+                className="tw-next"
+                onClick={() =>
+                  update({ stage: practice.rootSubmitted ? 3 : 2 })
+                }
+              >
+                优化方向排查
+              </button>
+            )}
+            <DataSourceSwitch />
+            <PracticeHistory
+              investigations={investigations}
+              onResume={(id) => go(`/work/${id}`)}
+            />
+          </div>
+        </nav>
+        <h1 className="sr-only">运行拆解与定位</h1>
+        <div className="tw-summary">
+          <div className="pt-trace-facts">
+            <span className="pt-fact-id">
+              <code title={trace.id}>{trace.id.slice(0, 12)}…</code>
+              <button
+                type="button"
+                aria-label="复制Trace ID"
+                title="复制完整Trace ID"
+                onClick={() => {
+                  navigator.clipboard
+                    ?.writeText(trace.id)
+                    .then(() => setCopied(true))
+                    .catch(() => setCopied(false));
+                }}
+              >
+                <Copy size={11} />
+              </button>
+              {copied && (
+                <span role="status" className="pt-copy-tip">
+                  已复制
+                </span>
+              )}
+            </span>
+            <span>{localTime(trace.startTime, true)}</span>
+            <span>
+              耗时{" "}
+              {trace.duration == null
+                ? "未记录"
+                : trace.duration.toFixed(3) + " s"}
+            </span>
+            <span>
+              {data.mainSteps.length} 步 · {data.toolCount} 次工具调用
+            </span>
+            <button
+              onClick={() =>
+                setDrawer({
+                  kind: "records",
+                  ids: trace.observations.map((o) => o.id),
+                  title: "全部观测记录",
+                })
+              }
+            >
+              {trace.observations.length} 个埋点
+            </button>
+            <button onClick={() => setDrawer({ kind: "mapping" })}>
+              拆解依据
+            </button>
+          </div>
         </div>
-        <div className="tw-meta">
-          <code title={trace.id}>Trace {trace.id.slice(0, 8)}…</code>
-          <span>
-            {trace.duration == null
-              ? "耗时未记录"
-              : trace.duration.toFixed(2) + " s"}
-          </span>
-          <button
-            onClick={() =>
-              setDrawer({
-                kind: "records",
-                ids: trace.observations.map((o) => o.id),
-                title: "全部观测记录",
-              })
-            }
-          >
-            {trace.observations.length} 条观测记录
-          </button>
-          <button onClick={() => setDrawer({ kind: "mapping" })}>
-            拆解依据
-          </button>
-        </div>
-        <p className="tw-counts">
-          已识别结构：{data.segments.filter((s) => s.kind === "agent").length}{" "}
-          个 Agent 段 ·{" "}
-          {data.segments.filter((s) => s.kind === "workflow").length} 个
-          Workflow 段 · {data.mainSteps.length} 个主路径步骤 · {data.toolCount}{" "}
-          次工具调用
-        </p>
       </header>
       {stale || inv.reviewRequired ? (
         <Notice tone="warning">
@@ -548,139 +618,6 @@ export function TraceTimeline({
         </Notice>
       ) : (
         <>
-          <section className="tw-locator" aria-label="定位入口">
-            <div>
-              <strong>选择定位入口</strong>
-              {(
-                [
-                  ["keyword", "关键词"],
-                  ["status", "异常状态"],
-                  ["compare", "顺序核对"],
-                ] as const
-              ).map(([id, name]) => (
-                <button
-                  className={method === id ? "active" : ""}
-                  key={id}
-                  onClick={() => {
-                    setMethod(method === id ? "" : id);
-                    update({ method: id });
-                  }}
-                >
-                  {name}
-                </button>
-              ))}
-              {checkingItem && (
-                <button
-                  className="tw-current"
-                  onClick={() => pick(checkingItem.key, timeline.checkingScope)}
-                >
-                  核对中：{label(checkingItem)}
-                </button>
-              )}
-            </div>
-            {method === "keyword" && (
-              <form
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  find();
-                }}
-              >
-                <select
-                  aria-label="搜索范围"
-                  value={timeline.searchScope ?? "execution"}
-                  onChange={(event) =>
-                    nav({
-                      searchScope: event.target.value as "execution" | "full",
-                    })
-                  }
-                >
-                  <option value="execution">执行名称</option>
-                  <option value="full">输入与输出全文</option>
-                </select>
-                <input
-                  aria-label="关键词"
-                  value={inv.keyword}
-                  onChange={(event) => update({ keyword: event.target.value })}
-                  placeholder="工具、节点或相关词"
-                />
-                <Button>查找</Button>
-                {search && (
-                  <div className="tw-hits">
-                    <span>{search.ids.length} 条记录命中；命中不等于异常</span>
-                    {search.keys.map((key) => (
-                      <button type="button" key={key} onClick={() => pick(key)}>
-                        {label(data.positions.get(key))}
-                      </button>
-                    ))}
-                    {search.ids.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setDrawer({
-                            kind: "records",
-                            ids: search.ids,
-                            title:
-                              "关键词命中原文 · " +
-                              [...new Set(Object.values(search.fields))].join(
-                                "、",
-                              ),
-                          })
-                        }
-                      >
-                        命中原文
-                      </button>
-                    )}
-                  </div>
-                )}
-              </form>
-            )}
-            {method === "status" && (
-              <div className="tw-method-panel">
-                {trace.observations.some(
-                  (o) => o.level === "ERROR" || o.level === "WARNING",
-                )
-                  ? trace.observations
-                      .filter(
-                        (o) => o.level === "ERROR" || o.level === "WARNING",
-                      )
-                      .map((o) => (
-                        <button
-                          key={o.id}
-                          onClick={() => {
-                            const target = [...data.positions.values()].find(
-                              (position) => position.ids.includes(o.id),
-                            );
-                            if (target) pick(target.key);
-                            else record(o.id);
-                          }}
-                        >
-                          {o.level} · {o.name}
-                        </button>
-                      ))
-                  : "未记录 ERROR / WARNING。业务结果是否符合预期仍需要核对。"}
-              </div>
-            )}
-            {method === "compare" && (
-              <div className="tw-method-panel">
-                从输入开始，沿相关运行段逐个对照实际结果与预期。
-                <button
-                  onClick={() =>
-                    nav(
-                      {
-                        scopePath: [],
-                        selected: "input",
-                        checking: "input",
-                        checkingScope: [],
-                      },
-                      { stage: 1 },
-                    )
-                  }
-                >
-                  开始核对 →
-                </button>
-              </div>
-            )}
-          </section>
           <div className="tw-workspace">
             <section className="tw-list" aria-label="运行结构">
               <header>
@@ -702,6 +639,87 @@ export function TraceTimeline({
                   {scope ? "← 返回上层" : "定位当前步骤"}
                 </button>
               </header>
+              <div className="tw-methods">
+                <Segments
+                  label="定位入口"
+                  value={method}
+                  onChange={(value) => {
+                    const next = value as "keyword" | "status" | "compare";
+                    update({ method: next });
+                    if (next === "compare") pick("input");
+                  }}
+                  items={[
+                    { id: "keyword", label: "关键词" },
+                    { id: "status", label: "异常状态" },
+                    { id: "compare", label: "从头对比" },
+                  ]}
+                />
+              </div>
+              <div className="tw-method-slot">
+                {method === "keyword" ? (
+                  <form
+                    className="tw-search"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      find();
+                    }}
+                  >
+                    <input
+                      aria-label="关键词"
+                      value={inv.keyword}
+                      onChange={(event) =>
+                        update({ keyword: event.target.value })
+                      }
+                      placeholder="搜索工具、节点或关键词"
+                    />
+                    <select
+                      aria-label="搜索范围"
+                      value={timeline.searchScope ?? "execution"}
+                      onChange={(event) =>
+                        nav({
+                          searchScope: event.target.value as "execution" | "full",
+                        })
+                      }
+                    >
+                      <option value="execution">执行名称</option>
+                      <option value="full">输入输出全文</option>
+                    </select>
+                    <Button variant="secondary">查找</Button>
+                  </form>
+                ) : (
+                  <p className="tw-method-note" title={methodNote}>
+                    {methodNote}
+                  </p>
+                )}
+              </div>
+              {method === "keyword" && search && (
+                <div className="tw-hits">
+                  <span>{search.ids.length} 条记录命中；命中不等于异常</span>
+                  {search.keys.map((key) => (
+                    <button type="button" key={key} onClick={() => pick(key)}>
+                      {label(data.positions.get(key))}
+                    </button>
+                  ))}
+                  {search.ids.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDrawer({
+                          kind: "records",
+                          ids: search.ids,
+                          title:
+                            "关键词命中原文 · " +
+                            [...new Set(Object.values(search.fields))].join(
+                              "、",
+                            ),
+                        })
+                      }
+                    >
+                      命中原文
+                    </button>
+                  )}
+                </div>
+              )}
               {scope && (
                 <div className="tw-scope-path">
                   <button
@@ -730,6 +748,11 @@ export function TraceTimeline({
                   scrolls.current.set(scopeId, event.currentTarget.scrollTop)
                 }
               >
+                <div
+                  className={
+                    "tw-rail" + (method === "status" ? " is-status" : "")
+                  }
+                >
                 {scope ? (
                   segment(scope, false)
                 ) : (
@@ -737,29 +760,40 @@ export function TraceTimeline({
                     <button
                       className={
                         "tw-boundary " +
-                        (selected === "input" ? "selected" : "")
+                        (selected === "input" ? "selected " : "") +
+                        (isAlert("input") ? "is-alert" : "")
                       }
                       onClick={() => pick("input")}
                     >
-                      ↳ 输入 {badge("input")}
+                      <span className="tw-boundary-label">输入</span>
+                      <span className="tw-boundary-text" title={trace.input}>
+                        {clipLine(trace.input)}
+                      </span>
+                      <span className="tw-step-end">{badge("input")}</span>
                     </button>
                     {data.roots.map((group) => segment(group))}
                     {!data.roots.length && (
-                      <p className="tw-empty">
+                      <p className="tw-rail-note">
                         未识别出可定位步骤，请检查拆解依据与原始记录。
                       </p>
                     )}
                     <button
                       className={
                         "tw-boundary " +
-                        (selected === "output" ? "selected" : "")
+                        (selected === "output" ? "selected " : "") +
+                        (isAlert("output") ? "is-alert" : "")
                       }
                       onClick={() => pick("output")}
                     >
-                      ↱ 输出 {badge("output")}
+                      <span className="tw-boundary-label">输出</span>
+                      <span className="tw-boundary-text" title={trace.output}>
+                        {clipLine(trace.output, 42, "未记录最终回复")}
+                      </span>
+                      <span className="tw-step-end">{badge("output")}</span>
                     </button>
                   </>
                 )}
+                </div>
               </div>
             </section>
             <section
@@ -772,19 +806,13 @@ export function TraceTimeline({
                   <header>
                     <div>
                       <h2>{item.title}</h2>
-                      {badge(item.key)}
-                      <span>
+                      <span className="tw-detail-sub">
                         {item.kind === "boundary"
                           ? "Trace 边界"
                           : `${item.kind === "flow-step" ? "Workflow" : "Agent 决策"} · ${seconds(item)}`}
                       </span>
+                      {badge(item.key)}
                     </div>
-                    <Button
-                      onClick={() => start()}
-                      variant={checking === selected ? "secondary" : "primary"}
-                    >
-                      {checking === selected ? "正在核对" : "从此处开始核对"}
-                    </Button>
                   </header>
                   <div className="tw-detail-scroll">
                     {checkingItem && checking !== selected && (
@@ -912,6 +940,11 @@ export function TraceTimeline({
                       </section>
                     )}
                   </div>
+                  {checking !== selected && (
+                    <div className="tw-judge-action">
+                      <Button onClick={() => start()}>从此处开始核对</Button>
+                    </div>
+                  )}
                   <footer>
                     <button onClick={() => move(-1)}>← 上一位置</button>
                     <button

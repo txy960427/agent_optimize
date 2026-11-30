@@ -14,7 +14,7 @@ const server = await createServer({
   appType: "custom",
 });
 try {
-  const { userRequestText, finalReplyText, recordDigest, stepActionLabel } =
+  const { userRequestText, finalReplyText, recordDigest, stepActionLabel, observationBreakdown } =
     await server.ssrLoadModule("/src/domain/display-extract.ts");
   const store = createExportStore();
   const trace = await store.detail("57c4084a5554aa917049a6be681df62a");
@@ -72,6 +72,27 @@ try {
     assert.equal(stepActionLabel(steps[0]), "read_file · SKILL.md");
     assert.equal(stepActionLabel(steps[1]), "get_module_state ×2");
     assert.equal(stepActionLabel(steps[3]), "最终回复");
+  });
+
+  test("埋点构成：按用户可懂的类别分组，总数守恒且模型/工具单列", () => {
+    const rows = observationBreakdown(trace.observations);
+    const total = rows.reduce((n, r) => n + r.count, 0);
+    assert.equal(total, trace.observations.length, "分组总数必须等于埋点总数");
+    const byKey = Object.fromEntries(rows.map((r) => [r.key, r]));
+    assert(byKey.model, "应有模型调用类别");
+    assert(byKey.model.count >= 1);
+    assert(byKey.framework && byKey.framework.count >= 1, "中间件应归框架处理");
+    assert(byKey.overview && byKey.overview.count === 1, "根记录=运行整体");
+    // 每类都有人话标签与一句话解释，不露英文类型名。
+    for (const r of rows) {
+      assert(r.label && !/^[A-Z_]+$/.test(r.label), "类别标签应是人话：" + r.label);
+      assert(r.hint && r.hint.length > 4, "类别应有解释：" + r.key);
+    }
+    // 工具执行夹具：TOOL记录单列，不混入框架。
+    const toolRows = asObservations(skillRetryParallel());
+    const tb = observationBreakdown(toolRows);
+    const tools = tb.find((r) => r.key === "tool");
+    assert(tools && tools.count >= 3, "skill夹具的工具执行应单列");
   });
 
   test("左树动作标签：task派发显示子agent名", () => {

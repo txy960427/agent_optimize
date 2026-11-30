@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { deriveSemanticTree } from './derive-semantic-tree.mjs';
 import { fileURLToPath } from 'node:url';
 import { contentText, messagesOf, roleOf } from './message-text.mjs';
-import { filterSummaries, paginate, groupSessions, autoMode } from './trace-queries.mjs';
+import { filterSummaries, paginate, groupSessions, autoMode, withoutTime } from './trace-queries.mjs';
 export { contentText, messagesOf, roleOf };
 
 export const defaultDataDirectory=fileURLToPath(new URL('../data/',import.meta.url));
@@ -80,8 +80,12 @@ export function createExportStore(dataDirectory=defaultDataDirectory){
  }
  async function sessions(query){
   const store=await load(),normalized=autoMode(query);
-  const matches=await list(normalized,true),hits=new Map(matches.items.map(t=>[t.id,t]));
-  return groupSessions(store.summaries,normalized,{hits,manifest:store.manifest,cases:matches.cases,coverage:matches.coverage});
+  const identity=['q','sid','user'].some(key=>(normalized.get(key)??'').trim());
+  const effective=identity?withoutTime(normalized):normalized;
+  const matches=await list(effective,true),hits=new Map(matches.items.map(t=>[t.id,t]));
+  const page=groupSessions(store.summaries,effective,{hits,manifest:store.manifest,cases:matches.cases,coverage:matches.coverage});
+  if(identity)page.coverage={...page.coverage,identityLookup:true};
+  return page;
  }
  async function session(id){const store=await load(),traces=store.summaries.filter(t=>t.sessionId===id&&id).sort((a,b)=>a.startTime.localeCompare(b.startTime));return traces.length?{id,traces,coverage:'当前导出中的完整会话；不代表内网全部运行'}:null;}
  async function detail(id){const store=await load();const entry=store.records.get(id);if(!entry)return null;const t=entry.raw;const summary=store.summaries.find(x=>x.id===id);let semanticTree=null;try{semanticTree=deriveSemanticTree(t.observations);}catch{semanticTree=null;}return {...summary,rawInput:t.input,rawOutput:t.output,observations:t.observations,loops:entry.mapping.loops,requestId:entry.mapping.requestIds[0]??entry.mapping.containerIds[0]??'',deliveryId:entry.mapping.deliveryIds.at(-1)??entry.mapping.containerIds[0]??'',mapping:entry.mapping,semanticTree,source:{version:store.manifest.version,fingerprint:entry.fingerprint,origins:entry.origins,observationCount:t.observationCount??null,platform:'Langfuse JSON导出'},related:summary.sessionId?store.summaries.filter(x=>x.sessionId===summary.sessionId&&x.id!==id):[],caseReferences:store.cases.filter(c=>c.traceIds.includes(id))};}

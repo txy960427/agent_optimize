@@ -1,7 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
+  AlertTriangle,
   ArrowLeft,
   ArrowRight,
+  Copy,
   Database,
   Search,
   GitBranch,
@@ -10,7 +12,7 @@ import {
   RotateCcw,
   X,
 } from "lucide-react";
-import type { Investigation } from "../../domain/data";
+import type { Investigation, Observation } from "../../domain/data";
 import {
   localTime,
   request,
@@ -19,7 +21,10 @@ import {
   type SessionPage,
   type SessionDetail,
 } from "../../api/realData";
-import { Badge, Button, Empty, Notice } from "../../components/ui";
+import { Badge, Button, Empty, Modal, Notice } from "../../components/ui";
+import { observationBreakdown } from "../../domain/display-extract";
+import { DataSourceSwitch } from "../../app/DataSourceSwitch";
+import { PracticeHistory } from "../work/PracticeDrawer";
 type Props = {
   params: URLSearchParams;
   investigations: Investigation[];
@@ -47,7 +52,93 @@ const dayText = (iso: string) =>
         .slice(5, 10)
         .replace("-", "/")
     : "";
-export function Cases({ params, onStart, go }: Props) {
+// 原始时间线：Langfuse 记录类型 → 中文口径（与埋点构成一致的叫法）。
+const OBS_TYPE_LABEL: Record<string, string> = {
+  GENERATION: "模型调用",
+  TOOL: "工具执行",
+  SPAN: "运行片段",
+  EVENT: "事件",
+  AGENT: "Agent",
+  CHAIN: "链节点",
+  RETRIEVER: "检索",
+  EVALUATOR: "评估",
+  EMBEDDING: "向量化",
+  GUARDRAIL: "护栏",
+};
+const obsLabel = (type: string) => OBS_TYPE_LABEL[type] ?? "其他记录";
+const obsMs = (o: Observation) => {
+  if (!o.startTime || !o.endTime) return null;
+  const ms = new Date(o.endTime).getTime() - new Date(o.startTime).getTime();
+  return Number.isFinite(ms) && ms >= 0 ? ms : null;
+};
+const msText = (ms: number | null) =>
+  ms == null
+    ? "耗时未记录"
+    : ms < 1
+      ? "<1 ms"
+      : ms < 1000
+        ? Math.round(ms) + " ms"
+        : (ms / 1000).toFixed(2) + " s";
+const clockText = (iso: string) =>
+  iso
+    ? new Date(iso).toLocaleTimeString("zh-CN", {
+        timeZone: "Asia/Shanghai",
+        hour12: false,
+      })
+    : "--:--:--";
+// 原始结构树：按 parentObservationId 还原 Langfuse 嵌套；父缺失/成环的记录提升为顶层，不丢条。
+function obsTree(observations: Observation[]) {
+  const ids = new Set(observations.map((o) => o.id));
+  const children = new Map<string | null, Observation[]>();
+  for (const o of observations) {
+    let parent = o.parentObservationId;
+    if (parent && !ids.has(parent)) parent = null;
+    if (parent) {
+      // 沿父链走回自己 => 数据成环，按顶层处理。
+      let cursor: string | null = parent;
+      const seen = new Set([o.id]);
+      while (cursor && ids.has(cursor)) {
+        if (seen.has(cursor)) {
+          parent = null;
+          break;
+        }
+        seen.add(cursor);
+        cursor =
+          observations.find((x) => x.id === cursor)?.parentObservationId ??
+          null;
+      }
+    }
+    const list = children.get(parent) ?? [];
+    list.push(o);
+    children.set(parent, list);
+  }
+  const byTime = (a: Observation, b: Observation) =>
+    (a.startTime || "").localeCompare(b.startTime || "");
+  for (const list of children.values()) list.sort(byTime);
+  const render = (parent: string | null, depth: number): ReactNode[] =>
+    (children.get(parent) ?? []).flatMap((o) => [
+      <div
+        className={`pt-obs-node${o.level === "ERROR" ? " is-error" : ""}`}
+        key={o.id}
+        style={{ marginLeft: Math.min(depth, 6) * 18 }}
+      >
+        <span className="pt-obs-dot" aria-hidden />
+        <code className="pt-obs-time">{clockText(o.startTime)}</code>
+        <span className={`pt-obs-type t-${o.type.toLowerCase()}`}>
+          {obsLabel(o.type)}
+        </span>
+        <strong className="pt-obs-name" title={o.name}>
+          {o.name || "未命名记录"}
+        </strong>
+        {o.level === "ERROR" && <em className="pt-obs-flag">ERROR</em>}
+        <span className="pt-obs-dur">{msText(obsMs(o))}</span>
+        {o.statusMessage && <p className="pt-obs-status">{o.statusMessage}</p>}
+      </div>,
+      ...render(o.id, depth + 1),
+    ]);
+  return render(null, 0);
+}
+export function Cases({ params, investigations, onStart, onResume, go }: Props) {
   const sessionId = params.get("session") ?? "",
     traceId = params.get("trace") ?? "",
     q = params.get("q") ?? "",
@@ -60,6 +151,18 @@ export function Cases({ params, onStart, go }: Props) {
     [sessionQuery, setSessionQuery] = useState(params.get("sid") ?? ""),
     [status, setStatus] = useState(params.get("status") ?? "");
   const [source] = useDataSource();
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 2000);
+    return () => clearTimeout(timer);
+  }, [copied]);
+  const [copiedTrace, setCopiedTrace] = useState(false);
+  useEffect(() => {
+    if (!copiedTrace) return;
+    const timer = setTimeout(() => setCopiedTrace(false), 2000);
+    return () => clearTimeout(timer);
+  }, [copiedTrace]);
   const [data, setData] = useState<SessionPage>(),
     [session, setSession] = useState<SessionDetail>(),
     [error, setError] = useState(""),
@@ -185,11 +288,39 @@ export function Cases({ params, onStart, go }: Props) {
               返回列表
             </Button>
             <span>/</span>
-            <span>
-              {sessionId
-                ? "Session " + sessionId.slice(0, 18) + "…"
-                : "未关联Session的运行"}
-            </span>
+            {sessionId ? (
+              <span className="pt-session-id">
+                Session <code>{sessionId}</code>
+                <button
+                  type="button"
+                  aria-label="复制会话ID"
+                  title="复制完整会话ID"
+                  onClick={() => {
+                    navigator.clipboard
+                      ?.writeText(sessionId)
+                      .then(() => setCopied(true))
+                      .catch(() => setCopied(false));
+                  }}
+                >
+                  <Copy size={12} />
+                </button>
+                {copied && (
+                  <span role="status" className="pt-copy-tip">
+                    已复制
+                  </span>
+                )}
+              </span>
+            ) : (
+              <span>未关联Session的运行</span>
+            )}
+            <div className="pt-title-tools">
+              <DataSourceSwitch />
+              <PracticeHistory
+                initialOpen={params.get("view") === "saved"}
+                investigations={investigations}
+                onResume={onResume}
+              />
+            </div>
           </header>
           <h1 className="sr-only">会话中的 Trace</h1>
           {error ? (
@@ -223,16 +354,34 @@ export function Cases({ params, onStart, go }: Props) {
                       <span>{i + 1}</span>
                       <div>
                         <strong>{row.input || row.name}</strong>
+                        {(selected === row.id && trace
+                          ? trace.errorCount
+                          : row.errorCount) > 0 && (
+                          <em
+                            className="pt-turn-error"
+                            title={`${selected === row.id && trace ? trace.errorCount : row.errorCount} 个ERROR埋点`}
+                          >
+                            <AlertTriangle size={11} />
+                            异常
+                          </em>
+                        )}
                         <p>
-                          {row.output.slice(0, 130) ||
+                          {/* 摘要先压平 markdown 换行/星号再截断，保证行高稳定，5条定高不失真。 */}
+                          {row.output
+                            .replace(/[#*`>\-]+/g, " ")
+                            .replace(/\s+/g, " ")
+                            .trim()
+                            .slice(0, 130) ||
                             "未提取到回复，请核对原始输出。"}
                         </p>
                         <small>
                           {localTime(row.startTime, true)}
                           <span>
-                            {row.rootsOnly
-                              ? "观测记录数统计中"
-                              : `${row.observationCount} 条观测记录`}
+                            {selected === row.id && trace
+                              ? `${trace.observations.length} 个埋点`
+                              : row.rootsOnly
+                                ? "埋点数统计中"
+                                : `${row.observationCount} 个埋点`}
                           </span>
                         </small>
                       </div>
@@ -253,8 +402,10 @@ export function Cases({ params, onStart, go }: Props) {
                 ) : (
                   <>
                     <header>
-                      <div>
-                        <Badge>
+                      {/* 头部只回答「这是哪一条、健不健康、规模多大」。
+                          请求原文只在正文出现一次，不在这里再当标题重复。 */}
+                      <div className="pt-preview-head">
+                        <h2>
                           {session
                             ? "Trace " +
                               (session.traces.findIndex(
@@ -263,30 +414,60 @@ export function Cases({ params, onStart, go }: Props) {
                                 1) +
                               " / " +
                               session.traces.length
-                            : "独立Trace"}
-                        </Badge>
+                            : "独立 Trace"}
+                        </h2>
                         <Badge tone={trace.errorCount ? "red" : "neutral"}>
                           {trace.errorCount
-                            ? trace.errorCount + " 条ERROR"
+                            ? trace.errorCount + " 个埋点异常"
                             : "未记录 ERROR"}
                         </Badge>
                       </div>
-                      <h2>{trace.input || trace.name}</h2>
-                      <code>{trace.id}</code>
-                      <p>
-                        {trace.name}
+                      {/* 元信息行：短 ID + 关键数值，点分间隔；完整 ID/用户等在原始数据弹窗。 */}
+                      <div className="pt-trace-facts">
+                        <span className="pt-fact-id">
+                          <code title={trace.id}>
+                            {trace.id.slice(0, 12)}…
+                          </code>
+                          <button
+                            type="button"
+                            aria-label="复制Trace ID"
+                            title="复制完整Trace ID"
+                            onClick={() => {
+                              navigator.clipboard
+                                ?.writeText(trace.id)
+                                .then(() => setCopiedTrace(true))
+                                .catch(() => setCopiedTrace(false));
+                            }}
+                          >
+                            <Copy size={11} />
+                          </button>
+                          {copiedTrace && (
+                            <span role="status" className="pt-copy-tip">
+                              已复制
+                            </span>
+                          )}
+                        </span>
+                        <span>{localTime(trace.startTime, true)}</span>
                         <span>
+                          耗时{" "}
                           {trace.duration == null
-                            ? "耗时未记录"
+                            ? "未记录"
                             : trace.duration.toFixed(3) + " s"}
                         </span>
-                        <span>{trace.observations.length} 条观测记录</span>
-                      </p>
+                        <span>{trace.observations.length} 个埋点</span>
+                        <span>模型调用 {trace.generationCount} 次</span>
+                        <span
+                          className="pt-fact-user"
+                          title={trace.userId || undefined}
+                        >
+                          用户 {trace.userId || "未记录"}
+                        </span>
+                      </div>
                     </header>
                     <div className="pt-preview-body">
                       <h3>用户请求</h3>
                       <p>{trace.input || "未提取到文本，原始输入仍然保留。"}</p>
-                      <h3>最终回复 · 摘要</h3>
+                      <h3 className="pt-reply-heading">最终回复 · 摘要</h3>
                       <p>
                         {trace.output ||
                           "没有可提取的最终回复，请核对原始输出与动作。"}
@@ -294,28 +475,192 @@ export function Cases({ params, onStart, go }: Props) {
                       {trace.outputSummaryTruncated && (
                         <small>摘要已折叠，进入后可阅读完整原文。</small>
                       )}
-                      <details>
-                        <summary>观测记录与步骤有什么区别？</summary>
-                        <p>
-                          一个 Trace 表示一次请求的完整运行，其中的观测记录
-                          （Observation）会包含模型调用、Agent、工具执行及中间件等内部环节，
-                          并保留父子层级。它们不等于对话轮次或拆解后的业务步骤。
-                          进入拆解后，可按步骤阅读，也可展开查看这些原始记录。
-                        </p>
-                      </details>
-                      <details>
-                        <summary>来源与查询范围</summary>
-                        <p>
-                          {trace.source.platform === "内网 Langfuse v4 API"
-                            ? "内网 Langfuse 实时只读查询。"
-                            : "本地导出，非实时查询。"}
-                          {trace.source.origins.map((o) => o.file).join("、")}
-                          。保留原始ID、父子关系与输入输出。
-                        </p>
-                      </details>
+                      <div className="pt-raw-entry">
+                        <Modal
+                          title="原始数据速览"
+                          description="基础信息、埋点构成、ERROR 明细与原始 Langfuse 结构时间线；判断是否需要下钻时查看。"
+                          trigger={
+                            <Button variant="secondary">
+                              <Database size={13} />
+                              原始数据速览
+                            </Button>
+                          }
+                        >
+                          <div className="pt-raw-dialog">
+                            {/* ① 基础信息 */}
+                            <section className="pt-raw-section">
+                              <h4>基础信息</h4>
+                              <dl className="pt-raw-meta">
+                                <div className="wide">
+                                  <dt>Trace ID</dt>
+                                  <dd>
+                                    <code>{trace.id}</code>
+                                  </dd>
+                                </div>
+                                <div className="wide">
+                                  <dt>Session</dt>
+                                  <dd>
+                                    <code>{trace.sessionId || "未记录"}</code>
+                                  </dd>
+                                </div>
+                                <div>
+                                  <dt>用户 ID</dt>
+                                  <dd>
+                                    <code>{trace.userId || "未记录"}</code>
+                                  </dd>
+                                </div>
+                                <div>
+                                  <dt>开始时间</dt>
+                                  <dd>{localTime(trace.startTime, true)}</dd>
+                                </div>
+                                <div>
+                                  <dt>耗时</dt>
+                                  <dd>
+                                    {trace.duration == null
+                                      ? "未记录"
+                                      : trace.duration.toFixed(3) + " s"}
+                                  </dd>
+                                </div>
+                                <div>
+                                  <dt>模型调用</dt>
+                                  <dd>{trace.generationCount} 次</dd>
+                                </div>
+                                <div>
+                                  <dt>埋点数</dt>
+                                  <dd>{trace.observations.length} 个</dd>
+                                </div>
+                                <div>
+                                  <dt>运行名称</dt>
+                                  <dd>{trace.name || "未记录"}</dd>
+                                </div>
+                              </dl>
+                            </section>
+                            {/* ② 埋点构成（从预览正文移入） */}
+                            <section className="pt-raw-section">
+                              <h4>埋点构成 · {trace.observations.length} 个</h4>
+                              <p className="pt-raw-note">
+                                每个埋点是运行内部一个环节的原始记录，不等于对话轮次或步骤。
+                              </p>
+                              <div className="pt-obs-breakdown">
+                                {(() => {
+                                  const rows = observationBreakdown(
+                                    trace.observations,
+                                  );
+                                  const max = Math.max(
+                                    ...rows.map((r) => r.count),
+                                    1,
+                                  );
+                                  return rows.map((row) => (
+                                    <div className="pt-obs-row" key={row.key}>
+                                      <span className="pt-obs-label">
+                                        {row.label}
+                                      </span>
+                                      <span className="pt-obs-bar">
+                                        <i
+                                          style={{
+                                            width:
+                                              Math.max(
+                                                (row.count / max) * 100,
+                                                4,
+                                              ) + "%",
+                                          }}
+                                        />
+                                      </span>
+                                      <span className="pt-obs-count">
+                                        {row.count}
+                                      </span>
+                                      <span className="pt-obs-hint">
+                                        {row.hint}
+                                      </span>
+                                    </div>
+                                  ));
+                                })()}
+                              </div>
+                            </section>
+                            {/* ③ ERROR 明细 */}
+                            <section className="pt-raw-section">
+                              <h4>
+                                ERROR 明细
+                                {trace.errorCount > 0 && (
+                                  <em className="pt-raw-count">
+                                    {trace.errorCount}
+                                  </em>
+                                )}
+                              </h4>
+                              {trace.observations.some(
+                                (o) => o.level === "ERROR",
+                              ) ? (
+                                <div className="pt-raw-errors">
+                                  {trace.observations
+                                    .filter((o) => o.level === "ERROR")
+                                    .map((o) => (
+                                      <p key={o.id}>
+                                        <Badge tone="red">
+                                          {obsLabel(o.type)}
+                                        </Badge>
+                                        <strong>{o.name}</strong>
+                                        <span className="pt-raw-error-time">
+                                          {clockText(o.startTime)}
+                                        </span>
+                                        <span>
+                                          {o.statusMessage ||
+                                            "未记录错误信息，下载原始JSON查看。"}
+                                        </span>
+                                      </p>
+                                    ))}
+                                </div>
+                              ) : (
+                                <p className="pt-raw-clean">
+                                  未记录 ERROR。业务结果是否符合预期仍需人工核对。
+                                </p>
+                              )}
+                            </section>
+                            {/* ④ 原始 Langfuse 结构时间线：按父子嵌套 + 时间排序 */}
+                            <section className="pt-raw-section">
+                              <h4>原始 Langfuse 结构时间线</h4>
+                              <p className="pt-raw-note">
+                                按 Langfuse
+                                原始父子关系缩进，同层按开始时间排列；时间为
+                                UTC+8。
+                              </p>
+                              <div className="pt-obs-timeline">
+                                {obsTree(trace.observations)}
+                              </div>
+                            </section>
+                            <footer className="pt-raw-foot">
+                              <span>原始 JSON 含全部埋点输入输出，可离线核对。</span>
+                              <a
+                                href={
+                                  "/api/local-data/traces/" +
+                                  encodeURIComponent(trace.id) +
+                                  "/raw?source=" +
+                                  source
+                                }
+                                download={"trace-" + trace.id + ".json"}
+                              >
+                                <Database size={13} />
+                                下载原始 JSON
+                              </a>
+                            </footer>
+                          </div>
+                        </Modal>
+                        <span>基础信息 · 埋点构成 · ERROR 明细 · 结构时间线</span>
+                      </div>
                     </div>
                     <footer>
-                      <span>其他轮次仍可作为对照。</span>
+                      {/* 右栏定高、页脚始终可见。拆解放在读完回复之后的出口，
+                          不挤进身份行，也不用滚到正文末尾才找得到。 */}
+                      <span
+                        className="pt-preview-source"
+                        title={
+                          trace.source.origins.map((o) => o.file).join("、") ||
+                          trace.source.platform
+                        }
+                      >
+                        {trace.source.platform === "内网 Langfuse v4 API"
+                          ? "来源：内网 Langfuse 实时只读"
+                          : "来源：本地离线导出"}
+                      </span>
                       <Button onClick={() => onStart(trace.id, [], "", "")}>
                         <GitBranch size={15} />
                         拆解这条 Trace
@@ -330,11 +675,21 @@ export function Cases({ params, onStart, go }: Props) {
       ) : (
         <>
           <header className="pt-title">
-            <h1>调优定位实操—langfuse</h1>
+            <div className="pt-title-row">
+              <h1>挑选一条运行，开始定位</h1>
+              <div className="pt-title-tools">
+                <DataSourceSwitch />
+                <PracticeHistory
+                  initialOpen={params.get("view") === "saved"}
+                  investigations={investigations}
+                  onResume={onResume}
+                />
+              </div>
+            </div>
             <p>
-              按时间、用户、Session 或关键词组合筛选，挑一条运行进入定位。
+              挑一条运行进入定位。关键词、Session ID、用户 ID 不受上面的时间范围限制。
               {source === "live"
-                ? "默认显示最近3天有数据的运行。"
+                ? "这三个都不填时，默认显示最近3天有数据的运行。"
                 : "当前读取 data 目录离线导出。"}
             </p>
           </header>
@@ -440,45 +795,49 @@ export function Cases({ params, onStart, go }: Props) {
                 />
               </label>
             </div>
+            {hasFilters && (
+              <div className="pt-filter-chips" aria-label="当前筛选条件">
+                <span>当前条件</span>
+                {q && (
+                  <button type="button" onClick={() => change({ q: "", page: "1" })}>
+                    <span className="pt-chip-text" title={q}>关键词：{q}</span>
+                    <X size={11} />
+                  </button>
+                )}
+                {sessionQuery && (
+                  <button type="button" title={sessionQuery} onClick={() => change({ sid: "", page: "1" })}>
+                    <span className="pt-chip-text">Session：{sessionQuery}</span>
+                    <X size={11} />
+                  </button>
+                )}
+                {user && (
+                  <button type="button" onClick={() => change({ user: "", page: "1" })}>
+                    <span className="pt-chip-text" title={user}>用户：{user}</span>
+                    <X size={11} />
+                  </button>
+                )}
+                {status === "error" && (
+                  <button type="button" onClick={() => change({ status: "", page: "1" })}>
+                    <span className="pt-chip-text">包含ERROR</span>
+                    <X size={11} />
+                  </button>
+                )}
+                {caseId && (
+                  <button type="button" onClick={() => change({ case: "", page: "1" })}>
+                    <span className="pt-chip-text">案例：{caseId.includes("selection") ? "选中状态" : "工具参数"}</span>
+                    <X size={11} />
+                  </button>
+                )}
+              </div>
+            )}
           </form>
-          {hasFilters && (
-            <div className="pt-filter-chips" aria-label="当前筛选条件">
-              {q && (
-                <button onClick={() => change({ q: "", page: "1" })}>
-                  关键词：{q}
-                  <X size={11} />
-                </button>
-              )}
-              {sessionQuery && (
-                <button onClick={() => change({ sid: "", page: "1" })}>
-                  Session：{sessionQuery.slice(0, 20)}
-                  <X size={11} />
-                </button>
-              )}
-              {user && (
-                <button onClick={() => change({ user: "", page: "1" })}>
-                  用户：{user}
-                  <X size={11} />
-                </button>
-              )}
-              {status === "error" && (
-                <button onClick={() => change({ status: "", page: "1" })}>
-                  包含ERROR
-                  <X size={11} />
-                </button>
-              )}
-              {caseId && (
-                <button onClick={() => change({ case: "", page: "1" })}>
-                  案例：{caseId.includes("selection") ? "选中状态" : "工具参数"}
-                  <X size={11} />
-                </button>
-              )}
-            </div>
-          )}
           <div className="pt-list-meta">
             <span>
               {data?.total ?? 0} 组结果
-              {windowLabel && <> · 窗口 {windowLabel}（UTC+8）</>}
+              {q || params.get("user") || params.get("sid")
+                ? <> · 这三项不限时间</>
+                : windowLabel && <> · 窗口 {windowLabel}（UTC+8）</>}
+              {data?.coverage.truncated && <> · 关键词这次扫到了上限，更早的运行可能没包含</>}
             </span>
             <span>
               {data?.manifest.traceCount ?? "—"} 条Trace ·{" "}
@@ -506,7 +865,9 @@ export function Cases({ params, onStart, go }: Props) {
             <section className="pt-session-list">
               <div className="pt-session-columns">
                 <span>会话 / 请求摘要</span>
+                <span>用户 ID</span>
                 <span>Trace数</span>
+                <span>耗时</span>
                 <span>最近发生</span>
                 <span />
               </div>
@@ -528,9 +889,13 @@ export function Cases({ params, onStart, go }: Props) {
                         <code>
                           {row.sessionId ?? "未记录Session · " + row.id}
                         </code>
-                        {row.errorCount > 0 && (
-                          <em className="pt-row-error">
-                            {row.errorCount} ERROR
+                        {(row.errorTraceCount ?? (row.errorCount > 0 ? 1 : 0)) >
+                          0 && (
+                          <em
+                            className="pt-row-error"
+                            title={`共 ${row.errorCount} 个ERROR埋点`}
+                          >
+                            {row.errorTraceCount ?? 1} 条异常
                           </em>
                         )}
                         {q && (
@@ -547,7 +912,17 @@ export function Cases({ params, onStart, go }: Props) {
                       )}
                     </span>
                   </div>
+                  <span className="pt-row-user" title={row.userId || undefined}>
+                    {row.userId || "未记录"}
+                  </span>
                   <span>{row.traceCount} 条</span>
+                  <span className="pt-row-duration">
+                    {row.duration == null
+                      ? "—"
+                      : row.duration >= 60
+                        ? (row.duration / 60).toFixed(1) + " min"
+                        : row.duration.toFixed(1) + " s"}
+                  </span>
                   <span>{localTime(row.latest, true)}</span>
                   <span>
                     查看{row.sessionId ? "会话" : "运行"}
@@ -558,7 +933,7 @@ export function Cases({ params, onStart, go }: Props) {
             </section>
           ) : (
             <Empty title="没有找到匹配的会话或运行">
-              核对ID、关键词或日期范围，或者清除筛选后重试。
+              关键词、Session ID、用户 ID 都不看上面的时间范围。Session ID 和用户 ID 要整段一致；关键词从最新的运行往前找。请核对粘贴的是不是完整 ID。
             </Empty>
           )}
           <footer className="pt-pagination">
@@ -588,7 +963,9 @@ export function Cases({ params, onStart, go }: Props) {
           <p className="pt-coverage">
             <Info size={14} />
             {data?.manifest.mode === "langfuse-live"
-              ? `检索覆盖内网查询窗口内的Trace；全量范围按扫描上限有界读取${data?.coverage.truncated ? "（本次已达上限，结果可能不全，请缩小时间范围或关键词）" : ""}，不代表内网全库。没有Session的运行独立保留；未记录ERROR不代表业务正常。`
+              ? data?.coverage.identityLookup
+                ? `关键词、Session ID、用户 ID 不按时间范围查。Session ID 和用户 ID 按整段精确匹配。关键词从最新运行往前扫${data?.coverage.truncated ? "，这次已到扫描上限，更早的运行可能没包含" : ""}，不代表内网全库。没有Session的运行独立保留；未记录ERROR不代表业务正常。`
+                : `检索覆盖内网查询窗口内的Trace；全量范围按扫描上限有界读取${data?.coverage.truncated ? "（本次已达上限，结果可能不全）" : ""}，不代表内网全库。没有Session的运行独立保留；未记录ERROR不代表业务正常。`
               : "检索覆盖当前导出的Trace与Observation名称、输入输出和状态信息。没有Session的运行独立保留；未记录ERROR不代表业务正常。"}
           </p>
         </>

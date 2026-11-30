@@ -65,7 +65,7 @@ export function TraceWorkspaceDrawer({
             “输入／执行／输出”是阅读分区，不替代指南中的六环节。模型输入条目数包含系统指令、历史与工具定义，不等于对话轮次。
           </p>
           <p>
-            {trace.observations.length} 条观测记录 · 来源{" "}
+            {trace.observations.length} 个埋点 · 来源{" "}
             {trace.sources.join("、")}
           </p>
           {trace.mapping.warnings.map((w) => (

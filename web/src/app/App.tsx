@@ -58,13 +58,13 @@ export function App(){
  <div onClick={repeatNavigation} className={`app-shell ${overlayNavigation?'navigation-overlay':''} ${isPractice?'practice-shell':''} ${menu?'nav-open':''}`}>
  {overlayNavigation&&<button ref={edgeTrigger} className="navigation-peek" hidden={menu} aria-label="展开全书目录" aria-controls="guide-sidebar" aria-expanded={menu} title="展开全书目录" onClick={()=>setMenu(true)}><ChevronRight size={17}/></button>}
  <Sidebar triggerRef={overlayNavigation?edgeTrigger:mobileTrigger} route={route} open={menu} onClose={()=>setMenu(false)} returnTo={returnTo}/><div className="app-content" inert={menu}>
- {isPractice&&<nav className="practice-tools" aria-label="实操工具"><DataSourceSwitch/><PracticeHistory initialOpen={params.get('view')==='saved'} investigations={investigations} onResume={id=>{setReturnTo(`/work/${id}`);go(`/work/${id}`)}}/></nav>}
+ {page==='findings'&&isPractice&&<nav className="practice-tools" aria-label="实操工具"><DataSourceSwitch/><PracticeHistory initialOpen={params.get('view')==='saved'} investigations={investigations} onResume={id=>{setReturnTo(`/work/${id}`);go(`/work/${id}`)}}/></nav>}
  {page==='home'&&<HomeAtlas go={go}/>}
  {page==='preface'&&<Preface go={go}/>}
  {page==='guide'&&<OutlineOverview selectedObject={selectedObject} setSelectedObject={setSelectedObject} go={go} onLearn={learn}/>}
  {page==='learn'&&<Course key={parts[1]} id={parts[1]??'runtime'} sectionId={params.get('section')??undefined} go={go} returnTo={returnTo}/>}
  {page==='cases'&&<Cases go={go} params={params} investigations={investigations} onStart={start} onResume={id=>{setReturnTo(`/work/${id}`);go(`/work/${id}`)}}/>}
- {page==='work'&&inv&&<Workbench key={inv.id} inv={inv} update={patch=>update(inv.id,patch)} go={go} onLearn={course=>learn(course,inv)} saved={saved} notify={setToast}/>}
+ {page==='work'&&inv&&<Workbench key={inv.id} inv={inv} investigations={investigations} update={patch=>update(inv.id,patch)} go={go} onLearn={course=>learn(course,inv)} saved={saved} notify={setToast}/>}
  {page==='findings'&&inv&&<Findings inv={inv} update={patch=>update(inv.id,patch)} go={go} onLearn={course=>learn(course,inv)} saved={saved} notify={setToast}/>}
  {(page==='work'||page==='findings')&&!inv&&<main id="main" className="not-found"><CircleHelp size={32}/><h1>没有找到这份排查记录</h1><p>记录可能来自其他浏览器，或尚未保存在本地。</p><Button onClick={()=>go('/cases')}>查找案例</Button></main>}
  </div></div>

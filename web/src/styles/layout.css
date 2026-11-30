@@ -1,21 +1,27 @@
 /* Canonical layout and semantic color tokens. Loaded last; feature files own their internals.
    Three width layers, one owner (this file):
-   --measure  line length for prose only (~42 CJK chars at 16px);
-   --frame    shared page frame, centered; prose anchors its LEFT edge, the section rail its right;
+   --measure  line length for prose AND tables/figures. Chapter pages raise it to
+   68 CJK characters (1088px at 16px); other pages keep the 42rem default.
+   --frame    decision-graph width. Chapter pages are a left-anchored cluster
+   beside the fixed directory. The directory and the section rail stay put;
+   extra space sits between the article and those two columns.
    canvas     (.app-content container) decides structure tiers, never prose width.
    New reading content: wrap in .reading-layout, keep prose unstyled here,
-   and mark wide tables/figures with .breakout instead of writing per-page max-widths. */
+   and mark wide interactive stages with .breakout instead of writing per-page max-widths. */
 :root {
   --measure: 42rem;
-  --frame: 75rem;
+  /* 42rem prose + 40px column gap + 12.5rem rail. */
+  --frame: 57rem;
   --layout-measure: var(--measure);
   --layout-frame: var(--frame);
   --layout-gutter: clamp(.75rem, .55rem + .8vi, 2rem);
   --layout-pad: clamp(20px, 2.5vi, 40px);
-  /* Sidebar-to-prose breathing room on the docked-directory tier (~56–64px total,
-     matching Stripe/Resend-class docs shells). Fluid: never below 32px + 24px gutter. */
-  --layout-lead: clamp(32px, 3vi, 48px);
-  --nav-gutter: 24px;
+  /* Directory-to-prose distance on the docked tier, constant at every width:
+     32px gutter + 48px reading pad = 80px. Docs shells (Stripe, Vercel) use ~48–64px;
+     80px is the same relationship, slightly looser so the gray sidebar doesn't
+     touch the text. Drawer tiers below 1100px keep the compact pad. */
+  --layout-lead: 48px;
+  --nav-gutter: 32px;
   --layout-support: 12.5rem;
   --layout-stage: var(--frame);
   --layout-work: 110rem;
@@ -160,16 +166,17 @@
   padding: 32px var(--page-pad) 64px;
 }
 /* Every reading surface shares one frame, so the prose left edge never jumps between pages.
-   --lead-in is the minimum distance from the canvas edge to the frame: 0 by default
-   (drawer tiers), raised to the nav gutter when the directory is docked. The frame then
-   centers inside the remaining space, so wide screens keep symmetric margins. */
+   --lead-in is the distance from the canvas edge to the frame: 0 on drawer tiers,
+   the nav gutter when the directory is docked. The frame is left-anchored there.
+   Centering it (or drifting it) on wide screens is what opened the empty band
+   between the directory and the text. */
 .reading-page,
 .preface-page.reading-page {
   --frame-fit: min(calc(100% - var(--lead-in)), calc(var(--frame) + var(--page-pad) * 2));
   width: var(--frame-fit);
   max-width: none;
-  margin-inline: auto;
-  margin-left: max(var(--lead-in), calc((100% - var(--frame-fit)) / 2));
+  margin-inline: 0;
+  margin-left: var(--lead-in);
 }
 .preface-page.reading-page { padding: 32px var(--page-pad) 64px; }
 /* Prose keeps the shared line length on the frame's left edge; never re-center it per page. */
@@ -177,17 +184,18 @@
   max-inline-size: var(--measure);
   margin-inline: 0;
 }
-/* Breakout: wide tables, figures and interactive stages span the whole article column,
-   aligned to the same left edge as prose. New wide content opts in with .breakout;
-   known interactive stages are registered so existing pages inherit it automatically. */
+/* Tables and figures share the prose measure: same left AND right edge as paragraphs,
+   so text and tables never disagree on width. Only interactive stages opt into the
+   full article column via .breakout (or the registered stage classes below). */
 .breakout,
-.preface-document .preface-table-region,
-.reading-page :is(.loop-experience,.architecture-lab,.collaboration-flow,.decision-explorer,.map-experience,.lesson-figure,.simple-table) {
+.reading-page :is(.loop-experience,.architecture-lab,.collaboration-flow,.decision-explorer,.map-experience,.lesson-figure) {
   inline-size: 100%;
   max-inline-size: none;
   margin-inline: 0;
 }
-.preface-document .preface-table-region { width: 100%; max-width: 100%; margin: 18px 0 24px; overflow: auto; }
+.preface-document .preface-table-region,
+.reading-page .simple-table { max-inline-size: var(--measure); }
+.preface-document .preface-table-region { width: 100%; margin: 18px 0 24px; overflow: auto; }
 .preface-document .preface-table-region:focus-visible { outline: 2px solid var(--primary); outline-offset: 4px; }
 .preface-document .preface-table-region .simple-table { width: 100%; min-width: 0; max-width: none; table-layout: auto; font-size: 14px; }
 .preface-document .preface-table-region .simple-table :is(th,td) { padding: 12px 14px; white-space: normal; overflow-wrap: normal; }
@@ -201,32 +209,55 @@
 .preface-document .preface-prose-list > li::marker { color: var(--primary); }
 .reading-header h1 { color: var(--heading); }
 .reading-header .reading-lead { color: var(--muted); }
-.reading-page .simple-table { width: 100%; max-width: 100%; }
+.reading-page .simple-table { width: 100%; }
 .reading-page .simple-table thead th { background: var(--table-heading); color: var(--table-heading-ink); }
-/* One grid for every chapter: article column plus a reserved section-rail column. The rail
-   column exists at every tier, so wide figures keep the same width from phone to desktop;
-   only the rail itself changes form (hidden → strip above → sticky side rail). */
+/* The directory and the section rail stay where they are. The article is 68 CJK
+   characters (1088px). The 192px given up from the 80-character line is split
+   evenly: 96px more before the text, 96px more before the rail. */
 .reading-layout.course-layout {
-  --frame-fit: min(calc(100% - var(--lead-in)), calc(var(--frame) + var(--page-pad) * 2));
-  width: var(--frame-fit);
-  max-width: none;
-  margin-inline: auto;
-  margin-left: max(var(--lead-in), calc((100% - var(--frame-fit)) / 2));
-  padding: 32px var(--page-pad) 64px;
+  --measure: 1088px;
+  --toc-col: 224px;
+  --toc-gap: 168px;
+  --read-lead: 152px;
+  --read-pad: 56px;
+  --cluster: calc(var(--measure) + var(--toc-gap) + var(--toc-col));
+  width: min(100%, calc(var(--read-lead) + var(--cluster) + var(--read-pad)));
+  margin-inline: 0;
+  margin-left: 0;
+  padding: 28px var(--read-pad) 64px var(--read-lead);
   display: grid;
-  grid-template-columns: minmax(0,1fr) var(--layout-support);
-  gap: 40px;
+  grid-template-columns: minmax(0, var(--measure)) var(--toc-col);
+  column-gap: var(--toc-gap);
 }
 .reading-layout > .reading-page,
 .reading-layout > .preface-page.reading-page { width: 100%; max-width: none; margin: 0; padding: 0; grid-column: 1; grid-row: 1; }
-/* Decision chapters give the interactive graph the full frame; no section rail. */
-.reading-layout.course-layout.decision-course-layout { grid-template-columns: minmax(0,1fr); }
+/* The guide overview is not inside the chapter cluster, but its title must sit on
+   the same left edge and baseline as the chapter openings. */
+.app-content > .outline-overview.reading-page {
+  --measure: 1088px;
+  margin-left: 0;
+  padding: 28px 56px 64px 152px;
+}
+/* Decision chapters give the interactive graph the frame width; no section rail. */
+.reading-layout.course-layout.decision-course-layout {
+  --cluster: var(--frame);
+  grid-template-columns: minmax(0,1fr);
+  width: min(calc(100% - var(--lead-in)), calc(var(--frame) + var(--page-pad) * 2));
+}
 .reading-layout.course-layout.decision-course-layout > .article-toc { display: none; }
 .reading-layout > .article-toc { display: none; flex-direction: column; position: sticky; margin: 0; padding: 0 0 0 16px; gap: 6px; align-self: start; min-width: 0; font-size: 13px; }
 .reading-layout > .article-toc > p { margin: 0 0 8px; font-size: 12px; }
 .reading-layout > .article-toc > a { white-space: normal; overflow: visible; text-overflow: unset; }
-/* Tier M (44–64rem): the rail folds into a compact strip above the article. */
+/* Tier M (44–64rem): the rail folds into a compact strip above the article,
+   and the side column is dropped so prose keeps the full measure. */
 @container canvas (min-width: 44rem) and (max-width: 63.99rem) {
+  .reading-layout.course-layout {
+    --cluster: var(--measure);
+    --read-lead: 32px;
+    --read-pad: 32px;
+    grid-template-columns: minmax(0,1fr);
+  }
+  .app-content > .outline-overview.reading-page { padding-inline: 32px; }
   .reading-layout > .article-toc {
     grid-column: 1;
     grid-row: 1;
@@ -246,7 +277,14 @@
 }
 /* Tier S (<44rem): single column; rail hidden — the directory drawer owns navigation. */
 @container canvas (max-width: 43.99rem) {
-  .reading-layout.course-layout { grid-template-columns: minmax(0,1fr); gap: 0; }
+  .reading-layout.course-layout {
+    --cluster: var(--measure);
+    --read-lead: 18px;
+    --read-pad: 18px;
+    grid-template-columns: minmax(0,1fr);
+    column-gap: 0;
+  }
+  .app-content > .outline-overview.reading-page { padding-inline: 18px; }
 }
 .outline-overview :is(.reading-header,.overview-map-section > h2,.overview-map-section > p) { max-inline-size: var(--measure); margin-inline: 0; }
 .reading-layout > .article-toc > a[aria-current=location] { background: var(--accent); color: var(--primary-hover); }
@@ -283,20 +321,54 @@ input[type=radio],input[type=checkbox] { accent-color: var(--primary); }
 .btn:not(.btn-secondary):not(.btn-ghost):not(.btn-danger) { background: var(--primary); border-color: var(--primary); color: white; }
 .btn:not(.btn-secondary):not(.btn-ghost):not(.btn-danger):hover { background: var(--primary-hover); border-color: var(--primary-hover); }
 
-/* Tier L: the section rail sits beside the article on the frame's right edge. */
+/* Wide screens keep in-page headings on the right rail only. The left directory
+   keeps the chapter and its pages. Narrow screens still list those headings,
+   because the rail is no longer beside the article. */
+@media (min-width: 1280px) {
+  .app-sidebar .preface-directory-children,
+  .app-sidebar .preface-directory-row > button,
+  .app-sidebar .sidebar-lesson > .sidebar-children,
+  .app-sidebar .sidebar-lesson-row > button,
+  .app-sidebar .sidebar-chapter[data-chapter="model"] .chapter-direct-children,
+  .app-sidebar .sidebar-chapter[data-chapter="model"] > .sidebar-chapter-row > button {
+    display: none;
+  }
+  .app-sidebar .preface-directory-row:has(> button) { padding-left: 22px; }
+  /* The current heading lives on a hidden child link. Keep its visible parent marked. */
+  .app-sidebar .preface-directory-group:has(> .preface-directory-children > a[aria-current=location]) > .preface-directory-row,
+  .app-sidebar .sidebar-lesson:has(> .sidebar-children > a[aria-current=location]) > .sidebar-lesson-row,
+  .app-sidebar .sidebar-chapter.chapter-current:has(.chapter-direct-children > a[aria-current=location]) > .sidebar-chapter-row {
+    background: var(--accent);
+    box-shadow: inset 3px 0 var(--primary);
+  }
+  .app-sidebar .preface-directory-group:has(> .preface-directory-children > a[aria-current=location]) > .preface-directory-row > a,
+  .app-sidebar .sidebar-lesson:has(> .sidebar-children > a[aria-current=location]) > .sidebar-lesson-row > a,
+  .app-sidebar .sidebar-chapter.chapter-current:has(.chapter-direct-children > a[aria-current=location]) > .sidebar-chapter-row > a {
+    color: var(--primary-hover);
+    font-weight: 600;
+  }
+}
+/* Tier L: a hairline, then 20px, then the link text. The link's negative margin
+   would otherwise pull the label onto the line. */
 @container canvas (min-width: 64rem) {
-  .reading-layout > .article-toc { display: flex; grid-column: 2; grid-row: 1; top: calc(var(--header-height) + 32px); }
+  .reading-layout > .article-toc {
+    display: flex;
+    grid-column: 2;
+    grid-row: 1;
+    top: calc(var(--header-height) + 32px);
+    margin-left: 0;
+    padding: 0 0 0 28px;
+    border-left: 1px solid var(--line);
+  }
+  .reading-layout > .article-toc > a { margin-left: 0; padding-left: 0; padding-right: 0; }
   .rc-master-detail { grid-template-columns: minmax(0,1fr) minmax(22rem,28rem); gap: clamp(1rem,2cqi,1.75rem); }
 }
-/* Tier XL: extra width becomes breathing room, never longer lines or a wider frame. */
-@container canvas (min-width: 100rem) {
-  .app-content { --page-pad: max(var(--layout-lead), 48px); }
-}
+/* Tier XL: extra width becomes right-hand whitespace, never longer lines, a wider
+   frame, or a bigger sidebar-to-prose gap — the reading pad stays at --layout-lead. */
 @media (min-width: 1700px) { :root { --nav-width: 240px; } }
 @media (min-width: 1100px) and (max-width: 1399px) { :root { --nav-width: 224px; } }
-/* Docked-directory tier: reserve a real gutter between the sidebar edge and the frame,
-   then keep the reading pad itself at 32–48px. Total breathing room ≈ 56–72px,
-   fluid at every width; drawer tiers below 1100px keep the compact pad. */
+/* Docked-directory tier: gutter + reading pad, constant at every width.
+   Drawer tiers below 1100px keep the compact pad. */
 @media (min-width: 1100px) {
   /* Set on the shell so nested reading pages inherit once; setting it on both the
      wrapper and the inner page would double the inset (custom props cascade). */

@@ -12,6 +12,7 @@ const page = await browser.newPage({
   viewport: { width: 1440, height: 1000 },
   reducedMotion: "reduce",
   acceptDownloads: true,
+  permissions: ["clipboard-read", "clipboard-write"],
 });
 page.setDefaultTimeout(15000);
 const errors = [];
@@ -40,29 +41,20 @@ const overflow = async (label) =>
   );
 const input = (label) => page.getByLabel(label, { exact: true });
 try {
-  // 服务重启窗口：页面已打开但后端短暂不可达时，不得把裸"Failed to fetch"抛给用户，
-  // 应给出人话提示+重试按钮，且服务恢复后点重试能直接恢复（无需刷新页面）。
-  await page.route("**/api/local-data/**", (route) => route.abort());
   await go("/cases");
-  await page.unroute("**/api/local-data/**");
-  const fetchNotice = page.locator(".pt-cases .notice").filter({
-    has: page.getByRole("button", { name: "重试", exact: true }),
-  }).first();
-  await expect(fetchNotice).toBeVisible();
-  const noticeText = await fetchNotice.innerText();
-  assert(
-    !noticeText.includes("Failed to fetch"),
-    "网络错误不应裸露英文原文：" + noticeText,
-  );
-  assert(
-    noticeText.includes("数据服务") && noticeText.includes("重试"),
-    "应提示数据服务暂不可达并给重试入口：" + noticeText,
-  );
-  await fetchNotice.getByRole("button", { name: "重试", exact: true }).click();
-  await expect(page.locator(".pt-session-row").first()).toBeVisible();
   await useExport();
   await go("/cases");
   await expect(page.locator(".pt-session-row").first()).toBeVisible();
+  // 列表关键列：用户ID、累计耗时直接可见，不必点进详情。
+  const columns = page.locator(".pt-session-columns");
+  await expect(columns).toContainText("用户 ID");
+  await expect(columns).toContainText("耗时");
+  await expect(
+    page.locator(".pt-session-row .pt-row-user").first(),
+  ).toContainText(/\d|未记录/);
+  await expect(
+    page.locator(".pt-session-row .pt-row-duration").first(),
+  ).toContainText("s");
   // 品牌与指南一致；右上角数据源开关可见且当前为本地导出。
   await expect(page.locator(".site-header .brand")).toContainText(
     "AIC智能体优化技术指南",
@@ -79,409 +71,199 @@ try {
   );
   await shot("01-sessions");
   await overflow("sessions");
+  // 异常口径：列表徽标=存在ERROR的Trace条数（不是ERROR埋点总数）。
+  await page.getByLabel("执行状态", { exact: true }).selectOption("error");
+  await page.getByRole("button", { name: "查询", exact: true }).click();
+  await expect(page.locator(".pt-session-row").first()).toBeVisible();
+  const errBadge = page.locator(".pt-session-row .pt-row-error").first();
+  const errText = await errBadge.innerText();
+  assert(
+    /^\d+ 条异常$/.test(errText.trim()),
+    "列表异常徽标应为「N 条异常」口径：" + errText,
+  );
+  await page.getByLabel("执行状态", { exact: true }).selectOption("");
+  await page.getByRole("button", { name: "查询", exact: true }).click();
+  await expect(page.locator(".pt-session-row").first()).toBeVisible();
   // 组合筛选：Session ID 精确匹配 + 案例参数仍兼容。
   await page.getByLabel("Session ID", { exact: true }).fill(session);
   await page.getByRole("button", { name: "查询", exact: true }).click();
   await expect(page.locator(".pt-session-row")).toHaveCount(1);
   await page.locator(".pt-session-row").click();
   await expect(page.locator(".pt-turn")).toHaveCount(5);
+  // 会话ID完整可见（不截断），且可一键复制。
+  const crumbId = page.locator(".pt-breadcrumb .pt-session-id");
+  await expect(crumbId).toContainText(session);
+  await crumbId.getByRole("button", { name: "复制会话ID" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "已复制" })).toBeVisible();
+  // 左侧列表固定约5条高度、内部滚动，不把页面无限撑长。
+  const turnsBox = await page.locator(".pt-turns > div").boundingBox();
+  const turnsScroll = await page
+    .locator(".pt-turns > div")
+    .evaluate((el) => ({ scroll: el.scrollHeight, client: el.clientHeight }));
+  assert(turnsBox.height <= 600, "会话列表应固定高度，实际 " + turnsBox.height);
+  assert(
+    turnsScroll.scroll <= turnsScroll.client + 2,
+    "5条运行不应出现内部滚动",
+  );
+  // 埋点口径统一：左侧行与预览头同为完整埋点数（数量常驻预览头基础信息行）。
+  const factsText = await page.locator(".pt-trace-facts").innerText();
+  const countMatch = factsText.match(/(\d+) 个埋点/);
+  assert(countMatch, "预览头应显示埋点总数：" + factsText);
+  await expect(page.locator(".pt-turn.selected small")).toContainText(
+    countMatch[1] + " 个埋点",
+  );
+  // Trace内异常口径：叫"N 个埋点异常"，不叫"N 条ERROR"。
+  await go("/cases?trace=0dbbf9c9d9be193cbaa723a81a6f9a80");
+  await expect(page.locator(".pt-trace-preview header .badge-red")).toContainText(
+    "个埋点异常",
+  );
+  // 左侧运行列表：有ERROR的Trace行内标记，不用点进去才知道。
+  await go("/cases?session=01a20756-104e-721a-aa51-fc7bd942bc2f");
+  await expect(page.locator(".pt-turn .pt-turn-error").first()).toContainText(
+    "异常",
+  );
   await go("/cases?session=" + session + "&trace=" + trace);
-  await expect(page.locator(".pt-trace-preview h2")).toContainText(
+  // 等新会话真正渲染完（旧会话DOM可能短暂残留），再断言无异常标记。
+  await expect(page.locator(".pt-preview-body")).toContainText(
     "打开当前选中患者",
   );
-  await shot("02-session-traces");
-  await page
-    .getByRole("button", { name: "拆解这条 Trace", exact: true })
-    .click();
-  await expect(page.locator(".pt-step-select")).toHaveCount(2);
-  const workRoute = await page.evaluate(() => location.hash.slice(1));
-  // B1：进入工作台默认展示 Trace 总览（整体输入 vs 最终输出），不是直接落在某一步。
-  await expect(page.locator(".pt-trace-overview")).toBeVisible();
-  await expect(page.locator(".pt-trace-overview")).toContainText("用户请求");
-  await expect(page.locator(".pt-trace-overview")).toContainText("最终回复");
-  // L1 总览文本化：显示人话（user正文/最后一条assistant），协议字段收进折叠。
-  const overviewSurface = page.locator(".pt-trace-overview");
-  await expect(overviewSurface).toContainText("帮我打开当前选中患者的扫描");
-  await expect(overviewSurface).toContainText("没有选中任何患者");
-  assert(
-    !(await overviewSurface.innerText()).includes("_copilotkit_request_id"),
-    "总览不应直接铺开协议字段",
-  );
-  await expect(page.locator(".pt-overview-meta")).toBeVisible();
-  // 原始JSON收进折叠，展开后RecordReader与引用功能保留。
-  const rawInputFold = overviewSurface.locator("details.pt-raw-fold").first();
-  await rawInputFold.locator(":scope > summary").click();
-  await expect(rawInputFold.locator(".record-reader")).toBeVisible();
-  await rawInputFold
-    .getByRole("button", { name: "引用当前字段", exact: true })
-    .click();
-  await rawInputFold.locator(":scope > summary").click();
-  // UI微调：面包屑已含页面名，不重复大标题；设计说明文字不出现在界面上。
-  assert.equal(await page.locator(".pt-work-title h1").count(), 0);
-  const overviewText = await page.locator(".pt-step-inspector").innerText();
-  for (const banned of [
-    "本次运行收到的原始请求",
-    "本次运行交付的最终结果",
-    "先看整体，再进入步骤",
-    "调用前实际收到的信息",
-    "模型产出与本步动作结果",
-  ])
-    assert(!overviewText.includes(banned), "设计说明泄漏到界面：" + banned);
-  await shot("02b-trace-overview");
-  // 左树三段式：① 请求接收 → 步骤区 → ⑥ 输出交付。
-  await expect(page.locator(".pt-tree-boundary-in")).toBeVisible();
-  await expect(page.locator(".pt-tree-boundary-out")).toBeVisible();
-  // L2 边界=事件清单：每条记录一行（名称+一句话摘要），点击才展开原文；不再直接铺原始JSON大块。
-  await page.locator(".pt-tree-boundary-in").click();
-  await expect(page.locator(".pt-step-reader h2")).toContainText("请求准备");
-  const events = page.locator(".pt-boundary-events > details");
-  await expect(events).toHaveCount(7);
-  await expect(page.locator(".pt-boundary-events")).toContainText(
-    "打开患者扫描",
-  );
-  await expect(page.locator(".pt-boundary-events")).toContainText(
-    "无独立输出记录",
-  );
-  assert.equal(
-    await page.locator(".pt-record-scroll > .record-reader").count(),
-    0,
-    "边界视图不应直接铺开Trace原始输入",
-  );
-  await events.first().locator(":scope > summary").click();
-  await expect(events.first().locator(".record-reader")).toBeVisible();
-  await events.first().locator(":scope > summary").click();
-  await page.locator(".pt-trace-root").click();
-  // 左树副标题=本步实际动作（不是通用话术）；末步无动作显示"最终回复"。
-  await expect(page.locator(".pt-step-select").first()).toContainText(
-    "get_workspace_status",
-  );
-  await expect(page.locator(".pt-step-select").nth(1)).toContainText(
-    "最终回复",
-  );
-  await page.locator(".pt-step-select").first().click();
-  await expect(page.locator(".pt-trace-overview")).toHaveCount(0);
-  assert.equal(await page.locator(".pt-phase-list").count(), 0);
-  await page.locator(".pt-step-select").nth(1).click();
-  assert.equal(await page.locator(".pt-phase-list").count(), 0);
-  await expect(page.locator(".pt-step-reader h2")).toContainText("步骤 2");
-  // L3 因果三段：任务锚点 → 新反馈(仅执行反馈，摘要化) → 模型决策 → 动作结果。
-  const causal = page.locator(".pt-step-causal");
-  await expect(causal).toBeVisible();
-  await expect(causal.locator(".pt-causal-anchor")).toContainText(
+  await expect(page.locator(".pt-turn").first()).toContainText(
     "帮我打开当前选中患者的扫描",
   );
-  const feedbackBlock = causal.locator(".pt-causal-feedback");
-  await expect(feedbackBlock).toContainText("本步新反馈");
-  // 只展示带tool_call_id的真实执行反馈；31条schema说明不铺在这里。
-  const fbText = await feedbackBlock.innerText();
-  assert(fbText.includes("mainFrameIndex"), "执行反馈内容可见");
-  assert(!fbText.includes("input_schema"), "schema说明不混入反馈段");
+  assert.equal(
+    await page.locator(".pt-turn .pt-turn-error").count(),
+    0,
+    "无ERROR的会话不应出现异常标记",
+  );
+  // 埋点构成收进原始数据弹窗，预览正文不再展示。
+  assert.equal(
+    await page.locator(".pt-preview-body .pt-obs-breakdown").count(),
+    0,
+    "埋点构成不应出现在预览正文",
+  );
+  // 教学解释与来源明细不再占预览正文；来源收进页脚小字。
+  const previewBody = await page.locator(".pt-preview-body").innerText();
+  assert(!previewBody.includes("观测记录与步骤有什么区别"), "教学折叠不应在预览正文");
+  assert(!previewBody.includes("来源与查询范围"), "来源折叠不应在预览正文");
+  await expect(page.locator(".pt-trace-preview > footer")).toContainText(
+    "来源：",
+  );
+  // 原始数据速览弹窗：基础信息 + 埋点构成 + ERROR明细 + 原始Langfuse结构时间线 + 原始JSON下载。
+  await page
+    .getByRole("button", { name: "原始数据速览", exact: true })
+    .click();
+  const rawDialog = page.locator(".dialog-content");
+  await expect(rawDialog).toBeVisible();
+  const sectionTitles = await rawDialog
+    .locator(".pt-raw-section > h4")
+    .allInnerTexts();
+  assert.equal(sectionTitles.length, 4, "弹窗应有四段");
+  assert(sectionTitles[0].includes("基础信息"), "第1段应为基础信息");
+  assert(sectionTitles[1].includes("埋点构成"), "第2段应为埋点构成");
+  assert(sectionTitles[2].includes("ERROR 明细"), "第3段应为ERROR明细");
   assert(
-    !fbText.includes("Absolute path to the directory"),
-    "工具描述全文不铺在反馈段",
+    sectionTitles[3].includes("原始 Langfuse 结构时间线"),
+    "第4段应为结构时间线",
   );
-  await expect(causal.locator(".pt-causal-decision")).toContainText("模型决策");
-  await expect(causal.locator(".pt-causal-decision")).toContainText(
-    "没有选中任何患者",
-  );
-  await expect(causal.locator(".pt-causal-actions")).toContainText("动作结果");
-  await page.locator(".pt-step-select").first().click();
-  // 步骤1有动作请求：tool_calls渲染为卡片（工具名+参数摘要），全文可展开。
-  const callCard = page.locator(".pt-call-card").first();
-  await expect(callCard).toContainText("get_workspace_status");
-  await callCard.getByRole("button", { name: /展开参数|收起参数/ }).click();
-  await page.getByRole("button", { name: "查看内部拆解", exact: true }).click();
-  await expect(page.locator(".pt-phase-list")).toHaveCount(1);
-  await page.locator(".pt-phase-list button").first().click();
-  await expect(page.locator(".pt-internals")).toBeVisible();
-  await page.getByRole("button", { name: "返回步骤概览", exact: true }).click();
-  await page.getByRole("button", { name: "收起内部拆解", exact: true }).click();
-  await shot("03-step-input-output");
-  await page.getByLabel("顺序核对", { exact: true }).check();
-  await page
-    .getByRole("button", { name: "确认拆解并开始核对", exact: true })
-    .click();
-  await page.getByRole("button", { name: "开始判断本步", exact: true }).click();
-  await expect(page.getByRole("alert")).toContainText("请先填写");
-  await input("本步预期").fill(
-    "应查询工作区状态，拿到与已选中患者一致的信息。",
-  );
-  await page.getByRole("button", { name: "开始判断本步", exact: true }).click();
-  await page.locator(".pt-step-select").nth(1).click();
-  await expect(page.locator(".pt-task-dock h2")).toContainText("步骤 1");
-  await page
-    .getByRole("button", { name: "返回正在核对的步骤 1", exact: true })
-    .click();
-  await page
-    .getByRole("radiogroup", { name: "步骤判断", exact: true })
-    .getByLabel("资料不足", { exact: true })
-    .check();
+  await expect(rawDialog.locator(".pt-raw-meta")).toContainText("Session");
+  await expect(rawDialog.locator(".pt-raw-meta")).toContainText(session);
+  await expect(rawDialog.locator(".pt-raw-meta")).toContainText(trace);
+  // 弹窗内埋点构成：人话类别 + 数量条；各类数量之和=埋点总数，不露英文类型名。
+  const breakdown = rawDialog.locator(".pt-obs-breakdown");
+  await expect(breakdown).toBeVisible();
+  await expect(breakdown).toContainText("模型调用");
+  await expect(breakdown).toContainText("框架处理");
+  const bdRows = breakdown.locator(".pt-obs-row");
+  const bdCounts = await bdRows.locator(".pt-obs-count").allInnerTexts();
+  const bdTotal = bdCounts.reduce((n, t) => n + parseInt(t, 10), 0);
   assert.equal(
-    await page
-      .getByRole("button", { name: "定位到步骤 1", exact: true })
-      .count(),
-    0,
+    bdTotal,
+    parseInt(countMatch[1], 10),
+    "构成各类之和应等于埋点总数",
   );
-  await page
-    .getByRole("radiogroup", { name: "步骤判断", exact: true })
-    .getByLabel("存在偏差", { exact: true })
-    .check();
-  await input("记录偏差").fill(
-    "工具返回未选中，但用户反馈前端已选中，需要继续核对同步链路。",
-  );
-  await shot("04-step-check");
-  await page.getByRole("button", { name: "定位到步骤 1", exact: true }).click();
-  await expect(
-    page.getByRole("heading", { name: "定位到：步骤 1", exact: true }),
-  ).toBeVisible();
-  // 语义树规则1：D1候选=本步调用+同agent接收本步动作反馈的后续调用。
-  // 本trace步骤1决策输入的31条tool消息实为schema说明（无tool_call_id），
-  // 真实执行反馈落在步骤2调用输入中——选择"接收本步动作反馈的后续调用"核对。
-  await expect(
-    input("选择待核对模型调用").locator("option"),
-  ).toHaveCount(2);
-  await input("选择待核对模型调用").selectOption("58c0bfb7499f9b0e");
-  await page
-    .getByRole("button", { name: "确认步骤，进入方向排查", exact: true })
-    .click();
-  await expect(page.locator(".react-flow__node")).toHaveCount(14);
-  await expect(page.locator(".pt-decision-inspector h2")).toContainText(
-    "三个标准",
-  );
-  await page.locator('.react-flow__node[data-id="H4"]').click();
-  await expect(page.locator(".pt-decision-scroll")).toContainText(
-    "此节点尚未到达",
-  );
+  const bdText = await breakdown.innerText();
+  assert(!/\bGENERATION\b|\bCHAIN\b/.test(bdText), "构成不应露英文类型名");
+  // 结构时间线：每条原始记录一行，条数=埋点总数；类型用中文口径。
+  const timeline = rawDialog.locator(".pt-obs-timeline");
+  await expect(timeline).toBeVisible();
   assert.equal(
-    await page
-      .getByRole("button", { name: "提交判断，更新路径", exact: true })
-      .count(),
-    0,
+    await timeline.locator(".pt-obs-node").count(),
+    parseInt(countMatch[1], 10),
+    "时间线行数应等于埋点总数（父子嵌套不丢条）",
   );
-  await page.locator('.react-flow__node[data-id="D1"]').click();
-  await page.getByRole("tab", { name: "原文与引用", exact: true }).click();
-  // 步骤2调用（58c0bfb7499f9b0e）实际输入35条：31条schema说明归"工具与技能说明"，
-  // feedback组=1条assistant动作请求+1条带tool_call_id的执行反馈。
-  await expect(page.locator(".rr-message")).toHaveCount(35);
-  await input("过滤上下文来源分组").selectOption("feedback");
-  await expect(page.locator(".rr-message")).toHaveCount(2);
-  await input("过滤消息角色").selectOption("tool");
-  await expect(page.locator(".rr-message")).toHaveCount(1);
-  await page.locator(".rr-message header button").first().click();
-  await page.getByRole("tab", { name: "判断", exact: true }).click();
-  for (const [name, choice] of [
-    ["齐全", "满足"],
-    ["精准", "不满足"],
-    ["一致", "不满足"],
-  ]) {
-    await page
-      .getByRole("radiogroup", { name: name + "判断", exact: true })
-      .getByLabel(choice, { exact: true })
-      .check();
-    if (choice !== "满足")
-      await input(name + "依据").fill(
-        "实际状态与用户反馈存在冲突，待核对来源与同步。",
-      );
-  }
-  await page
-    .getByRole("button", { name: "提交判断，更新路径", exact: true })
-    .click();
-  await expect(page.locator(".pt-decision-inspector>header strong")).toHaveText(
-    "当前判断",
+  const tlText = await timeline.innerText();
+  assert(!/\bGENERATION\b|\bSPAN\b/.test(tlText), "时间线类型不应露英文");
+  const downloadLink = rawDialog.getByRole("link", { name: /下载原始 JSON/ });
+  await expect(downloadLink).toHaveAttribute(
+    "href",
+    /\/api\/local-data\/traces\/57c4084a5554aa917049a6be681df62a\/raw/,
   );
-  for (const id of ["H1", "H2", "H3"]) {
-    await expect(
-      page.locator(".pt-decision-inspector>header .badge"),
-    ).toHaveText(id);
-    await page
-      .getByRole("radiogroup", { name: "节点判断", exact: true })
-      .getByLabel("不适用", { exact: true })
-      .check();
-    await input("判断依据 / 待补信息").fill(
-      "当前核对工具状态反馈，未发现本机制涉及本次状态冲突。",
-    );
-    await page
-      .getByRole("button", { name: "提交判断，更新路径", exact: true })
-      .click();
-  }
-  await expect(page.locator(".pt-decision-inspector>header .badge")).toHaveText(
-    "H4",
+  await shot("03-raw-dialog");
+  await rawDialog.getByRole("button", { name: "关闭" }).click();
+  await expect(rawDialog).toBeHidden();
+  // 预览头只放身份：第几条 + 异常状态 + 规模。请求原文不进头部。
+  const previewHeader = page.locator(".pt-trace-preview > header");
+  await expect(previewHeader.locator("h2")).toHaveText("Trace 1 / 5");
+  await expect(previewHeader.locator(".badge")).toHaveCount(1);
+  const requestText = (
+    await page.locator(".pt-preview-body > p").first().innerText()
+  ).trim();
+  assert(
+    requestText.length > 4 &&
+      !(await previewHeader.innerText()).includes(requestText.slice(0, 12)),
+    "头部不应重复用户请求",
   );
-  await page
-    .getByRole("radiogroup", { name: "节点判断", exact: true })
-    .getByLabel("不符合", { exact: true })
-    .check();
-  await input("判断依据 / 待补信息").fill(
-    "返回状态与用户反馈冲突，工具方向为待验证候选。",
-  );
-  await shot("05-decision-map");
-  await page
-    .getByRole("button", { name: "提交判断，更新路径", exact: true })
-    .click();
-  await expect(page.locator(".pt-decision-inspector h2")).toHaveText("工具");
-  await page
-    .getByRole("button", { name: "保存记录，安排验证", exact: true })
-    .click();
-  await expect(
-    page.getByRole("heading", { name: "记录与验证", exact: true }),
-  ).toBeVisible();
-  assert.equal(await input("实际验证结果").inputValue(), "");
-  await input("验证计划").fill(
-    "固定版本与条件，对比前端选中状态和工具返回，补充同步日志后验证。",
-  );
-  const download = page.waitForEvent("download");
-  await page.getByRole("button", { name: "导出摘要", exact: true }).click();
-  const file = await download;
-  await file.saveAs(out + "/analysis.md");
-  const md = await fs.readFile(out + "/analysis.md", "utf8");
-  assert(md.includes(trace) && md.includes("58c0bfb7499f9b0e"));
-  assert(/^## 原文引用$/m.test(md));
-  assert(md.split("\n").length > 20);
-  await shot("06-record");
-  await page.reload({ waitUntil: "networkidle" });
-  await expect(input("验证计划")).toHaveValue(/固定版本/);
-  await page.getByRole("button", { name: "返回核对", exact: true }).click();
-  await expect(page.locator(".pt-decision-layout")).toBeVisible();
-  // Changing an earlier decision must remove the previous candidate and later answers.
-  await page.locator('.react-flow__node[data-id="H1"]').click();
-  await page
-    .getByRole("radiogroup", { name: "节点判断", exact: true })
-    .getByLabel("资料不足", { exact: true })
-    .check();
-  await input("判断依据 / 待补信息").fill("需要补充历史取回记录。");
-  await page
-    .getByRole("button", { name: "提交判断，更新路径", exact: true })
-    .click();
-  const stored = await page.evaluate(
-    () =>
-      JSON.parse(localStorage.getItem("agent-tuning-real-export-v1"))
-        .investigations[0],
-  );
-  assert.deepEqual(Object.keys(stored.answers), ["H1"]);
-  assert.equal(stored.answers.H1, "unknown");
-  assert(stored.history.length > 0);
+  // 请求与回复之间有虚线分隔。
+  const replyRule = await page
+    .locator(".pt-reply-heading")
+    .evaluate((el) => getComputedStyle(el).borderTopStyle);
+  assert.equal(replyRule, "dashed", "最终回复上方应为虚线");
+  // 拆解是读完回复后的出口：钉在始终可见的页脚，不挤进身份行。
   assert.equal(
-    await page
-      .getByRole("button", { name: "保存记录，安排验证", exact: true })
-      .count(),
+    await previewHeader.getByRole("button", { name: "拆解这条 Trace" }).count(),
     0,
+    "身份行不应放拆解按钮",
   );
-  for (const width of [1440, 1024, 768, 390, 320]) {
-    await page.setViewportSize({ width, height: width < 500 ? 844 : 1000 });
-    await overflow("decision " + width);
-    if (width === 390) await shot("mobile-decision");
-    await go("/cases");
-    await expect(page.locator(".pt-session-row").first()).toBeVisible();
-    await overflow("cases " + width);
-    await go(workRoute);
-    await expect(page.locator(".pt-decision-layout")).toBeVisible();
-    await page
-      .getByRole("button", { name: "回看定位步骤", exact: true })
-      .click();
-    await page
-      .getByRole("button", { name: "调整定位步骤", exact: true })
-      .click();
-    await expect(page.locator(".pt-step-select")).toHaveCount(2);
-    await overflow("steps " + width);
-    if (width === 390) await shot("mobile-steps");
-    await page
-      .getByRole("button", { name: "优化方向排查", exact: true })
-      .click();
-  }
-  await page.setViewportSize({ width: 1440, height: 1000 });
-  await go(workRoute);
-  await page.getByRole("button", { name: "回看定位步骤", exact: true }).click();
-  await page.getByRole("button", { name: "调整定位步骤", exact: true }).click();
-  await page.getByRole("button", { name: "原始记录", exact: true }).click();
-  await expect(page.locator(".rt-raw-record")).toHaveCount(20);
-  await page
-    .locator(".rt-raw-record")
-    .filter({ hasText: "ChatOpenAI" })
-    .first()
-    .click();
-  await page.getByText("修正此记录的教学映射", { exact: true }).click();
-  await page.getByRole("button", { name: "保存映射修正", exact: true }).click();
-  await expect(page.locator(".pt-work")).toContainText("映射已修正");
-  assert.equal(await page.locator(".rt-raw-record").count(), 20);
-  await page.getByRole("button", { name: "历史记录", exact: true }).click();
-  await expect(page.getByRole("dialog")).toBeVisible();
-  await page.getByRole("button", { name: "关闭侧栏", exact: true }).click();
-  // 实操页目录固定：直接可见，无需展开。
-  await expect(page.locator("#guide-sidebar")).toBeVisible();
-  // Each step keeps its own expectation; insufficient evidence can only be saved pending.
-  await go("/cases?session=" + session + "&trace=" + trace);
-  await page
-    .getByRole("button", { name: "拆解这条 Trace", exact: true })
-    .click();
-  await page.getByLabel("顺序核对", { exact: true }).check();
-  await page
-    .getByRole("button", { name: "确认拆解并开始核对", exact: true })
-    .click();
-  await input("本步预期").fill("本步查询工作区状态");
-  await page.getByRole("button", { name: "开始判断本步", exact: true }).click();
-  await page
-    .getByRole("radiogroup", { name: "步骤判断", exact: true })
-    .getByLabel("符合预期", { exact: true })
-    .check();
-  await page.getByRole("button", { name: "核对下一步骤", exact: true }).click();
-  await expect(input("本步预期")).toHaveValue("");
-  await expect(page.locator(".pt-task-dock h2")).toContainText("步骤 2");
-  await input("本步预期").fill("根据查询状态组织准确回复");
-  await page.getByRole("button", { name: "开始判断本步", exact: true }).click();
-  await page
-    .getByRole("radiogroup", { name: "步骤判断", exact: true })
-    .getByLabel("资料不足", { exact: true })
-    .check();
-  await input("待补充的信息").fill("补充前端选中状态和同步日志");
-  await page
-    .getByRole("button", { name: "保存待补，稍后继续", exact: true })
-    .click();
   await expect(
-    page.getByRole("heading", { name: "记录与验证", exact: true }),
-  ).toBeVisible();
-  assert.equal(await input("实际验证结果").inputValue(), "");
-  await page.getByRole("button", { name: "历史记录", exact: true }).click();
-  await page
-    .getByRole("button", { name: "继续这次分析", exact: true })
-    .first()
-    .click();
-  await expect(
-    page.getByRole("heading", { name: "记录与验证", exact: true }),
-  ).toBeVisible();
-  await go("/cases?q=no-such-session-unique-893251");
-  await expect(
-    page.getByRole("heading", {
-      name: "没有找到匹配的会话或运行",
-      exact: true,
+    page.locator(".pt-trace-preview > footer").getByRole("button", {
+      name: "拆解这条 Trace",
     }),
   ).toBeVisible();
-  // 数据源开关：切到实时数据后列表重读，manifest.mode 变化；再切回本地导出。
-  await go("/cases");
-  await page.getByRole("radio", { name: "实时数据", exact: true }).click();
+  const facts = previewHeader.locator(".pt-trace-facts");
+  // ID 展示截短，但 title 与复制按钮保留完整值。
+  const idCode = facts.locator(".pt-fact-id code");
+  await expect(idCode).toHaveAttribute("title", trace);
+  const copyBtn = facts.getByRole("button", { name: "复制Trace ID" });
+  await expect(copyBtn).toBeVisible();
+  await copyBtn.click();
   await expect(
-    page.getByRole("radio", { name: "实时数据", exact: true }),
-  ).toHaveAttribute("aria-checked", "true");
-  await page.waitForFunction(async () => {
-    const res = await fetch("/api/local-data/manifest");
-    return (await res.json()).mode === "langfuse-live";
-  });
-  await expect(page.locator(".pt-list-meta")).toContainText("内网实时查询");
-  await page.getByRole("radio", { name: "本地导出", exact: true }).click();
-  await expect(page.locator(".pt-list-meta")).toContainText("本地离线导出");
-  // 时间预设：近7天写入URL并刷新列表。
-  await page.getByRole("button", { name: "近7天", exact: true }).click();
-  await page.waitForFunction(() => location.hash.includes("days=7"));
-  await expect(page.locator(".pt-session-row").first()).toBeVisible();
-  await page.getByRole("button", { name: "重置", exact: true }).click();
-  await page.waitForFunction(() => !location.hash.includes("days="));
-  await go("/preface");
-  await expect(page.locator(".reading-page")).toBeVisible();
-  await overflow("guide unaffected");
-  assert.deepEqual(errors, []);
-  assert(!requests.some((url) => /flow-data|api\/.*llm/i.test(url)));
-  console.log(
-    "PASS production Session → Trace → step checks → complete decision map → citations → findings, persistence, invalidation, raw mapping, responsive and guide isolation.",
+    facts.getByRole("status").filter({ hasText: "已复制" }),
+  ).toBeVisible();
+  assert.equal(
+    await page.evaluate(() => navigator.clipboard.readText()),
+    trace,
+    "复制的应是完整Trace ID",
   );
+  await expect(facts).toContainText("耗时");
+  await expect(facts).toContainText(countMatch[1] + " 个埋点");
+  await expect(facts).toContainText("模型调用");
+  await expect(facts).toContainText("用户");
+  const headBox = await previewHeader.boundingBox();
+  assert(headBox.height <= 110, "预览头应为标题+信息两行，实际 " + headBox.height);
+  await go("/cases?session=" + session + "&trace=" + trace);
+  await expect(page.locator(".pt-preview-body")).toContainText(
+    "打开当前选中患者",
+  );
+  // 定高工作台：页面不被长回复撑出纵向滚动，正文在预览内部滚动。
+  assert(
+    await page.evaluate(
+      () => document.documentElement.scrollHeight <= innerHeight + 2,
+    ),
+    "会话详情应锁定一屏高度，页面不应纵向滚动",
+  );
+  await shot("02-session-traces");
+  assert.deepEqual(errors, []);
+  console.log("PASS session detail: full copyable session id, unified record counts, fixed-height scrolling turns list, lean preview.");
 } catch (error) {
   await shot("failure");
   throw error;

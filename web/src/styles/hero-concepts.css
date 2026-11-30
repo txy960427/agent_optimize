@@ -542,7 +542,7 @@
   flex-direction: column;
   align-items: center;
   gap: 4px;
-  width: 152px;
+  width: 164px;
   background: none;
   border: 0;
   padding: 0;
@@ -553,12 +553,12 @@
   position: relative;
   display: grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
   background: #fbfdff;
   border: 1px solid #8fa6c3;
   border-radius: 50%;
-  font-size: 11px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
   line-height: 1;
   transition:
@@ -568,11 +568,11 @@
     transform 0.25s;
 }
 .hc-map-stop strong {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 500;
-  line-height: 1.65;
-  max-width: 152px;
-  padding: 2px 5px;
+  line-height: 1.55;
+  max-width: 164px;
+  padding: 2px 6px;
   border-radius: 4px;
   background: #f7faffed;
 }
@@ -592,55 +592,51 @@
   background: #edf3ff;
   font-weight: 650;
 }
+/* 单行章节条：序号+标题+状态一行排齐，阅读与播放控制靠右，降低首屏信息密度。 */
 .hc-map-footer {
-  display: grid;
-  grid-template-columns: 36px minmax(0, 1fr) auto;
-  align-items: start;
-  gap: 0 14px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 14px;
   min-height: 0;
-  padding: 6px 8px 12px;
+  padding: 8px;
   border-top: 1px solid #d5dfed;
 }
 .hc-map-chapter-number {
-  font-size: 24px;
-  line-height: 1.2;
+  font-size: 20px;
+  line-height: 1.4;
   font-weight: 400;
   font-variant-numeric: tabular-nums;
   color: #526e98;
 }
+.hc-map-chapter-copy {
+  flex: 1;
+  min-width: 0;
+}
 .hc-map-chapter-heading {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: start;
-  gap: 2px 12px;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 10px;
 }
 .hc-map-chapter-heading h2 {
-  font-size: 16px;
+  font-size: 15px;
   line-height: 1.6;
   font-weight: 600;
   margin: 0;
   color: var(--map-text);
 }
 .hc-map-chapter-heading > span {
-  grid-column: 1;
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.6;
   color: var(--map-muted);
   white-space: nowrap;
 }
+/* 章节描述与地图节点、下方章节索引重复，桌面不再重复展示。 */
 .hc-map-chapter-copy p {
-  margin: 8px 0 12px;
-  font-size: 14px;
-  line-height: 1.85;
-  max-width: 36em;
-  min-height: 3.7em;
-  text-wrap: pretty;
-  color: var(--map-muted);
+  display: none;
 }
 .hc-map-read {
-  grid-column: 2;
-  grid-row: 1 / span 2;
-  align-self: start;
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -648,7 +644,6 @@
   border-radius: 6px;
   padding: 5px 10px;
   min-height: 34px;
-  margin-left: auto;
   white-space: nowrap;
   background: #fff;
   color: #3057a9;
@@ -663,17 +658,11 @@
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  flex-wrap: wrap;
-  gap: 4px;
-  width: 72px;
+  gap: 2px;
 }
+/* 播放状态已有 aria-label 与图标形态表达，不再用文字重复。 */
 .hc-map-playback > span {
-  width: 100%;
-  text-align: right;
-  font-size: 11px;
-  line-height: 1.7;
-  color: var(--map-muted);
-  padding-right: 4px;
+  display: none;
 }
 .hc-map-playback button {
   display: grid;
@@ -1246,40 +1235,33 @@
     font-size: 10px;
   }
   .hc-map-footer {
-    position: relative;
-    grid-template-columns: 28px minmax(0, 1fr);
-    gap: 0 12px;
-    padding: 12px 0 12px 18px;
+    display: grid;
+    grid-template-columns: 28px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 4px 12px;
+    padding: 10px 0 10px 4px;
     min-height: 0;
   }
   .hc-map-chapter-heading h2 {
     font-size: 15px;
   }
+  /* 窄屏保留一句章节描述，帮助决定读哪章。 */
   .hc-map-chapter-copy p {
+    display: block;
     font-size: 13px;
     line-height: 1.8;
-    min-height: 3.6em;
-    margin: 7px 0 10px;
-  }
-  .hc-map-playback {
-    position: static;
-    grid-column: 2;
-    justify-self: end;
-    width: auto;
-  }
-  .hc-map-playback > span {
-    display: none;
+    margin: 4px 0 2px;
   }
   .hc-map-read {
+    grid-column: 2;
+    justify-self: start;
     max-width: none;
     min-height: 32px;
   }
-  .hc-map-chapter-copy {
-    display: block;
-    min-height: 0;
-  }
-  .hc-map-read {
-    margin-top: 0;
+  .hc-map-playback {
+    grid-column: 3;
+    grid-row: 1 / span 2;
+    align-self: center;
   }
   .hc-archive-title {
     left: 20px;

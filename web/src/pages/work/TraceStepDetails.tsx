@@ -89,6 +89,13 @@ function ExecutionRow({
     </div>
   );
 }
+function previewText(value: unknown, limit = 72) {
+  if (value == null || value === "") return "";
+  const text = typeof value === "string" ? value : recordText(value);
+  const flat = text.replace(/\s+/g, " ").trim();
+  if (!flat) return "";
+  return flat.length > limit ? flat.slice(0, limit) + "…" : flat;
+}
 function ExecutionOutput({
   execution,
   multiple,
@@ -118,6 +125,10 @@ function ExecutionOutput({
     Object.keys(envelope).every((key) =>
       ["content", "tool_call_id"].includes(key),
     );
+  const shown = text
+    ? envelope!.content
+    : (value ?? "当前未找到与本次调用关联的返回内容");
+  const preview = previewText(shown) || "未记录返回";
   return (
     <div className="tw-output">
       <header>
@@ -125,15 +136,13 @@ function ExecutionOutput({
           {execution.recordedCall ? "工具返回" : "执行记录输出"}
         </span>
         {multiple && <code>{execution.name}</code>}
-        <button onClick={() => onRecord(execution.recordId)}>原文</button>
       </header>
-      <TraceValue
-        value={
-          text
-            ? envelope!.content
-            : (value ?? "当前未找到与本次调用关联的返回内容")
-        }
-      />
+      <p className="tw-output-preview">{preview}</p>
+      <details>
+        <summary>原文</summary>
+        <TraceValue value={shown} />
+        <button onClick={() => onRecord(execution.recordId)}>完整记录</button>
+      </details>
     </div>
   );
 }
@@ -158,23 +167,63 @@ export function TraceStepDetails({
   onRecord: (id: string) => void;
   onEnter: (id: string, caller: string) => void;
 }) {
-  if (item.kind === "boundary")
+  if (item.kind === "boundary") {
+    const raw = item.key === "input" ? traceInput : traceOutput;
+    const empty = !String(raw ?? "").trim();
     return (
-      <section className="tw-phase">
+      <section className="tw-phase tw-boundary-copy">
         <h3>{item.key === "input" ? "用户请求" : "最终回复"}</h3>
-        <p>{item.key === "input" ? traceInput : traceOutput}</p>
+        {empty ? (
+          <p className="tw-boundary-empty">
+            <span>
+              {item.key === "input" ? "未记录用户请求" : "未记录最终回复"}
+            </span>
+            {item.key === "input"
+              ? "输入里没有可提取的文本。"
+              : "输出里没有可提取的文本。"}
+          </p>
+        ) : (
+          <p className="tw-boundary-body">{raw}</p>
+        )}
+        <p className="tw-method-hint">
+          {item.key === "input"
+            ? "这是这次任务的起点。后面每一步都拿它对照：输入已经偏了，就回查上游。"
+            : "这是这次运行交出去的结果。拿它对照任务预期，再决定要不要回头找第一处偏差。"}
+        </p>
       </section>
     );
+  }
   const source = item.source;
   if (item.kind === "flow-step")
     return (
       <>
+        <section className="tw-judge" aria-label="这一步要判断什么">
+          <h3>这一步要判断</h3>
+          <p>输入符合要求、处理或输出异常，才标为候选；输入已经异常，就回查上游。</p>
+          <dl>
+            <div>
+              <dt>输入</dt>
+              <dd>{previewText(nodeRecord?.input) || "未记录节点输入"}</dd>
+            </div>
+            <div>
+              <dt>处理</dt>
+              <dd>{item.rawName || "未记录节点名称"}</dd>
+            </div>
+            <div>
+              <dt>输出</dt>
+              <dd>{previewText(nodeRecord?.output) || "未记录节点输出"}</dd>
+            </div>
+          </dl>
+        </section>
         <section className="tw-phase" data-phase="input">
           <header>
             <h3>输入</h3>
             <span>节点输入</span>
           </header>
-          <TraceValue value={nodeRecord?.input} />
+          <details>
+            <summary>原文</summary>
+            <TraceValue value={nodeRecord?.input} />
+          </details>
         </section>
         <section className="tw-phase" data-phase="execution">
           <header>
@@ -197,7 +246,10 @@ export function TraceStepDetails({
             <h3>输出</h3>
             <span>节点输出</span>
           </header>
-          <TraceValue value={nodeRecord?.output} />
+          <details>
+            <summary>原文</summary>
+            <TraceValue value={nodeRecord?.output} />
+          </details>
         </section>
       </>
     );
@@ -211,8 +263,44 @@ export function TraceStepDetails({
     (call) => !call.id || !recorded.has(call.id),
   );
   const text = actualOutputText(model).trim();
+  const processLine = item.executions.length
+    ? item.executions.map((execution) => execution.name).join("、")
+    : unmatched.length
+      ? unmatched.map((call) => callName(call)).join("、") + "（未关联执行记录）"
+      : "未记录工具调用";
+  const firstOutput = item.executions[0]
+    ? item.executions[0].result
+      ? contentText(messageContent(item.executions[0].result))
+      : item.executions[0].directOutput
+    : text;
   return (
     <>
+      <section className="tw-judge" aria-label="这一步要判断什么">
+        <h3>这一步要判断</h3>
+        <p>输入符合要求、处理或输出异常，才标为候选；输入已经异常，就回查上游。</p>
+        <dl>
+          <div>
+            <dt>输入</dt>
+            <dd>
+              {model ? (
+                inputSummary(model.input)
+              ) : item.models.length ? (
+                "请选择具体模型调用"
+              ) : (
+                "本步未找到模型调用"
+              )}
+            </dd>
+          </div>
+          <div>
+            <dt>处理</dt>
+            <dd>{processLine}</dd>
+          </div>
+          <div>
+            <dt>输出</dt>
+            <dd>{previewText(firstOutput) || "未记录返回"}</dd>
+          </div>
+        </dl>
+      </section>
       {item.models.length > 1 && (
         <label className="tw-model-picker">
           查看模型调用

@@ -1,11 +1,14 @@
-/* Trace workspace: scoped components, using the site's existing header and data toolbar. */
+/* Trace workspace: breadcrumb + one title block, then a two-column work area.
+   Left = run structure (searchable timeline), right = step evidence + check.
+   All page chrome (data source, history) lives in the breadcrumb row. */
 .tw {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  height: calc(100dvh - var(--header-height, 60px) - 54px);
-  min-height: 500px;
-  padding-block: 14px 20px;
+  gap: 12px;
+  height: calc(100dvh - var(--header-height, 60px));
+  min-height: 520px;
+  /* 顶部留白与会话详情页（main.pt-cases 24px）一致，不再贴顶。 */
+  padding-block: 24px 18px;
   color: #294364;
   font-size: 13px;
 }
@@ -13,12 +16,12 @@
   margin: 0;
 }
 .tw h1 {
-  font-size: 20px;
-  line-height: 1.6;
-  color: #172f50;
+  font-size: 18px;
+  line-height: 1.45;
+  color: #253043;
 }
 .tw h2 {
-  font-size: 16px;
+  font-size: 15px;
   color: #203c62;
 }
 .tw h3 {
@@ -29,14 +32,15 @@
   font-family: Consolas, monospace;
   font-size: 12px;
 }
-.tw button:not(.btn) {
+/* 不在这里写 padding：结构行（步骤/边界）自己控制缩进，
+   否则这条规则比 .tw-step 更具体，会把时间线文字拉回左缘、压到圆点上。 */
+.tw :not(.pt-source-switch):not(.segments) > button:not(.btn):not(.pt-history-trigger) {
   border: 0;
   background: none;
   color: #476b9c;
   font: inherit;
   font-size: 12px;
   cursor: pointer;
-  padding: 3px 0;
 }
 .tw button:disabled {
   cursor: default;
@@ -53,162 +57,66 @@
   padding: 6px 12px;
   white-space: nowrap;
 }
-.tw-breadcrumb {
-  display: flex;
-  align-items: center;
-  gap: 10px;
+
+/* ---- Head: 与会话详情同一条 pt-breadcrumb，下面只留一行运行指标 ---- */
+.tw-head {
   flex-shrink: 0;
-  font-size: 12px;
-  color: #70809a;
-}
-.tw-breadcrumb button {
   display: flex;
-  align-items: center;
-  gap: 6px;
+  flex-direction: column;
+  gap: 8px;
 }
-.tw-breadcrumb strong {
+.tw .pt-breadcrumb {
+  margin-bottom: 0;
+}
+.tw .pt-breadcrumb strong {
   font-weight: 600;
-  color: #345f9d;
-}
-.tw-save {
-  margin-left: auto;
+  color: #2456b8;
   font-size: 11px;
-}
-.tw-summary {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 9px 22px;
-  padding-bottom: 14px;
-  border-bottom: 1px solid #dce3ef;
-  flex-shrink: 0;
-}
-.tw-summary > div:first-child {
-  display: flex;
-  align-items: baseline;
-  gap: 14px;
-  min-width: 0;
-}
-.tw-summary h1 {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-}
-.tw-summary details {
-  flex-shrink: 0;
-  position: relative;
-  font-size: 11px;
-  color: #667d9c;
-}
-.tw-summary summary {
-  cursor: pointer;
   white-space: nowrap;
 }
-.tw-summary details p {
-  position: absolute;
-  top: 28px;
-  right: 0;
-  width: 320px;
-  max-width: 70vw;
-  background: white;
-  border: 1px solid #dce3ef;
-  border-radius: 5px;
-  box-shadow: 0 7px 24px #1c355225;
-  padding: 14px;
-  color: #365170;
-  z-index: 5;
-  line-height: 1.8;
+.tw .pt-title-tools .pt-save-state {
+  margin-left: 0;
 }
-.tw-meta {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 14px;
-  color: #6a7e9b;
+.tw .tw-next {
+  border: 0;
+  background: none;
+  color: #476b9c;
   font-size: 11px;
+  padding: 4px 0;
+  white-space: nowrap;
+  cursor: pointer;
 }
-.tw-meta code {
-  font-size: 10px;
+.tw .tw-next:hover {
+  color: #2456b8;
 }
-.tw-counts {
-  grid-column: 1/-1;
-  font-size: 12px;
-  color: #627799;
-  line-height: 1.8;
+.tw-summary {
+  padding-bottom: 10px;
+  border-bottom: 1px solid #dce1e8;
 }
-.tw-locator {
-  padding: 9px 14px;
-  background: #eaf0f9;
-  border-radius: 6px;
-  flex-shrink: 0;
-}
-.tw-locator > div:first-child {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.tw-locator strong {
-  font-size: 12px;
-  margin-right: 10px;
-}
-.tw .tw-locator > div > button:not(.tw-current) {
-  padding: 5px 13px;
-  background: white;
-  border: 1px solid transparent;
-  border-radius: 4px;
-}
-.tw .tw-locator > div > button.active {
-  background: #e1eaff;
-  border-color: #8ca5e8;
-  color: #2a54b8;
-}
-.tw .tw-current {
-  margin-left: auto;
+.tw-summary .pt-trace-facts button {
   font-size: 11px;
-  color: #8e671c;
+  color: #2e65d3;
+  padding: 0;
+  white-space: nowrap;
 }
-.tw-locator form {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-  margin-top: 12px;
+.tw-summary .pt-trace-facts > button::before {
+  content: "·";
+  margin-right: 9px;
+  color: #c3cbd8;
 }
-.tw-locator input {
-  flex: 1;
-  min-width: 100px;
+.tw-summary .pt-trace-facts .pt-fact-id button {
+  color: #778397;
+  padding: 2px;
 }
-.tw-locator :is(input, select) {
-  border: 1px solid #c5d2e7;
-  border-radius: 4px;
-  background: white;
-  padding: 6px 9px;
-  font: inherit;
+.tw-summary .pt-trace-facts .pt-fact-id button:hover {
+  color: #2456b8;
 }
-.tw-method-panel {
-  padding-top: 10px;
-  font-size: 12px;
-  color: #5f7596;
-}
-.tw-method-panel button {
-  margin-left: 10px;
-}
-.tw-hits {
-  width: 100%;
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  flex-wrap: wrap;
-  font-size: 11px;
-}
-.tw .tw-hits button {
-  font-size: 11px;
-  color: #315b9e;
-}
+
+/* ---- Work area ---- */
 .tw-workspace {
   display: grid;
-  grid-template-columns: minmax(280px, 0.78fr) minmax(0, 1.3fr);
-  gap: 20px;
+  grid-template-columns: minmax(300px, 380px) minmax(0, 1fr);
+  gap: 16px;
   flex: 1;
   min-height: 0;
 }
@@ -216,7 +124,7 @@
 .tw-detail {
   background: white;
   border: 1px solid #dce3ef;
-  border-radius: 7px;
+  border-radius: 8px;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -229,7 +137,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 13px 18px;
+  padding: 12px 16px;
   border-bottom: 1px solid #e1e8f2;
   flex-shrink: 0;
 }
@@ -250,134 +158,433 @@
   scrollbar-color: #bdc9de transparent;
 }
 .tw-list-scroll {
-  padding: 5px 0;
+  padding: 4px 0 8px;
 }
-.tw .tw-boundary {
+/* 整列共用一条竖线。圆点中心落在线的中轴（left 22px + 1px）。 */
+.tw-rail {
+  position: relative;
+}
+.tw-rail:before {
+  content: "";
+  position: absolute;
+  left: 22px;
+  top: 10px;
+  bottom: 10px;
+  width: 2px;
+  background: #e2e9f4;
+  z-index: 0;
+}
+
+/* 三种入口下面都占这一行，时间线起点不随切换上下跳。 */
+.tw-method-slot {
+  height: 52px;
+  flex-shrink: 0;
+  border-bottom: 1px solid #e7ecf5;
+  background: #fbfcfe;
+  overflow: hidden;
+}
+.tw-method-slot .tw-search {
+  height: 100%;
+  box-sizing: border-box;
+  align-items: center;
+  padding: 0 12px;
+  border-bottom: 0;
+  background: transparent;
+}
+.practice-shell .tw-method-note {
+  margin: 0;
+  padding: 0 12px;
+  height: 52px;
+  font-size: 12px;
+  line-height: 52px;
+  color: #5f7596;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Search lives at the top of the structure panel. */
+.tw-search {
   display: flex;
-  gap: 9px;
+  gap: 6px;
+  padding: 10px 12px;
+  border-bottom: 1px solid #e7ecf5;
+  background: #fbfcfe;
+  flex-shrink: 0;
+}
+.tw-search input {
+  flex: 1;
+  min-width: 0;
+}
+.tw-search :is(input, select) {
+  border: 1px solid #c5d2e7;
+  border-radius: 5px;
+  background: white;
+  padding: 6px 8px;
+  font: inherit;
+  font-size: 12px;
+  color: #334f73;
+}
+.tw-search select {
+  max-width: 108px;
+}
+.tw-search .btn {
+  min-height: 30px;
+  padding: 4px 10px;
+}
+.tw-hits {
+  display: flex;
+  gap: 6px 10px;
+  align-items: center;
+  flex-wrap: wrap;
+  font-size: 11px;
+  padding: 8px 12px;
+  background: #f4f7fd;
+  border-bottom: 1px solid #e7ecf5;
+  flex-shrink: 0;
+}
+.tw .tw-hits button {
+  font-size: 11px;
+  color: #315b9e;
+}
+.tw .tw-hits > span {
+  color: #66789a;
+}
+.tw-methods {
+  padding: 10px 12px 0;
+  flex-shrink: 0;
+  min-width: 0;
+}
+.tw-methods .segments {
+  width: 100%;
+}
+.tw-methods .segments button {
+  flex: 1;
+  justify-content: center;
+}
+.tw-method-hint {
+  margin: 8px 12px 0;
+  font-size: 11px;
+  line-height: 1.6;
+  color: #5f7596;
+  word-break: keep-all;
+  line-break: strict;
+  overflow-wrap: break-word;
+}
+.tw-phase .tw-method-hint {
+  margin: 0 0 8px;
+}
+/* 输入/输出正文是这一屏要读的话，字号和行距高于说明。 */
+.tw-boundary-copy {
+  padding: 18px 20px 16px;
+}
+/* 要压过 .practice-shell p / h3（13px、1.7 行距），否则正文和说明一样大。 */
+.practice-shell .tw-boundary-copy h3 {
+  margin: 0 0 8px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  line-height: 1.4;
+  color: #6a7c98;
+}
+.practice-shell .tw-boundary-body {
+  margin: 0;
+  max-width: 40em;
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 1.8;
+  color: #1c2b42;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.practice-shell .tw-boundary-copy .tw-method-hint {
+  margin: 12px 0 0;
+  max-width: 40em;
+  font-size: 12px;
+  line-height: 1.6;
+  color: #7b8ba3;
+}
+.practice-shell .tw-boundary-empty {
+  margin: 0;
+  max-width: 40em;
+  padding: 10px 12px;
+  border: 1px dashed #e0c98a;
+  border-radius: 6px;
+  background: #fffaf0;
+  color: #8a6230;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.practice-shell .tw-boundary-empty span {
+  display: block;
+  margin-bottom: 2px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: #9a6b2f;
+}
+
+/* ---- Timeline rows ----
+   一条竖线在 22px 处，所有节点圆心都落在竖线上（中心 x=23）。
+   行内容一律从 40px 开始；选中态用 inset 3px 左条 + 底色，不再用文字箭头。
+   行结构与会话页左列 .pt-turn 同构：标题行（标题+状态+耗时）+ 调用名小字。 */
+.tw button.tw-boundary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 8px;
   align-items: center;
   width: 100%;
+  overflow: hidden;
   text-align: left;
-  padding: 12px 19px;
-  font-size: 13px;
-  color: #425e83;
+  padding: 10px 14px 10px 40px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #34425a;
+  position: relative;
 }
-.tw .tw-boundary.selected {
-  background: #edf2ff;
-  color: #2d59c4;
+.practice-shell .tw-rail-note {
+  position: relative;
+  z-index: 1;
+  margin: 6px 14px 6px 40px;
+  padding: 8px 10px;
+  border: 1px dashed #d5deec;
+  border-radius: 6px;
+  background: #f7f9fc;
+  color: #6a7e99;
+  font-size: 12px;
+  line-height: 1.6;
+  word-break: keep-all;
+  line-break: strict;
+}
+.tw-boundary-label {
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.tw-boundary-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.45;
+  color: #3e516c;
+}
+.tw button.tw-boundary.selected .tw-boundary-label,
+.tw button.tw-boundary.selected .tw-boundary-text {
+  color: #2456b8;
+}
+.tw .tw-boundary:before {
+  content: "";
+  position: absolute;
+  left: 19px;
+  top: 50%;
+  width: 8px;
+  height: 8px;
+  margin-top: -4px;
+  border-radius: 2px;
+  background: #c3cfe4;
+  z-index: 1;
+}
+.tw button.tw-boundary:hover {
+  background: #f6f8fd;
+}
+.tw button.tw-boundary.selected {
+  background: #edf3ff;
+  color: #2456b8;
+  box-shadow: inset 3px 0 #2e65d3;
+}
+.tw button.tw-boundary.selected:before {
+  background: #2e65d3;
 }
 .tw-group {
-  margin-left: 29px;
-  border-left: 2px solid #d9e3f2;
+  position: relative;
 }
 .tw-group-title {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
   font-size: 11px;
-  color: #64779a;
-  padding: 5px 16px 8px;
+  font-weight: 600;
+  color: #56647b;
+  padding: 12px 14px 6px 40px;
+  position: relative;
+  min-width: 0;
+}
+.tw-group-title:before {
+  content: "";
+  position: absolute;
+  left: 18px;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  margin-top: -5px;
+  border-radius: 50%;
+  background: #fff;
+  border: 2px solid #9db1d4;
+  box-sizing: border-box;
+  z-index: 1;
 }
 .tw-tag {
   display: inline-block;
   padding: 1px 6px;
-  border-radius: 3px;
+  border-radius: 4px;
   font-size: 10px;
-  font-weight: 400;
-  color: #65719e;
-  background: #eef1fa;
+  font-weight: 500;
+  color: #56647b;
+  background: #edf0f5;
   white-space: nowrap;
   line-height: 1.7;
+  flex-shrink: 0;
 }
 .tw-amber {
-  background: #fff0d3;
-  color: #946512;
+  background: #fff4db;
+  color: #835b15;
 }
 .tw-row {
-  border-bottom: 1px solid #edf0f6;
+  position: relative;
 }
-.tw-row:last-child {
-  border-bottom: 0;
-}
+/* 按钮行 = 左（标题+调用名，两行）| 右（状态+耗时）。
+   Skill 线索等附注是按钮下方的独立小字行，不参与挤占。 */
 .tw .tw-step {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 11px;
+  gap: 3px 10px;
   width: 100%;
-  min-height: 44px;
-  padding: 10px 17px;
+  min-height: 46px;
+  padding: 8px 14px 8px 40px;
   text-align: left;
   position: relative;
 }
 .tw-step:before {
   content: "";
   position: absolute;
-  top: 18px;
-  left: -5px;
+  top: 50%;
+  left: 19px;
   width: 8px;
   height: 8px;
-  background: #bac9e3;
+  margin-top: -4px;
+  background: #fff;
   border-radius: 50%;
-  border: 2px solid white;
-  box-sizing: content-box;
+  border: 2px solid #b7c6e0;
+  box-sizing: border-box;
+  z-index: 1;
 }
-.tw-step strong {
-  color: #304c75;
-  font-size: 13px;
-  white-space: nowrap;
+.tw-step-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
 }
-.tw-step code {
+.tw-step-main strong {
+  color: #34425a;
   font-size: 12px;
-  color: #52719a;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tw-step-main code {
+  font-size: 11px;
+  color: #778397;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
 }
-.tw-step small {
-  color: #6d819c;
-  font-size: 11px;
+.tw-step-end {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   white-space: nowrap;
 }
-.tw .tw-step.selected {
-  background: #edf2ff;
+.tw-step-end small {
+  color: #8390a2;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.tw button.tw-step:hover {
+  background: #f6f8fd;
+}
+.tw button.tw-step.selected {
+  background: #edf3ff;
+  box-shadow: inset 3px 0 #2e65d3;
+}
+.tw-step.selected .tw-step-main strong {
+  color: #2456b8;
 }
 .tw-step.selected:before {
-  background: #3462d8;
-  box-shadow: 0 0 0 3px #e2eaff;
+  background: #2e65d3;
+  border-color: #2e65d3;
 }
-.tw .tw-step.matched {
+.tw button.tw-step.matched {
   box-shadow: inset 3px 0 #98aeea;
 }
+.tw button.tw-step.selected.matched {
+  box-shadow: inset 3px 0 #2e65d3;
+}
+.tw-step.is-alert:before,
+.tw-boundary.is-alert:before {
+  border-color: #d15b52;
+}
+.tw-boundary.is-alert:before {
+  background: #d15b52;
+}
+.tw-tag.tw-alert {
+  background: #fdeceb;
+  color: #b42318;
+}
+.tw-rail.is-status .tw-step:not(.is-alert),
+.tw-rail.is-status .tw-boundary:not(.is-alert),
+.tw-rail.is-status .tw-group-title,
+.tw-rail.is-status .tw-scope-link {
+  opacity: 0.42;
+}
+.tw-rail.is-status .tw-step.is-alert {
+  background: #fff6f5;
+}
+/* 行下附注（Skill 线索 / 并行·重试标注 / 交接线索）：统一小字灰紫，
+   与内容左缘对齐，不与竖线、圆点相交。 */
+.tw-row-note,
 .tw-row-meta {
   display: flex;
-  gap: 8px;
+  gap: 4px 10px;
   flex-wrap: wrap;
-  padding: 0 17px 7px;
+  margin: 0;
+  padding: 0 14px 6px 40px;
   font-size: 10px;
-  color: #77729b;
+  color: #778397;
 }
-.tw .tw-skill {
+.tw-step .tw-skill {
   display: block;
-  margin: 0 16px 8px;
+  margin: 0;
+  padding: 0;
+  width: auto;
   font-size: 10px;
-  color: #7863a1;
-  text-align: left;
-  overflow-wrap: anywhere;
+  color: #6b5fa8;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .tw .tw-scope-link {
   display: flex;
   align-items: center;
   gap: 8px;
-  width: calc(100% - 20px);
-  margin: 0 10px 8px;
+  width: calc(100% - 54px);
+  margin: 2px 14px 8px 40px;
   padding: 7px 9px;
-  border-left: 2px solid #c7c6e9;
-  background: #f6f7fc;
+  border: 1px solid #dfe6ef;
+  border-radius: 6px;
+  background: #f4f7fb;
   text-align: left;
   font-size: 11px;
-  color: #5c7291;
+  color: #3d5170;
+}
+.tw .tw-scope-link:hover {
+  background: #eaf0fc;
+  border-color: #a8bee9;
 }
 .tw-scope-link > span:nth-child(2) {
   flex: 1;
@@ -393,12 +600,13 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 7px 16px;
+  padding: 7px 14px;
   font-size: 11px;
   color: #667c9b;
   background: #f8faff;
   border-bottom: 1px solid #e7ecf5;
   min-width: 0;
+  flex-shrink: 0;
 }
 .tw-scope-path span {
   overflow: hidden;
@@ -408,14 +616,54 @@
 .tw-scope-path button {
   white-space: nowrap;
 }
+
+/* Alternate locating methods dock at the bottom of the structure panel. */
+.tw-list-foot {
+  display: flex;
+  gap: 6px;
+  padding: 8px 12px;
+  border-top: 1px solid #e7ecf5;
+  background: #fbfcfe;
+  flex-shrink: 0;
+}
+.tw .tw-list-foot button {
+  font-size: 11px;
+  padding: 4px 10px;
+  border: 1px solid #d6dfef;
+  border-radius: 4px;
+  background: #fff;
+  color: #52688f;
+}
+.tw .tw-list-foot button.active {
+  background: #edf3ff;
+  border-color: #a8bee9;
+  color: #2456b8;
+}
+.tw-method-panel {
+  padding: 8px 14px 10px;
+  font-size: 12px;
+  color: #5f7596;
+  background: #fbfcfe;
+  flex-shrink: 0;
+  max-height: 160px;
+  overflow-y: auto;
+}
+.tw-method-panel button {
+  margin-left: 10px;
+}
+
+/* ---- Detail panel ---- */
 .tw-detail > header > div {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: 10px;
   flex-wrap: wrap;
   min-width: 0;
 }
-.tw-detail > header > div > span:not(.tw-tag) {
+.tw-detail > header h2 {
+  font-size: 16px;
+}
+.tw-detail-sub {
   font-size: 11px;
   color: #6a7e9c;
 }
@@ -424,7 +672,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 10px 18px;
+  padding: 9px 16px;
   border-top: 1px solid #e3eaf3;
   background: #fcfdff;
   flex-shrink: 0;
@@ -433,7 +681,7 @@
   font-size: 11px;
 }
 .tw-reading-note {
-  padding: 10px 18px;
+  padding: 9px 16px;
   background: #f5f8fe;
   font-size: 12px;
   color: #6b7e9a;
@@ -441,9 +689,13 @@
 .tw-reading-note button {
   margin-left: 10px;
 }
+
+/* Evidence phases: small caps-style label, quiet body. */
 .tw-phase {
-  padding: 15px 18px;
-  border-bottom: 1px solid #e6edf5;
+  padding: 14px 16px;
+}
+.tw-phase + .tw-phase {
+  border-top: 1px solid #eef2f8;
 }
 .tw-phase > header {
   display: flex;
@@ -451,7 +703,13 @@
   align-items: center;
   flex-wrap: wrap;
   min-width: 0;
-  margin-bottom: 7px;
+  margin-bottom: 8px;
+}
+.tw-phase > header h3 {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: #51648a;
 }
 .tw-phase > header > button {
   margin-left: auto;
@@ -462,7 +720,7 @@
   color: #6f819c;
 }
 .tw-phase[data-phase="input"] > header {
-  margin: 0;
+  margin-bottom: 6px;
 }
 .tw-input-counts {
   display: flex;
@@ -487,10 +745,10 @@
   max-height: 190px;
   padding: 10px 12px;
   margin: 6px 0 0;
-  background: #f5f7fb;
+  background: #f6f8fb;
   color: #3e577a;
-  border-left: 2px solid #c4d2e8;
-  border-radius: 4px;
+  border: 1px solid #e5eaf3;
+  border-radius: 5px;
   font:
     12px/1.8 Consolas,
     "Microsoft YaHei",
@@ -551,6 +809,71 @@
 .tw-output > header > button {
   margin-left: auto;
 }
+.tw-output-preview {
+  margin: 0 0 6px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: #34425a;
+}
+.tw-output details summary,
+.tw-phase details summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: #476b9c;
+}
+.tw-judge {
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  background: #f6f8fd;
+  border: 1px solid #e3eaf6;
+  border-radius: 8px;
+}
+.tw-judge h3 {
+  margin: 0 0 4px;
+  font-size: 13px;
+}
+.tw-judge > p {
+  margin: 0 0 10px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: #5f7596;
+}
+.tw-judge dl {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+.tw-judge dl > div {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+}
+.tw-judge dt {
+  font-size: 12px;
+  font-weight: 600;
+  color: #2456b8;
+}
+.tw-judge dd {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: #34425a;
+}
+.tw-judge dd > span {
+  display: inline-block;
+  margin-right: 8px;
+}
+.tw-judge-action {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  flex-shrink: 0;
+  margin: 0;
+  padding: 10px 16px;
+  border-top: 1px solid #e3eaf3;
+  background: #fff;
+}
 .tw-model-text {
   margin-top: 12px;
 }
@@ -569,6 +892,7 @@
 }
 .tw-phase > .tw-skill {
   margin: 8px 0 0;
+  padding: 0;
 }
 .tw-unmatched {
   display: flex;
@@ -585,20 +909,25 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 10px 18px;
+  padding: 10px 16px;
   background: #f7f9fe;
   font-size: 12px;
+  border-bottom: 1px solid #eef2f8;
 }
 .tw-model-picker select {
   min-width: 0;
   max-width: 100%;
   flex: 1;
 }
+
+/* The check form is the one accented surface on this page. */
 .tw-check {
-  margin: 16px 18px;
+  margin: 4px 16px 16px;
   padding: 14px;
   background: #fffaf0;
+  border: 1px solid #eadfc4;
   border-top: 2px solid #bd8d27;
+  border-radius: 6px;
   font-size: 12px;
 }
 .tw-check label {
@@ -660,97 +989,55 @@
   font-weight: 400;
   margin-left: 10px;
 }
+
 @media (max-width: 1100px) {
-  .tw-summary {
-    grid-template-columns: 1fr;
-    gap: 7px;
-  }
-  .tw-meta {
-    justify-content: flex-start;
-  }
   .tw-workspace {
     grid-template-columns: minmax(270px, 0.85fr) minmax(0, 1.2fr);
-    gap: 16px;
-  }
-  .tw-summary h1 {
-    font-size: 18px;
-  }
-  .tw-counts {
-    font-size: 11px;
+    gap: 12px;
   }
   .tw {
-    gap: 12px;
+    gap: 10px;
   }
   .tw-input-counts {
     font-size: 10px;
+  }
+  .tw-summary .pt-save-state {
+    display: none;
   }
 }
 @media (max-width: 760px) {
   .tw {
     height: auto;
     min-height: 0;
-    padding-block: 14px 24px;
+    padding-block: 16px 24px;
   }
   .tw-breadcrumb {
     gap: 6px;
-    font-size: 10px;
+    font-size: 11px;
     flex-wrap: wrap;
   }
   .tw-breadcrumb button {
-    font-size: 10px;
+    font-size: 11px;
   }
-  .tw-save {
-    font-size: 10px;
+  .tw-breadcrumb .pt-title-tools {
+    flex-basis: 100%;
+    margin-left: 0;
   }
-  .tw-summary > div:first-child {
-    display: block;
-  }
-  .tw-summary h1 {
-    font-size: 17px;
-  }
-  .tw-summary details {
-    margin-top: 5px;
-  }
-  .tw-summary details p {
-    position: static;
-    max-width: none;
-    width: auto;
-    box-shadow: none;
-    margin-top: 7px;
-  }
-  .tw-meta {
-    font-size: 10px;
-    gap: 10px;
+  .tw-summary .pt-preview-head {
     flex-wrap: wrap;
   }
-  .tw-meta button {
-    font-size: 11px;
+  .tw-summary .pt-preview-head h1 {
+    flex-basis: 100%;
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
   }
-  .tw-counts {
-    line-height: 1.9;
+  .tw-crumb-trace {
+    max-width: 150px;
   }
-  .tw-locator {
-    padding: 10px 12px;
-  }
-  .tw-locator strong {
-    width: 100%;
-    font-size: 11px;
-  }
-  .tw-locator > div:first-child {
-    gap: 6px;
-  }
-  .tw .tw-locator > div > button:not(.tw-current) {
-    flex: 1;
-    padding: 5px 8px;
-    font-size: 11px;
-  }
-  .tw .tw-current {
-    width: 100%;
-    text-align: left;
-    margin: 2px 0 0;
-  }
-  .tw-locator form select {
-    width: 100%;
+  .tw-summary .pt-trace-facts {
+    gap: 4px 10px;
   }
   .tw-workspace {
     display: block;
@@ -764,21 +1051,57 @@
   .tw-detail > header {
     padding: 12px 14px;
   }
-  .tw-step strong {
+  .tw-step-main strong {
     font-size: 12px;
   }
   .tw .tw-step {
-    padding: 10px 13px;
+    padding: 8px 12px 8px 36px;
     gap: 8px;
   }
-  .tw-step code {
+  .tw-step:before {
+    left: 16px;
+  }
+  .tw-rail:before {
+    left: 19px;
+  }
+  .tw-group-title {
+    padding-left: 36px;
+  }
+  .tw-group-title:before {
+    left: 15px;
+  }
+  .tw .tw-boundary {
+    padding-left: 36px;
+  }
+  .practice-shell .tw-rail-note {
+    margin-left: 36px;
+  }
+  .tw .tw-boundary:before {
+    left: 16px;
+  }
+  .tw-row-note,
+  .tw-row-meta {
+    padding: 0 12px 6px 36px;
+  }
+  .tw .tw-scope-link {
+    width: calc(100% - 48px);
+    margin-left: 36px;
+  }
+  .tw-step-main code {
     font-size: 11px;
   }
-  .tw-step small {
+  .tw-step-end small {
     font-size: 10px;
   }
-  .tw-group {
-    margin-left: 26px;
+  .tw-search {
+    flex-wrap: wrap;
+  }
+  .tw-search input {
+    flex-basis: 100%;
+  }
+  .tw-search select {
+    flex: 1;
+    max-width: none;
   }
   .tw-detail {
     scroll-margin-top: 12px;
@@ -789,7 +1112,7 @@
   .tw-detail > header h2 {
     font-size: 15px;
   }
-  .tw-detail > header > div > span:not(.tw-tag) {
+  .tw-detail-sub {
     font-size: 10px;
   }
   .tw-detail-scroll {
@@ -839,10 +1162,10 @@
     gap: 7px;
   }
   .tw-detail footer button {
-    font-size: 9px;
+    font-size: 10px;
   }
   .tw-check {
-    margin: 14px;
+    margin: 4px 14px 14px;
     padding: 12px;
   }
   .tw-model-picker {

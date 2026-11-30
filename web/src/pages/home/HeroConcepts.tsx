@@ -101,6 +101,11 @@ export function HeroConcepts({
   }
   function open() {
     if (chapter.href) {
+      try {
+        localStorage.setItem("agent-tuning-last-chapter", chapter.id);
+      } catch {
+        /* 隐私模式不记忆，仅本次跳转 */
+      }
       go(chapter.href);
       return;
     }
@@ -193,18 +198,18 @@ export function HeroConcepts({
             <div className="hc-map-chapter-heading">
               <h2>{chapter.title}</h2>
               <span>{chapterStatus(chapter)}</span>
-              <button
-                className="hc-map-read"
-                onClick={open}
-                onFocus={() => setFocus(true)}
-                onBlur={() => setFocus(false)}
-              >
-                {chapter.href ? "阅读本章" : "查看章节规划"}
-                <ArrowUpRight size={15} />
-              </button>
             </div>
             <p>{chapter.description}</p>
           </div>
+          <button
+            className="hc-map-read"
+            onClick={open}
+            onFocus={() => setFocus(true)}
+            onBlur={() => setFocus(false)}
+          >
+            {chapter.href ? "阅读本章" : "查看章节规划"}
+            <ArrowUpRight size={15} />
+          </button>
           <div className="hc-map-playback">
             {!reduced && (
               <span>{paused || manual || focus ? "已暂停" : "自动导览"}</span>

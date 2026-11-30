@@ -12,7 +12,8 @@
 }
 .home-v3 .atlas-hero {
   display: grid;
-  grid-template-columns: minmax(0, 0.86fr) minmax(0, 1.14fr);
+  /* 地图列加宽到 1.18fr：放大主视觉，同时保持折叠纸的宽高比不拉伸。 */
+  grid-template-columns: minmax(0, 0.82fr) minmax(0, 1.18fr);
   gap: clamp(24px, 3vw, 56px);
   align-items: center;
   padding: 8px 0 26px;
@@ -22,21 +23,21 @@
   min-width: 0;
 }
 .atlas-message h1 {
-  font-size: clamp(30px, 2.65vw, 42px);
+  font-size: clamp(32px, 3vw, 50px);
   line-height: 1.42;
   letter-spacing: -0.025em;
   font-weight: 700;
   color: var(--atlas-navy);
-  margin: 0 0 24px;
+  margin: 0 0 26px;
   text-wrap: balance;
 }
 .atlas-message > p {
-  font-size: 15px;
+  font-size: 16px;
   line-height: 1.85;
   text-wrap: pretty;
   color: #526680;
   margin: 0;
-  max-width: 31em;
+  max-width: 29em;
 }
 .atlas-actions {
   display: flex;
@@ -50,10 +51,10 @@
   gap: 9px;
   align-items: center;
   justify-content: center;
-  min-height: 47px;
-  padding: 11px 17px;
+  min-height: 52px;
+  padding: 13px 20px;
   border-radius: 8px;
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 600;
   line-height: 1.6;
   transition: background 0.18s;
@@ -75,6 +76,13 @@
 .atlas-primary > svg:last-child {
   margin-left: 7px;
 }
+.atlas-quiet-links {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 22px;
+  margin-top: 23px;
+}
 .atlas-catalog-jump {
   display: flex;
   align-items: center;
@@ -84,11 +92,24 @@
   color: #5b6e88;
   font-size: 12px;
   padding: 0;
-  margin-top: 23px;
   min-height: 32px;
 }
 .atlas-catalog-jump:hover {
   color: #2852af;
+}
+.atlas-resume {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: #355b98;
+  font-size: 12px;
+  line-height: 1.6;
+  min-height: 32px;
+}
+.atlas-resume:hover {
+  color: #1d3f86;
+  text-decoration: underline;
+  text-underline-offset: 4px;
 }
 .guide-atlas {
   min-width: 0;
@@ -475,10 +496,14 @@
     padding-top: 38px;
   }
   .atlas-message h1 {
-    font-size: 45px;
+    font-size: 54px;
   }
   .atlas-message > p {
+    font-size: 17px;
+  }
+  .atlas-actions a {
     font-size: 16px;
+    min-height: 56px;
   }
   .atlas-topic-heading strong {
     font-size: 17px;
@@ -517,7 +542,7 @@
     gap: 26px;
   }
   .atlas-message h1 {
-    font-size: 30px;
+    font-size: 32px;
   }
   .atlas-message > p {
     font-size: 13px;
@@ -881,17 +906,32 @@
   }
 }
 
-/* Give full-size nodes room even when browser zoom makes the viewport short. */
+/* 桌面：地图吃掉首屏大部分（58vh 为限、620px 封顶），文案垂直居中对齐；
+   四项目标条贴着折叠线探头，完整阅读留给更高的屏幕。 */
 @media (min-width: 901px) {
-  .home-v3 .hc-map-stage { height: clamp(460px, 35vw, 520px); }
-  .home-v3 .atlas-hero { align-items: start; }
-  .home-v3 .atlas-message { padding-top: 64px; }
+  .home-v3 .hc-map-stage { height: clamp(460px, min(38vw, 58vh), 620px); }
+  .home-v3 .atlas-hero { align-items: center; }
 }
-@media (min-width: 901px) and (max-height: 700px) {
+/* 地图内部元素随舞台放大一号：节点、脚注与阅读动作与大标题保持同一比例。 */
+@media (min-width: 901px) {
+  .home-v3 .hc-map-stop > span { width: 32px; height: 32px; font-size: 13px; }
+  .home-v3 .hc-map-stop strong { font-size: 14px; }
+  .home-v3 .hc-map-chapter-number { font-size: 22px; }
+  .home-v3 .hc-map-chapter-heading h2 { font-size: 16px; }
+  .home-v3 .hc-map-read { font-size: 14px; min-height: 38px; padding: 6px 12px; }
+}
+@media (min-width: 1600px) {
+  .home-v3 .hc-map-stop strong { font-size: 15px; }
+  .home-v3 .hc-map-chapter-number { font-size: 24px; }
+  .home-v3 .hc-map-chapter-heading h2 { font-size: 17px; }
+}
+/* Short desktop windows (incl. 720p): keep the map's reading action above the fold. */
+@media (min-width: 901px) and (max-height: 760px) {
   .home-v3.guide-home { padding-top: 8px; }
   .home-v3 .atlas-hero { padding-top: 0; padding-bottom: 16px; }
-  .home-v3 .atlas-message { align-self: start; padding-top: 28px; }
-  .home-v3 .hc-map-stage { height: clamp(390px, calc(100svh - 136px), 520px); }
+  /* 60px 顶栏 + 8px 上边距 + ~55px 地图脚注 + 16px 下边距，保证“阅读本章”在首屏内；
+     460px 上限与常规规则的地板衔接，更矮的窗口继续压缩地图。 */
+  .home-v3 .hc-map-stage { height: clamp(240px, calc(100svh - 150px), 460px); }
 }
 @media print {
   .home-v3 .atlas-canvas-footer > button {

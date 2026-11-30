@@ -1,4 +1,4 @@
-import { ArrowLeft, ChevronRight, GitBranch } from "lucide-react";
+import { ArrowLeft, GitBranch } from "lucide-react";
 import type { Investigation } from "../../domain/data";
 import { practiceState } from "../../domain/practice";
 import { useTrace } from "../../api/realData";
@@ -6,6 +6,8 @@ import { Button, Empty } from "../../components/ui";
 import { Findings } from "./Workbench";
 import { PracticeDecision } from "./PracticeDecision";
 import { TraceTimeline } from "./TraceTimeline";
+import { DataSourceSwitch } from "../../app/DataSourceSwitch";
+import { PracticeHistory } from "./PracticeDrawer";
 
 type Props = {
   inv: Investigation;
@@ -14,6 +16,7 @@ type Props = {
   onLearn: (course: string) => void;
   saved: "saved" | "saving" | "error";
   notify: (message: string) => void;
+  investigations?: Investigation[];
 };
 
 // Route state only: timeline reading, SOP decisions and findings each own their UI.
@@ -42,7 +45,13 @@ export function Workbench(props: Props) {
     !!inv.sourceFingerprint &&
     inv.sourceFingerprint !== trace.source.fingerprint;
   if (inv.stage < 2 || inv.reviewRequired || stale)
-    return <TraceTimeline {...props} trace={trace} />;
+    return (
+      <TraceTimeline
+        {...props}
+        trace={trace}
+        investigations={props.investigations ?? [inv]}
+      />
+    );
 
   const practice = practiceState(inv);
   const sessionQuery = new URLSearchParams(
@@ -53,10 +62,10 @@ export function Workbench(props: Props) {
   return (
     <main id="main" tabIndex={-1} className="pt-work">
       <nav className="pt-work-nav" aria-label="实操流程">
-        <button onClick={() => go("/cases?" + sessionQuery)}>
-          <ArrowLeft size={13} />
+        <Button variant="ghost" onClick={() => go("/cases?" + sessionQuery)}>
+          <ArrowLeft size={14} />
           会话与 Trace
-        </button>
+        </Button>
         <span>/</span>
         <button
           onClick={() =>
@@ -65,8 +74,8 @@ export function Workbench(props: Props) {
         >
           运行拆解与定位
         </button>
-        <ChevronRight size={13} />
-        <span className="current">优化方向排查</span>
+        <span>/</span>
+        <strong className="current">优化方向排查</strong>
         <span className="pt-save-state">
           {saved === "error"
             ? "保存失败"
@@ -74,6 +83,13 @@ export function Workbench(props: Props) {
               ? "保存中…"
               : "已保存到本机"}
         </span>
+        <div className="pt-title-tools">
+          <DataSourceSwitch />
+          <PracticeHistory
+            investigations={props.investigations ?? [inv]}
+            onResume={(id) => go(`/work/${id}`)}
+          />
+        </div>
       </nav>
       <PracticeDecision {...props} trace={trace} />
     </main>

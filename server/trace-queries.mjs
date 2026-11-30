@@ -7,6 +7,15 @@ const localDay = time => new Date(time + TZ_OFFSET_MS).toISOString().slice(0, 10
 
 // 统一解析查询时间窗：days=最近N个活跃日（含锚点当天），from/to=显式UTC+8日期，可组合。
 // 返回 {fromTime,toTime,fromDay,toDay,days}（毫秒与ISO由调用方转换）；无时间参数时返回null（沿用数据源默认窗口）。
+// 关键词、Session ID、用户 ID 是精确定位，不跟时间窗绑定。调用方先去掉 from/to/days 再过滤。
+export function withoutTime(query) {
+  const next = new URLSearchParams(query);
+  next.delete('from');
+  next.delete('to');
+  next.delete('days');
+  return next;
+}
+
 export function resolveWindow(query) {
   const days = finite(query.get('days'), 0);
   const from = (query.get('from') ?? '').trim();
@@ -42,7 +51,7 @@ export function filterSummaries(summaries, query, { rawOf, hits, includeObservat
     if (selectedCase && !summary.caseIds.includes(selectedCase)) return false;
     if (status === 'error' && !summary.errorCount) return false;
     if (user && (summary.userId ?? '') !== user) return false;
-    if (sid && summary.sessionId !== sid) return false;
+    if (sid && (summary.sessionId ?? '').toLowerCase() !== sid.toLowerCase()) return false;
     const day = localDay(new Date(summary.startTime).getTime());
     if (from && day < from || to && day > to) return false;
     if (!q) return true;
@@ -91,10 +100,16 @@ export function groupSessions(summaries, query, { hits, manifest, cases, coverag
     .map(rows => {
       const ordered = [...rows].sort((a, b) => a.startTime.localeCompare(b.startTime));
       const matched = ordered.filter(t => hits.has(t.id));
+      // 关键列数据：用户ID取会话内首个非空；累计耗时=有记录的Trace耗时之和，全缺省则null（不伪造）。
+      const durations = rows.map(t => t.duration).filter(d => Number.isFinite(d));
       return {
         id: rows[0].sessionId || rows[0].id, sessionId: rows[0].sessionId || null, traceCount: rows.length,
         input: ordered[0].input, latest: rows[0].startTime,
+        userId: rows.find(t => t.userId)?.userId ?? '',
+        duration: durations.length ? durations.reduce((n, d) => n + d, 0) : null,
         errorCount: rows.reduce((n, t) => n + t.errorCount, 0),
+        // 异常口径：存在ERROR埋点的Trace条数（一条Trace多个ERROR仍算1条异常运行）。
+        errorTraceCount: rows.filter(t => t.errorCount > 0).length,
         matched: matched.map(t => ({ id: t.id, input: t.input, match: hits.get(t.id)?.match })),
         caseIds: [...new Set(rows.flatMap(t => t.caseIds))],
       };

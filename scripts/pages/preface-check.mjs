@@ -23,10 +23,11 @@ try{
  assert.equal(await page.locator('.preface-document > .preface-architecture').count(),0);
  await page.locator('.preface-history summary').click();
  await expect(page.locator('.preface-history tbody')).toContainText('评审中');
- await page.getByRole('button',{name:'展开编写背景',exact:true}).click();
- await page.locator('.preface-directory a[href="#/preface?section=medical"]').click();
+ await page.locator('.preface-directory-row > button').first().evaluate(button => button.click());
+ await expect(page.locator('.preface-directory a[href="#/preface?section=medical"]')).toBeHidden();
+ await page.locator('.article-toc a[href="#/preface?section=medical"]').click();
  await expect(page.locator('#medical h3')).toBeFocused();
- await expect(page.locator('.preface-directory a[href="#/preface?section=medical"]')).toHaveAttribute('aria-current','location');
+ await expect(page.locator('.article-toc a[href="#/preface?section=medical"]')).toHaveAttribute('aria-current','location');
  await shot('01-background-subsection.png');
  await go('/preface?section=collaboration');
  await expect(page.locator('.collaboration-flow .react-flow__node')).toHaveCount(25);
