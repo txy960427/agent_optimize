@@ -144,6 +144,7 @@ export function HeroConcepts({
           ))}
         </div>
       )}
+
       <div
         className="hc-art"
         onPointerEnter={() => setHover(true)}
@@ -180,30 +181,7 @@ export function HeroConcepts({
           />
         )}
       </div>
-      {(current.id !== "map" || compare) && (
-        <div className="hc-chapter-index" aria-label="按章节选择">
-          {chapters.map((item, i) => (
-            <button
-              key={item.id}
-              title={item.title}
-              aria-label={"选择第" + item.number + "章 " + item.title}
-              aria-pressed={index === i}
-              onClick={() => select(i)}
-            >
-              {current.id === "archive" && index === i && (
-                <motion.span
-                  layoutId="archive-selected"
-                  className="hc-index-cursor"
-                  transition={reduced ? { duration: 0 } : spring}
-                />
-              )}
-              <span>{chapterNumber(item)}</span>
-            </button>
-          ))}
-          <span>按章节阅读 · 支持跳读</span>
-        </div>
-      )}
-      {current.id === "map" ? (
+      {current.id === "map" && (
         <div className="hc-map-footer" aria-live={manual ? "polite" : "off"}>
           <span
             className="hc-map-chapter-number"
@@ -215,12 +193,17 @@ export function HeroConcepts({
             <div className="hc-map-chapter-heading">
               <h2>{chapter.title}</h2>
               <span>{chapterStatus(chapter)}</span>
+              <button
+                className="hc-map-read"
+                onClick={open}
+                onFocus={() => setFocus(true)}
+                onBlur={() => setFocus(false)}
+              >
+                {chapter.href ? "阅读本章" : "查看章节规划"}
+                <ArrowUpRight size={15} />
+              </button>
             </div>
             <p>{chapter.description}</p>
-            <button className="hc-map-read" onClick={open}>
-              {chapter.href ? "阅读本章" : "查看章节规划"}
-              <ArrowUpRight size={15} />
-            </button>
           </div>
           <div className="hc-map-playback">
             {!reduced && (
@@ -245,7 +228,31 @@ export function HeroConcepts({
             )}
           </div>
         </div>
-      ) : (
+      )}
+      {(current.id !== "map" || compare) && (
+        <div className="hc-chapter-index" aria-label="按章节选择">
+          {chapters.map((item, i) => (
+            <button
+              key={item.id}
+              title={item.title}
+              aria-label={"选择第" + item.number + "章 " + item.title}
+              aria-pressed={index === i}
+              onClick={() => select(i)}
+            >
+              {current.id === "archive" && index === i && (
+                <motion.span
+                  layoutId="archive-selected"
+                  className="hc-index-cursor"
+                  transition={reduced ? { duration: 0 } : spring}
+                />
+              )}
+              <span>{chapterNumber(item)}</span>
+            </button>
+          ))}
+          <span>按章节阅读 · 支持跳读</span>
+        </div>
+      )}
+      {current.id !== "map" && (
         <>
           <div
             className="hc-chapter-caption"
@@ -491,6 +498,11 @@ function ChapterMap({
   }, []);
   const points = compact ? compactPoints : mapPoints,
     path = compact ? compactRoute : route;
+  // Keep the whole journey inside the folded paper, including full-size captions.
+  // SVG linework and HTML controls must share this transform to stay connected.
+  const inset = compact
+    ? { x: 44.2, y: 50, scaleX: 0.74, scaleY: 0.8 }
+    : { x: 45.5, y: 37.8, scaleX: 0.86, scaleY: 0.82 };
   useEffect(() => {
     const element = basePath.current;
     if (!element) return;
@@ -586,67 +598,78 @@ function ChapterMap({
           className="hc-map-drawing"
           aria-hidden="true"
         >
-          <polygon
-            className="hc-map-shadow"
-            points={
-              compact
-                ? "21,105 164,40 320,105 326,395 172,480 24,395"
-                : "35,173 219,76 401,63 613,186 603,309 413,403 214,417 40,317"
+          <g
+            transform={
+              compact ? undefined : "translate(-19.5 -12.6) scale(1.06)"
             }
-          />
-          <polygon
-            className="hc-map-paper"
-            points={
-              compact
-                ? "21,90 164,25 320,90 326,380 172,466 24,380"
-                : "35,158 219,61 401,48 613,171 603,294 413,388 214,402 40,302"
-            }
-          />
-          <path
-            className="hc-map-fold"
-            d={
-              compact
-                ? "M164 25V466M21 245L326 240"
-                : "M219 61L214 402M401 48L413 388M35 230L603 236"
-            }
-          />
-          <polygon
-            className="hc-map-face-left"
-            points={
-              compact
-                ? "21,90 164,25 164,466 24,380"
-                : "35,158 219,61 214,402 40,302"
-            }
-          />
-          <polygon
-            className="hc-map-face-right"
-            points={
-              compact
-                ? "164,25 320,90 326,380 164,466"
-                : "401,48 613,171 603,294 413,388"
-            }
-          />
-          <path
-            className="hc-map-contour"
-            d={
-              compact
-                ? "M40 125Q140 65 290 125M38 150Q150 88 291 150M43 176Q150 120 287 176M46 410Q170 454 295 402"
-                : "M75 176Q237 71 379 90Q452 100 563 177M75 197Q235 97 375 115Q459 124 564 196M75 218Q235 123 374 139Q459 149 564 216M106 312Q288 393 504 300M129 333Q290 406 476 329"
-            }
-          />
-          <path ref={basePath} d={path} className="hc-map-route" />
-          <motion.path
-            key={replay + "-" + compact}
-            d={path}
-            className="hc-map-progress"
-            style={{ pathLength: progress }}
-          />
-          <motion.circle
-            className="hc-map-traveler"
-            cx={travelerX}
-            cy={travelerY}
-            r="5"
-          />
+          >
+            <polygon
+              className="hc-map-shadow"
+              points={
+                compact
+                  ? "21,105 164,40 320,105 326,395 172,480 24,395"
+                  : "35,173 219,76 401,63 613,186 603,309 413,403 214,417 40,317"
+              }
+            />
+            <polygon
+              className="hc-map-paper"
+              points={
+                compact
+                  ? "21,90 164,25 320,90 326,380 172,466 24,380"
+                  : "35,158 219,61 401,48 613,171 603,294 413,388 214,402 40,302"
+              }
+            />
+            <path
+              className="hc-map-fold"
+              d={
+                compact
+                  ? "M164 25V466M21 245L326 240"
+                  : "M219 61L214 402M401 48L413 388M35 230L603 236"
+              }
+            />
+            <polygon
+              className="hc-map-face-left"
+              points={
+                compact
+                  ? "21,90 164,25 164,466 24,380"
+                  : "35,158 219,61 214,402 40,302"
+              }
+            />
+            <polygon
+              className="hc-map-face-right"
+              points={
+                compact
+                  ? "164,25 320,90 326,380 164,466"
+                  : "401,48 613,171 603,294 413,388"
+              }
+            />
+            <path
+              className="hc-map-contour"
+              d={
+                compact
+                  ? "M40 125Q140 65 290 125M38 150Q150 88 291 150M43 176Q150 120 287 176M46 410Q170 454 295 402"
+                  : "M75 176Q237 71 379 90Q452 100 563 177M75 197Q235 97 375 115Q459 124 564 196M75 218Q235 123 374 139Q459 149 564 216M106 312Q288 393 504 300M129 333Q290 406 476 329"
+              }
+            />
+          </g>
+          <g
+            className="hc-map-journey"
+            transform={`translate(${inset.x} ${inset.y}) scale(${inset.scaleX} ${inset.scaleY})`}
+          >
+            <path ref={basePath} d={path} className="hc-map-route" />
+            <motion.path
+              key={replay + "-" + compact}
+              d={path}
+              className="hc-map-progress"
+              style={{ pathLength: progress }}
+            />
+            <motion.circle
+              className="hc-map-traveler"
+              cx={travelerX}
+              cy={travelerY}
+              r="5"
+            />
+          </g>
         </svg>
         {chapters.map((item, i) => (
           <motion.button
@@ -654,10 +677,18 @@ function ChapterMap({
             className={`hc-map-stop ${index === i ? "is-current" : ""}`}
             style={{
               x: "-50%",
-              left: (points[i].x / (compact ? 340 : 650)) * 100 + "%",
-              top: (points[i].y / (compact ? 480 : 420)) * 100 + "%",
+              left:
+                ((points[i].x * inset.scaleX + inset.x) /
+                  (compact ? 340 : 650)) *
+                  100 +
+                "%",
+              top:
+                ((points[i].y * inset.scaleY + inset.y) /
+                  (compact ? 480 : 420)) *
+                  100 +
+                "%",
             }}
-            animate={{ y: -14 }}
+            animate={{ y: compact ? -12 : -14 }}
             transition={reduced ? { duration: 0 } : spring}
             onClick={() => select(i)}
             aria-label={"地图选择" + item.title}

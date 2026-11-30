@@ -5,6 +5,7 @@ import type {
   StepCheck,
 } from "./data";
 import { deriveDecision } from "./data";
+import { locatedPosition, scopedLocation } from './workspace';
 import {
   mappingFor,
   messagesOf,
@@ -83,6 +84,8 @@ function semanticStepIndex(trace: RealTrace) {
   return index;
 }
 export function stepsFor(trace: RealTrace, inv: Investigation) {
+  const scoped=scopedLocation(trace,inv);
+  if(scoped){trace=scoped.trace;inv=scoped.inv;}
   const byId = new Map(trace.observations.map((o) => [o.id, o]));
   const semantic = semanticStepIndex(trace);
   // 语义树存在时以主agent段步骤为准（子agent循环不拍平）；旧mapping仅作回退。
@@ -175,6 +178,9 @@ export function stepsFor(trace: RealTrace, inv: Investigation) {
   });
 }
 export function associatedModels(trace: RealTrace, inv: Investigation) {
+  const scoped=scopedLocation(trace,inv);
+  if(scoped){trace=scoped.trace;inv=scoped.inv;}
+  if(inv.location)return [];
   const steps = stepsFor(trace, inv),
     step = steps.find((s) => s.loop.index === inv.loop);
   if (!step) return [];
@@ -258,6 +264,7 @@ export function decisionRoute(
   inv: Investigation,
   target?: StepTarget,
 ): { skipD1: boolean; entry: "D1" | "H4"; reason: string } {
+  if(inv.location?.entry==='H4')return {skipD1:true,entry:'H4',reason:'当前定位位置无已选决策模型，检查本位置的执行与返回记录。'};
   if (target?.kind === "flow-step") {
     return {
       skipD1: true,
@@ -285,6 +292,11 @@ export function stepToolEvidence(
   inv: Investigation,
   target?: { segment: SemanticSegment; step: SemanticFlowStep },
 ): Observation[] {
+  const located=locatedPosition(trace,inv);
+  if(located){
+    const ids=located.kind==='step'?located.executions.map(e=>e.recordId):located.ids;
+    return [...new Set(ids)].map(id=>trace.observations.find(o=>o.id===id)).filter((o):o is Observation=>!!o);
+  }
   const byId = new Map(trace.observations.map((o) => [o.id, o]));
   if (target) {
     const ids = [target.step.containerId, ...target.step.recordIds];
@@ -333,7 +345,7 @@ export function resetDecisions(
   };
 }
 export function keepAnswersBefore(inv: Investigation, node: string) {
-  const path = deriveDecision(inv.verdicts, inv.answers).path;
+  const path = deriveDecision(inv.verdicts, inv.answers, inv.location?.entry).path;
   const index = path.findIndex((p) => p.id === node);
   const before = index < 0 ? path : path.slice(0, index);
   const ids = new Set(before.map((p) => p.id));

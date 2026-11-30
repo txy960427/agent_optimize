@@ -56,11 +56,11 @@ export function decisionTarget(id: string, answer: Answer): string | null {
   return null;
 }
 
-export function deriveDecision(verdicts:Record<Criterion,Verdict>,answers:Record<string,Answer>) {
+export function deriveDecision(verdicts:Record<Criterion,Verdict>,answers:Record<string,Answer>,entry:'D1'|'H4'='D1') {
  const values=[verdicts.complete, verdicts.precise, verdicts.consistent]; const input=values.includes('no')?'no':values.every(v=>v==='yes')?'yes':'unknown';
- const path:{id:string;answer:Answer}[]=[{id:'D1',answer:input}];
- if(input==='unknown')return {path,current:null,candidate:null,pending:true};
- let current=decisionTarget('D1', input)!;
+ const path:{id:string;answer:Answer}[]=entry==='D1'?[{id:'D1',answer:input}]:[];
+ if(entry==='D1'&&input==='unknown')return {path,current:null,candidate:null,pending:true};
+ let current=entry==='H4'?'H4':decisionTarget('D1', input)!;
  for(let i=0;i<10;i++){
   if(current.startsWith('@'))return {path,current:null,candidate:current.slice(1),pending:false};
   const answer=answers[current]; if(!answer)return {path,current,candidate:null,pending:false};
@@ -75,8 +75,10 @@ export function deriveDecision(verdicts:Record<Criterion,Verdict>,answers:Record
 
 export interface Investigation {sourceVersion?:string;sourceFingerprint?:string;modelObservationId?:string;mappingConfirmed?:boolean;mappingOverrides?:Record<string,{loop:number;phase:PhaseNumber}|null>;manualLoops?:Loop[];references?:{observationId:string;field:string;path:string}[];id:string;traceId:string;contrastIds:string[];createdAt:string;updatedAt:string;stage:number;loop:number;phase:PhaseNumber;observationId?:string;method:'keyword'|'status'|'compare';keyword:string;symptom:string;expected:string;checks:Record<string,{verdict:Verdict;note:string}>;verdicts:Record<Criterion,Verdict>;notes:Record<Criterion,string>;answers:Record<string,Answer>;decisionNotes:Record<string,string>;pending:string;candidateLoops:number[];reviewRequired:boolean;verification:string;verificationResult:string;noIssue:boolean;history:string[]}
 export type StepCheck={expected:string;verdict:Verdict;note:string;missing:string};
-export type PracticeState={pane:'inspect'|'expected'|'judge'|'confirm';scope:'all'|'step';stepChecks:Record<string,StepCheck>;rootSubmitted?:boolean;drafts?:Record<string,Answer>;draftNotes?:Record<string,string>;criteriaDraft?:Record<Criterion,Verdict>;criteriaNotes?:Record<Criterion,string>};
+export type PracticeState={pane:'inspect'|'expected'|'judge'|'confirm';scope:'all'|'step';stepChecks:Record<string,StepCheck>;rootSubmitted?:boolean;drafts?:Record<string,Answer>;draftNotes?:Record<string,string>;criteriaDraft?:Record<Criterion,Verdict>;criteriaNotes?:Record<Criterion,string>;timeline?:TimelineState};
 export interface Investigation {practice?:PracticeState}
+export interface Investigation {location?:{key:string;label:string;entry:'D1'|'H4'}}
+export interface TimelineState {selected?:string;scopePath?:{id:string;callerKey:string|null;returnSelected:string}[];checking?:string;checkingScope?:{id:string;callerKey:string|null;returnSelected:string}[];searchScope?:'execution'|'full';modelChoices?:Record<string,string>}
 // crypto.randomUUID 仅在安全上下文（https/localhost）可用；内网IP走http时用 getRandomValues 兜底。
 function investigationId():string{
  if(typeof crypto.randomUUID==='function')return crypto.randomUUID();

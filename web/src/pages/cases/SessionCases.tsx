@@ -191,14 +191,7 @@ export function Cases({ params, onStart, go }: Props) {
                 : "未关联Session的运行"}
             </span>
           </header>
-          <div className="pt-title">
-            <h1>选择这次会话中的 Trace</h1>
-            <p>
-              {session
-                ? `${session.traces.length} 条运行，按发生顺序查看。关联轮次保留用于后续核对。`
-                : "选择一次运行，核对请求与回复后开始拆解。"}
-            </p>
-          </div>
+          <h1 className="sr-only">会话中的 Trace</h1>
           {error ? (
             <Notice tone="warning">
               {error}
@@ -238,8 +231,8 @@ export function Cases({ params, onStart, go }: Props) {
                           {localTime(row.startTime, true)}
                           <span>
                             {row.rootsOnly
-                              ? "记录数统计中"
-                              : `${row.observationCount} 条记录`}
+                              ? "观测记录数统计中"
+                              : `${row.observationCount} 条观测记录`}
                           </span>
                         </small>
                       </div>
@@ -287,7 +280,7 @@ export function Cases({ params, onStart, go }: Props) {
                             ? "耗时未记录"
                             : trace.duration.toFixed(3) + " s"}
                         </span>
-                        <span>{trace.observations.length} 条原始记录</span>
+                        <span>{trace.observations.length} 条观测记录</span>
                       </p>
                     </header>
                     <div className="pt-preview-body">
@@ -301,6 +294,15 @@ export function Cases({ params, onStart, go }: Props) {
                       {trace.outputSummaryTruncated && (
                         <small>摘要已折叠，进入后可阅读完整原文。</small>
                       )}
+                      <details>
+                        <summary>观测记录与步骤有什么区别？</summary>
+                        <p>
+                          一个 Trace 表示一次请求的完整运行，其中的观测记录
+                          （Observation）会包含模型调用、Agent、工具执行及中间件等内部环节，
+                          并保留父子层级。它们不等于对话轮次或拆解后的业务步骤。
+                          进入拆解后，可按步骤阅读，也可展开查看这些原始记录。
+                        </p>
+                      </details>
                       <details>
                         <summary>来源与查询范围</summary>
                         <p>

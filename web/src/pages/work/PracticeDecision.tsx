@@ -57,7 +57,7 @@ export function PracticeDecision({
   const practice = practiceState(inv),
     submitted = practice.rootSubmitted ?? inv.stage >= 3;
   const result = submitted
-    ? deriveDecision(inv.verdicts, inv.answers)
+    ? deriveDecision(inv.verdicts, inv.answers, inv.location?.entry)
     : { path: [], current: "D1", candidate: null, pending: false };
   const current =
     result.current ??
@@ -194,7 +194,7 @@ export function PracticeDecision({
       <header className="pt-work-title">
         <div>
           <h1>优化方向排查</h1>
-          <p>已定位步骤 {inv.loop} · 沿决策路径核对，形成待验证的优化对象。</p>
+          <p>已定位{inv.location?.label??`步骤 ${inv.loop}`} · 沿决策路径核对，形成待验证的优化对象。</p>
         </div>
         <Button
           variant="secondary"
@@ -302,10 +302,10 @@ export function PracticeDecision({
                 />
                 {inspected === "H4" && (
                   <section>
-                    <h3>工具执行原文（限步骤 {inv.loop}）</h3>
+                    <h3>执行原文（限{inv.location?.label??`步骤 ${inv.loop}`}）</h3>
                     {relatedTools.length === 0 && (
                       <Notice tone="info">
-                        当前步骤没有工具执行记录。若异常发生在本步骤，优先核对决策输出与预期动作的差异。
+                        当前定位位置没有关联执行记录，请查看原始记录或补充相关资料。
                       </Notice>
                     )}
                     {relatedTools.map((o) => (

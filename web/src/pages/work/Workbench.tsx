@@ -304,7 +304,7 @@ function LoadedWorkbench({
         : location
           ? `循环 ${location.loop} · ${numerals[location.phase]} ${phaseNames[location.phase]}`
           : "待分类原始记录";
-  const derived = deriveDecision(inv.verdicts, inv.answers);
+  const derived = deriveDecision(inv.verdicts, inv.answers, inv.location?.entry);
   const node = decisionNodes.find((n) => n.id === derived.current);
   const changedSource =
     !!inv.sourceFingerprint &&
@@ -1156,7 +1156,7 @@ function LoadedFindings({
   saved,
   notify,
 }: Props & { trace: RealTrace }) {
-  const result = deriveDecision(inv.verdicts, inv.answers);
+  const result = deriveDecision(inv.verdicts, inv.answers, inv.location?.entry);
   const stale =
     inv.reviewRequired ||
     (!!inv.sourceFingerprint &&

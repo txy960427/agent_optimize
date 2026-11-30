@@ -127,7 +127,17 @@
 .navigation-overlay > .app-sidebar.mobile-open { transform: none; visibility: visible; }
 .navigation-overlay > .app-nav-backdrop.visible { display: block; position: fixed; inset: var(--header-height) 0 0; z-index: 79; border: 0; background: #182b5066; }
 .navigation-overlay .sidebar-mobile-title { display: flex; align-items: center; justify-content: space-between; padding: 2px 8px 14px; color: var(--heading); font-size: 14px; }
-.practice-shell :is(main.pt-cases,main.pt-work,main.real-findings) { padding-inline-start: max(32px,var(--page-pad)); }
+/* Operate pages share the sidebar edge; only reading pages need the prose gutter. */
+.app-shell.practice-shell {
+  --lead-in: 0px;
+  --page-pad: clamp(12px,2vi,24px);
+}
+.practice-shell :is(main.pt-cases,main.pt-work,main.real-findings) {
+  width: 100%;
+  max-width: none;
+  margin-inline: 0;
+  padding-inline: var(--page-pad);
+}
 
 /* Reusable layout primitives retain the refactored component API. */
 .stack { display: flex; flex-direction: column; align-items: stretch; gap: var(--layout-gutter); min-width: 0; }
@@ -294,8 +304,6 @@ input[type=radio],input[type=checkbox] { accent-color: var(--primary); }
     --lead-in: var(--nav-gutter);
     --page-pad: var(--layout-lead);
   }
-  /* Workbench surfaces keep their full width but never hug the sidebar either. */
-  .practice-shell :is(main.pt-cases,main.pt-work,main.real-findings) { padding-inline-start: max(48px, calc(var(--nav-gutter) + var(--layout-lead))); }
 }
 @media (max-width: 1099px) {
   .app-shell { display: block; }

@@ -1,4 +1,5 @@
 import { Cloud, HardDrive } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { useDataSource, type DataSource } from '../api/realData';
 
 // 右上角数据源开关：实时内网 Langfuse ⇄ 本地 data 离线导出。
@@ -9,6 +10,16 @@ const options: { id: DataSource; label: string; short: string; title: string }[]
 ];
 export function DataSourceSwitch() {
   const [source, setSource] = useDataSource();
+  const [available,setAvailable]=useState<DataSource[]>(['live','export']);
+  useEffect(()=>{
+    const controller=new AbortController();
+    fetch('/api/local-data/sources',{signal:controller.signal}).then(response=>response.ok?response.json():null).then(data=>{
+      if(!data?.available?.length)return;
+      setAvailable(data.available);
+      if(!data.available.includes(source))setSource(data.default);
+    }).catch(()=>{/* Existing data errors provide retry; do not fabricate source capabilities. */});
+    return()=>controller.abort();
+  },[source,setSource]);
   return (
     <div className="pt-source-switch" role="radiogroup" aria-label="数据来源">
       {options.map(option => (
@@ -18,7 +29,8 @@ export function DataSourceSwitch() {
           aria-label={option.label}
           aria-checked={source === option.id}
           className={source === option.id ? 'active' : ''}
-          title={option.title}
+          title={available.includes(option.id)?option.title:'当前服务未配置此数据来源'}
+          disabled={!available.includes(option.id)}
           onClick={() => setSource(option.id)}
         >
           {option.id === 'live' ? <Cloud size={13} /> : <HardDrive size={13} />}

@@ -1,6 +1,5 @@
 /* The operational workspace has its own restrained palette and density. */
 .practice-shell,
-.practice-header,
 .pt-drawer {
   font-family: "Noto Sans SC", "Microsoft YaHei", "PingFang SC", sans-serif;
 }
@@ -24,7 +23,6 @@
   color: white;
 }
 .practice-shell,
-.practice-header,
 .pt-drawer {
   --primary: #2e65d3;
   --primary-hover: #2456b8;
@@ -41,71 +39,58 @@
   --red: #b53743;
   --focus: #2e65d3;
 }
-.site-header.practice-header {
-  background: #172b49;
-  border-bottom: 1px solid #203a60;
-  height: 56px;
-  color: #e7eef9;
-  padding-inline: 20px;
-  --header-height: 56px;
-}
-.site-header.practice-header .brand {
-  color: #fff;
-  font-size: 16px;
-  gap: 10px;
-}
-.site-header.practice-header .brand-mark {
-  width: 30px;
-  height: 30px;
-  background: #29456e;
-  border-radius: 6px;
-}
-.site-header.practice-header .brand-sub {
-  color: #aebed4;
-  font-size: 13px;
-  font-weight: 400;
-}
-.site-header.practice-header .prototype-tag {
-  color: #c1cde0;
-  border-color: #3b506d;
-  background: #233955;
-  font-size: 11px;
-}
 .pt-history-trigger {
   display: inline-flex;
   align-items: center;
   gap: 7px;
   border: 0;
   background: transparent;
-  color: #e4ebf6;
+  color: #43546c;
   font-size: 12px;
   padding: 8px;
   cursor: pointer;
+  white-space: nowrap;
 }
+.practice-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px var(--page-pad) 0;
+}
+.practice-tools .pt-history-trigger {
+  min-height: 32px;
+  padding: 5px 10px;
+  border: 1px solid #dce1e8;
+  border-radius: 5px;
+  background: #fff;
+}
+.practice-tools .pt-history-trigger:hover { color: #2457b5; background: #edf2fb; }
+.practice-tools .pt-source-switch button { min-height: 30px; }
 /* 实操台与指南同构：左侧目录固定，右侧内容自适应。
-   头部实际高度56px，shell与sidebar用同一变量对齐sticky偏移。 */
+   全站顶栏、shell与sidebar共享同一高度变量。 */
 .app-shell.practice-shell {
   display: grid;
   grid-template-columns: var(--nav-width) minmax(0, 1fr);
-  min-height: calc(100dvh - 56px);
-  --header-height: 56px;
+  min-height: calc(100dvh - var(--header-height));
+
   background: #f5f6f8;
 }
 .practice-shell > .app-sidebar {
-  top: 56px;
-  height: calc(100dvh - 56px);
+  top: var(--header-height);
+  height: calc(100dvh - var(--header-height));
   background: #f0f3f8;
   border-right: 1px solid #dce1e8;
 }
-/* 右上角数据源开关：实时内网 ⇄ 本地导出 */
+/* 实操操作区的数据源切换，与全站顶栏分开。 */
 .pt-source-switch {
   display: inline-flex;
   align-items: center;
   gap: 2px;
   padding: 2px;
-  border: 1px solid #3b506d;
+  border: 1px solid #dce1e8;
   border-radius: 7px;
-  background: #1d3252;
+  background: #edf1f6;
 }
 .pt-source-switch button {
   display: inline-flex;
@@ -114,14 +99,14 @@
   border: 0;
   border-radius: 5px;
   background: transparent;
-  color: #aebed4;
+  color: #56647b;
   font-size: 11px;
   padding: 4px 9px;
   cursor: pointer;
   white-space: nowrap;
 }
 .pt-source-switch button:hover {
-  color: #e7eef9;
+  color: #253043;
 }
 .pt-source-switch button.active {
   background: #2e65d3;
@@ -150,34 +135,10 @@
   .pt-source-label-short {
     display: inline;
   }
-  .practice-header .header-right {
-    gap: 6px;
-    min-width: 0;
-  }
-  .practice-header .pt-history-trigger {
-    font-size: 10px;
-    gap: 4px;
-    padding: 8px 3px;
-  }
+
 }
 @media (max-width: 380px) {
-  .site-header.practice-header {
-    gap: 8px;
-  }
-  .site-header.practice-header .brand {
-    font-size: 12px;
-    min-width: 0;
-    overflow: hidden;
-  }
-  .site-header.practice-header .brand > span:last-child {
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .site-header.practice-header .brand-mark {
-    width: 26px;
-    height: 26px;
-    flex-shrink: 0;
-  }
+
   .pt-source-switch button {
     padding: 4px 5px;
   }
@@ -194,8 +155,8 @@
   grid-column: 1;
   grid-row: 1;
   position: sticky;
-  top: 56px;
-  height: calc(100dvh - 56px);
+  top: var(--header-height);
+  height: calc(100dvh - var(--header-height));
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -2273,20 +2234,7 @@
   }
 }
 @media (max-width: 600px) {
-  .site-header.practice-header {
-    padding-inline: 12px;
-  }
-  .site-header.practice-header .brand {
-    font-size: 13px;
-    gap: 7px;
-  }
-  .site-header.practice-header .brand-sub {
-    font-size: 10px;
-    margin-left: 6px;
-  }
-  .practice-header .prototype-tag {
-    display: none;
-  }
+
   .pt-history-trigger {
     font-size: 11px;
     padding: 8px 3px;
