@@ -55,8 +55,39 @@ export function createLangfuseStore({
   const api = client ?? createLangfuseClient(config.langfuse);
   const ttl = cacheTtlMs ?? config?.langfuse?.cacheTtlMs ?? 60000;
   // 窗口缓存：key=窗口起止ISO。默认窗口锚定"最新有数据的一天"，避免每次全量90天拉取。
+  // 过期后先返回上一份（stale），刷新放在后台；打开单条会话不走这里。
   const windowCache = new Map();
   const pendingLoads = new Map();
+  const sessionCache = new Map();
+  const pendingSessions = new Map();
+  let caseCache = null;
+  let casePending = null;
+  let anchorRefresh = null;
+
+  async function casesCached() {
+    if (casePending) return casePending;
+    casePending = (async () => {
+      try {
+        let names = [];
+        try {
+          names = (await fs.readdir(dataDirectory)).filter(n => n.endsWith('.json') && n !== 'traces.json').sort();
+        } catch (error) {
+          if (error?.code !== 'ENOENT') throw error;
+        }
+        const signature = (await Promise.all(names.map(async name => {
+          const stat = await fs.stat(path.join(dataDirectory, name));
+          return name + ':' + stat.size + ':' + stat.mtimeMs;
+        }))).join('|');
+        if (caseCache?.signature === signature) return caseCache.cases;
+        const cases = await loadCaseFiles(dataDirectory);
+        caseCache = { signature, cases };
+        return cases;
+      } finally {
+        casePending = null;
+      }
+    })();
+    return casePending;
+  }
 
   async function latestDataTime() {
     // v4 observations 默认 startTime 倒序：取1条根记录即最新数据时间。
@@ -76,13 +107,14 @@ export function createLangfuseStore({
     const key = fromStartTime + '|' + toStartTime;
     const hit = windowCache.get(key);
     if (hit && now() - hit.loadedAt < ttl) return hit.store;
+    // 刷新进行中的请求等新结果；只有发现过期缓存的这一次立刻返回旧窗口。
     if (pendingLoads.has(key)) return pendingLoads.get(key);
     const task = (async () => {
       const window = { fromStartTime, toStartTime, ...meta };
       // 第一阶段：根记录（=旧Trace列表）带io，用于摘要与关键词，就绪即可返回。
       const [rootRows, cases] = await Promise.all([
         api.listObservations({ isRootObservation: true, fields: 'core,basic,io,usage', fromStartTime, toStartTime }),
-        loadCaseFiles(dataDirectory),
+        casesCached(),
       ]);
       const records = new Map();
       for (const [traceId, observations] of groupByTrace(rootRows)) {
@@ -155,16 +187,33 @@ export function createLangfuseStore({
       return store;
     })();
     pendingLoads.set(key, task);
-    try { return await task; } finally { pendingLoads.delete(key); }
+    const done = task.finally(() => pendingLoads.delete(key));
+    if (hit) {
+      done.catch(() => {});
+      return { ...hit.store, stale: true };
+    }
+    return done;
   }
 
   // 默认窗口：最新有数据的一天往前 defaultDays 天（UTC+8日界），首屏不再全量90天。
   // 显式 from/to 或 days 参数：按用户窗口查询，超上限时如实截断到 maxLookbackDays。
+  // 锚点过期时先沿用上一份窗口，最新数据日的确认放在后台，避免列表被一次轻量请求堵住。
   let anchorCache;
-  async function defaultWindow() {
-    if (anchorCache && now() - anchorCache.at < ttl) return anchorCache;
-    anchorCache = { ...(await resolveDefaultWindow()), at: now() };
-    return anchorCache;
+  function refreshAnchor() {
+    if (anchorRefresh) return anchorRefresh;
+    anchorRefresh = (async () => {
+      try {
+        const next = await resolveDefaultWindow();
+        anchorCache = { ...next, at: now() };
+        const fromTime = Math.max(next.toTime - next.days * 86400000, next.toTime - maxLookbackDays * 86400000);
+        await loadWindow(fromTime, next.toTime, { days: next.days, anchorDay: next.anchorDay });
+      } catch {
+        // 锚点刷新失败时保留上一份窗口，下次列表请求再试。
+      } finally {
+        anchorRefresh = null;
+      }
+    })();
+    return anchorRefresh;
   }
   async function load(force = false, query = null) {
     const explicit = query ? resolveWindow(query) : null;
@@ -173,26 +222,38 @@ export function createLangfuseStore({
       const fromTime = Math.max(explicit.fromTime, toTime - maxLookbackDays * 86400000);
       return loadWindow(fromTime, toTime, { days: null, custom: true });
     }
-    const base = await defaultWindow();
+    if (!anchorCache || now() - anchorCache.at >= ttl) {
+      if (anchorCache) refreshAnchor();
+      else anchorCache = { ...(await resolveDefaultWindow()), at: now() };
+    }
+    const base = anchorCache;
     const days = explicit?.days ?? base.days;
     const fromTime = Math.max(base.toTime - days * 86400000, base.toTime - maxLookbackDays * 86400000);
     return loadWindow(fromTime, base.toTime, { days, anchorDay: base.anchorDay });
   }
 
   // 单Trace完整读取：全部observation含io，归一化后重建，与离线导出同构。
+  // 同一条 Trace 的并发补读共用一次请求。
   const traceCache = new Map();
+  const pendingTraces = new Map();
   async function fullTrace(id) {
     const hit = traceCache.get(id);
     if (hit && now() - hit.at < ttl) return hit;
-    const rows = await api.listObservations({ traceId: id, fields: 'core,basic,io' });
-    if (!rows.length) return null;
-    const trace = buildTrace(rows.map(normalizeObservation));
-    const mapping = mapTrace(trace);
-    const fingerprint = hash(JSON.stringify(trace));
-    const entry = { trace, mapping, fingerprint, at: now() };
-    traceCache.set(id, entry);
-    if (traceCache.size > 16) traceCache.delete(traceCache.keys().next().value);
-    return entry;
+    const pending = pendingTraces.get(id);
+    if (pending) return pending;
+    const task = (async () => {
+      const rows = await api.listObservations({ traceId: id, fields: 'core,basic,io', limit: 1000 });
+      if (!rows.length) return null;
+      const trace = buildTrace(rows.map(normalizeObservation));
+      const mapping = mapTrace(trace);
+      const fingerprint = hash(JSON.stringify(trace));
+      const entry = { trace, mapping, fingerprint, at: now() };
+      traceCache.set(id, entry);
+      if (traceCache.size > 16) traceCache.delete(traceCache.keys().next().value);
+      return entry;
+    })();
+    pendingTraces.set(id, task);
+    try { return await task; } finally { pendingTraces.delete(id); }
   }
 
   const coverageOf = (store, scope, scanned, extra = {}) => ({
@@ -202,11 +263,15 @@ export function createLangfuseStore({
     scanned,
     timezone: 'Asia/Shanghai',
     window: store.window,
+    ...(store.stale ? { stale: true } : {}),
     ...extra,
   });
 
   async function list(query, all = false) {
-    const store = await load(false, query);
+    return queryStore(await load(false, query), query, all);
+  }
+
+  async function queryStore(store, query, all = false) {
     const q = (query.get('q') ?? '').trim().toLowerCase();
     const scope = query.get('scope') ?? 'summary';
     const hits = new Map();
@@ -277,18 +342,62 @@ export function createLangfuseStore({
     });
   }
 
-  // 这三个条件按 ID 或原文去查，不带 fromStartTime / toStartTime。
-  async function summariesForSession(id, cases) {
-    const rows = await api.listObservations({ sessionId: id, fields: 'core,basic,io' });
-    return packaged(rows, cases);
+  // 带原文的页小一些，避免单页过大触发超时；不含原文的子记录可以一次多取。
+  const IDENTITY_IO_LIMIT = 500;
+  const IDENTITY_META_LIMIT = 1000;
+  const DEEP_CONCURRENCY = 4;
+  const identityCache = new Map();
+  const identityPending = new Map();
+
+  function stampCases(items, cases) {
+    for (const item of items) {
+      item.summary.caseIds = cases.filter(c => c.traceIds.includes(item.summary.id)).map(c => c.id);
+    }
+    return items;
   }
-  async function summariesForUser(id, cases) {
-    const rows = await api.listObservations({ userId: id, fields: 'core,basic,io' });
-    return packaged(rows, cases);
+
+  // 根记录保留输入输出；子记录只要层级、名称、状态和错误数。子记录原文留给关键词未命中时的有界补读。
+  async function loadIdentitySplit(filter) {
+    const [roots, children, cases] = await Promise.all([
+      api.listObservations({ ...filter, isRootObservation: true, fields: 'core,basic,io', limit: IDENTITY_IO_LIMIT }),
+      api.listObservations({ ...filter, isRootObservation: false, fields: 'core,basic', limit: IDENTITY_META_LIMIT }),
+      casesCached(),
+    ]);
+    return { items: packaged([...roots, ...children], cases), truncated: false };
   }
-  async function summariesForTrace(id, cases) {
-    const rows = await api.listObservations({ traceId: id, fields: 'core,basic,io' });
-    return packaged(rows, cases);
+
+  async function loadRootCorpus() {
+    const [rows, cases] = await Promise.all([
+      api.listObservations({ isRootObservation: true, fields: 'core,basic,io', limit: IDENTITY_IO_LIMIT, maxRows: maxIdentityRoots }),
+      casesCached(),
+    ]);
+    const capped = rows.slice(0, maxIdentityRoots);
+    return { items: packaged(capped, cases), truncated: rows.length >= maxIdentityRoots };
+  }
+
+  // 关键词语料和按 ID 取回的会话与具体词无关，过期后先用上一份。
+  async function cachedIdentity(key, load) {
+    const hit = identityCache.get(key);
+    if (hit && now() - hit.at < ttl) return { ...hit.value, stale: false };
+    const pending = identityPending.get(key);
+    if (pending) return pending;
+    const task = (async () => {
+      const value = await load();
+      identityCache.set(key, { at: now(), value });
+      if (identityCache.size > 32) {
+        for (const old of identityCache.keys()) {
+          if (old !== key) { identityCache.delete(old); break; }
+        }
+      }
+      return { ...value, stale: false };
+    })();
+    const done = task.finally(() => identityPending.delete(key));
+    identityPending.set(key, done);
+    if (hit) {
+      done.catch(() => {});
+      return { ...hit.value, stale: true };
+    }
+    return done;
   }
 
   async function collectIdentity(query, cases) {
@@ -297,22 +406,36 @@ export function createLangfuseStore({
     const q = (query.get('q') ?? '').trim();
     const mode = query.get('mode') ?? 'keyword';
     let truncated = false;
+    let stale = false;
     let fetched = [];
-    if (sid) fetched = await summariesForSession(sid, cases);
-    else if (user) fetched = await summariesForUser(user, cases);
-    else if (mode === 'session') {
-      const [bySession, byTrace] = await Promise.all([summariesForSession(q, cases), summariesForTrace(q, cases)]);
+    if (sid) {
+      const cached = await cachedIdentity('session:' + sid, () => loadIdentitySplit({ sessionId: sid }));
+      fetched = cached.items;
+      stale = cached.stale;
+    } else if (user) {
+      const cached = await cachedIdentity('user:' + user, () => loadIdentitySplit({ userId: user }));
+      fetched = cached.items;
+      stale = cached.stale;
+    } else if (mode === 'session') {
+      const [bySession, byTrace] = await Promise.all([
+        cachedIdentity('session:' + q, () => loadIdentitySplit({ sessionId: q })),
+        cachedIdentity('trace:' + q, () => loadIdentitySplit({ traceId: q })),
+      ]);
       const seen = new Set();
-      fetched = [...bySession, ...byTrace].filter(item => seen.has(item.summary.id) ? false : seen.add(item.summary.id));
+      fetched = [...bySession.items, ...byTrace.items].filter(item => seen.has(item.summary.id) ? false : seen.add(item.summary.id));
+      stale = bySession.stale || byTrace.stale;
     } else {
-      const rows = await api.listObservations({ isRootObservation: true, fields: 'core,basic,io', maxRows: maxIdentityRoots });
-      truncated = rows.length >= maxIdentityRoots;
-      fetched = packaged(rows, cases);
+      const cached = await cachedIdentity('roots:' + maxIdentityRoots, () => loadRootCorpus());
+      fetched = cached.items;
+      truncated = cached.truncated;
+      stale = cached.stale;
     }
+    stampCases(fetched, cases);
     return {
       summaries: fetched.map(item => item.summary),
       traces: new Map(fetched.map(item => [item.summary.id, item.trace])),
       truncated,
+      stale,
     };
   }
 
@@ -344,13 +467,26 @@ export function createLangfuseStore({
       } else pending.push(summary);
     }
     // 根记录已经能对上的不再逐条补读。只有落在子记录里的词，才从新到旧继续扫。
+    // 有限并行预取，仍按从新到旧入账；预算用完停在同一条，截断口径不变。
     let budget = maxObservationScan;
     let scanned = 0;
     let truncated = false;
-    for (const summary of pending) {
+    let next = 0;
+    const inflight = new Map();
+    const schedule = () => {
+      while (inflight.size < DEEP_CONCURRENCY && next < pending.length) {
+        const index = next++;
+        inflight.set(index, fullTrace(pending[index].id));
+      }
+    };
+    schedule();
+    for (let i = 0; i < pending.length; i++) {
       if (scanned > 0 && budget <= 0) { truncated = true; break; }
-      const entry = await fullTrace(summary.id);
+      const entry = await inflight.get(i);
+      inflight.delete(i);
+      schedule();
       if (!entry) continue;
+      const summary = pending[i];
       const cost = entry.trace.observations.length;
       scanned += cost;
       budget -= cost;
@@ -372,63 +508,122 @@ export function createLangfuseStore({
     const identity = ['q', 'sid', 'user'].some(key => (normalized.get(key) ?? '').trim());
     if (!identity) {
       const store = await load(false, query);
-      const matches = await list(normalized, true);
+      const matches = await queryStore(store, normalized, true);
       const hits = new Map(matches.items.map(t => [t.id, t]));
       return groupSessions(store.summaries, normalized, { hits, manifest: store.manifest, cases: matches.cases, coverage: matches.coverage });
     }
     // 关键词、Session ID、用户 ID 不看时间预设，也不看自定义起止日期。
-    // 定位查询和默认窗口并行，避免为了查一个 ID 先把最近 3 天拉完。
+    // 只按 ID 或原文去取，不顺带把默认时间窗口拉下来。
+    const cases = await casesCached();
     const free = withoutTime(normalized);
-    const [store, collected] = await Promise.all([
-      load(false, null),
-      collectIdentity(free, []),
-    ]);
-    for (const summary of collected.summaries) {
-      summary.caseIds = store.cases.filter(c => c.traceIds.includes(summary.id)).map(c => c.id);
-    }
+    const collected = await collectIdentity(free, cases);
     const matched = await hitsFor(collected.summaries, collected.traces, free);
     const page = groupSessions(collected.summaries, free, {
       hits: matched.hits,
-      manifest: store.manifest,
-      cases: store.cases.map(({ analysis, ...c }) => c),
-      coverage: coverageOf(store, free.get('scope') ?? 'summary', matched.scanned, {
+      manifest: manifestFor(collected.summaries, cases),
+      cases: cases.map(({ analysis, ...c }) => c),
+      coverage: coverageOf({ window: undefined }, free.get('scope') ?? 'summary', matched.scanned, {
         identityLookup: true,
+        ...(collected.stale ? { stale: true } : {}),
         ...(collected.truncated || matched.truncated ? { truncated: true, maxObservationScan, maxIdentityRoots } : {}),
       }),
     });
     return page;
   }
 
+  function manifestFor(summaries, cases) {
+    const sorted = [...summaries].sort((a, b) => b.startTime.localeCompare(a.startTime));
+    return {
+      version: hash(JSON.stringify(sorted.map(t => [t.id, t.startTime]))),
+      traceCount: summaries.length,
+      sessionCount: new Set(summaries.map(t => t.sessionId).filter(Boolean)).size,
+      tracesWithoutSession: summaries.filter(t => !t.sessionId).length,
+      observationCount: summaries.reduce((n, t) => n + t.observationCount, 0),
+      errorCount: summaries.reduce((n, t) => n + t.errorCount, 0),
+      earliest: sorted.at(-1)?.startTime ?? '',
+      latest: sorted[0]?.startTime ?? '',
+      sources: [{ name: 'langfuse', bytes: 0, modifiedAt: new Date(now()).toISOString() }],
+      conflicts: [],
+      caseCount: cases.length,
+      mode: 'langfuse-live',
+    };
+  }
+
+  function summariesInWindows(id) {
+    let best = null;
+    for (const hit of windowCache.values()) {
+      const traces = hit.store.summaries.filter(t => t.sessionId === id);
+      if (!traces.length) continue;
+      if (!best || hit.loadedAt >= best.at) best = { at: hit.loadedAt, traces };
+    }
+    return best ? best.traces.sort((a, b) => a.startTime.localeCompare(b.startTime)) : null;
+  }
+
+  function recordInWindows(traceId) {
+    let best = null;
+    for (const hit of windowCache.values()) {
+      const entry = hit.store.records.get(traceId);
+      if (!entry) continue;
+      if (!best || hit.loadedAt >= best.at) best = { at: hit.loadedAt, entry, store: hit.store };
+    }
+    return best;
+  }
+
+  async function pullSession(id) {
+    const cases = await casesCached();
+    const rows = await api.listObservations({ sessionId: id, isRootObservation: true, fields: 'core,basic,io' });
+    const traces = [...groupByTrace(rows)].map(([traceId, observations]) => {
+      const trace = buildTrace(observations);
+      return traceSummary(trace, mapTrace(trace), cases.filter(c => c.traceIds.includes(traceId)).map(c => c.id));
+    }).sort((a, b) => a.startTime.localeCompare(b.startTime));
+    sessionCache.set(id, { traces, at: now() });
+    if (sessionCache.size > 32) sessionCache.delete(sessionCache.keys().next().value);
+    return traces;
+  }
+
+  function refreshSession(id) {
+    const existing = pendingSessions.get(id);
+    if (existing) return existing;
+    const task = pullSession(id).finally(() => pendingSessions.delete(id));
+    pendingSessions.set(id, task);
+    return task;
+  }
+
+  async function sessionTraces(id) {
+    const fromWindow = summariesInWindows(id);
+    if (fromWindow) return fromWindow;
+    const hit = sessionCache.get(id);
+    if (hit && now() - hit.at < ttl) return hit.traces;
+    return refreshSession(id);
+  }
+
   async function session(id) {
     if (!id) return null;
-    const store = await load();
-    let traces = store.summaries.filter(t => t.sessionId === id);
-    if (!traces.length) {
-      // 窗口外的会话：直接按sessionId查询根记录，如实标注来源。
-      const rows = await api.listObservations({ sessionId: id, isRootObservation: true, fields: 'core,basic,io' });
-      traces = [...groupByTrace(rows)].map(([traceId, observations]) => {
-        const trace = buildTrace(observations);
-        return traceSummary(trace, mapTrace(trace), store.cases.filter(c => c.traceIds.includes(traceId)).map(c => c.id));
-      });
-    }
-    traces = traces.sort((a, b) => a.startTime.localeCompare(b.startTime));
+    const traces = await sessionTraces(id);
     return traces.length ? { id, traces, coverage: '查询窗口内该会话的Trace；不代表内网全部运行' } : null;
   }
 
   async function detail(id) {
-    const store = await load();
     const entry = await fullTrace(id);
     if (!entry) return null;
     const { trace, mapping, fingerprint } = entry;
-    const known = store.records.get(id);
-    const caseIds = store.cases.filter(c => c.traceIds.includes(id)).map(c => c.id);
-    const summary = known?.summary ?? traceSummary(trace, mapping, caseIds);
+    const cases = await casesCached();
+    const located = recordInWindows(id);
+    const known = located?.entry;
+    let sessionSummaries = [];
+    if (trace.sessionId) {
+      try { sessionSummaries = await sessionTraces(trace.sessionId); } catch { sessionSummaries = []; }
+    }
+    const sessionSummary = sessionSummaries.find(t => t.id === id);
+    const caseIds = cases.filter(c => c.traceIds.includes(id)).map(c => c.id);
+    const summary = known?.summary ?? sessionSummary ?? traceSummary(trace, mapping, caseIds);
     // 错误/警告/记录数以本次完整读取为准（根记录阶段缺basic字段组，level全为DEFAULT），
     // 并回写窗口摘要与会话列表，避免"外层有异常、详情无异常"的口径漂移。
     const errorCount = trace.observations.filter(o => (o.level ?? 'DEFAULT') === 'ERROR').length;
     const warningCount = trace.observations.filter(o => (o.level ?? 'DEFAULT') === 'WARNING').length;
     const fresh = { observationCount: trace.observations.length, loopCount: mapping.loops.length, generationCount: trace.observations.filter(o => o.type === 'GENERATION').length, errorCount, warningCount, rootsOnly: false };
     if (known) Object.assign(known.summary, fresh);
+    if (sessionSummary && sessionSummary !== known?.summary) Object.assign(sessionSummary, fresh);
     const full = { ...summary, ...fresh };
     let semanticTree = null;
     try { semanticTree = deriveSemanticTree(trace.observations); } catch { semanticTree = null; }
@@ -441,13 +636,13 @@ export function createLangfuseStore({
       mapping,
       semanticTree,
       source: {
-        version: store.manifest.version, fingerprint,
+        version: located?.store.manifest.version ?? fingerprint, fingerprint,
         origins: [{ file: 'langfuse', index: 0, fingerprint }],
         observationCount: trace.observations.length,
         platform: '内网 Langfuse v4 API',
       },
-      related: trace.sessionId ? store.summaries.filter(x => x.sessionId === trace.sessionId && x.id !== id) : [],
-      caseReferences: store.cases.filter(c => c.traceIds.includes(id)),
+      related: sessionSummaries.filter(x => x.id !== id),
+      caseReferences: cases.filter(c => c.traceIds.includes(id)),
     };
   }
 

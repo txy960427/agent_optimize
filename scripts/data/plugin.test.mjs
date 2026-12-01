@@ -141,6 +141,46 @@ test('?source=live|export 运行时切换数据源，默认跟随配置', async 
   assert.match(bad.json.error, /source/);
 });
 
+test('?project= 在 Langfuse 项目之间切换，未知项目 400，sources 不回显密钥', async () => {
+  const alpha = fakeStore({ load: async () => ({ manifest: { mode: 'langfuse-live', traceCount: 1 }, records: new Map(), cases: [] }) });
+  const beta = fakeStore({
+    load: async () => ({ manifest: { mode: 'langfuse-live', traceCount: 9 }, records: new Map(), cases: [] }),
+    sessions: async (query) => {
+      assert.equal(query.get('project'), null);
+      assert.equal(query.get('source'), null);
+      return { items: [], total: 0 };
+    },
+  });
+  const offline = fakeStore({ load: async () => ({ manifest: { mode: 'local-export', traceCount: 100 }, records: new Map(), cases: [] }) });
+  const call = harness(localDataPlugin({
+    config: {
+      dataSource: 'live',
+      langfuse: {
+        publicKey: 'pk-default',
+        secretKey: 'sk-default-secret',
+        projects: [
+          { id: 'aaaaaaa1', name: '10.8.166.7', publicKey: 'pk-default', secretKey: 'sk-default-secret', baseUrl: 'http://10.8.167.16:30000' },
+          { id: 'bbbbbbb2', name: '10.8.166.79', publicKey: 'pk-other', secretKey: 'sk-other-secret', baseUrl: 'http://10.8.167.16:30000' },
+        ],
+      },
+    },
+    stores: { live: alpha, export: offline },
+    liveStores: new Map([['aaaaaaa1', alpha], ['bbbbbbb2', beta]]),
+  }));
+  assert.equal((await call('/api/local-data/manifest')).json.traceCount, 1);
+  assert.equal((await call('/api/local-data/manifest?source=live&project=bbbbbbb2')).json.traceCount, 9);
+  assert.equal((await call('/api/local-data/manifest?source=export&project=bbbbbbb2')).json.mode, 'local-export');
+  assert.equal((await call('/api/local-data/sessions?project=bbbbbbb2')).status, 200);
+  const bad = await call('/api/local-data/manifest?project=nope');
+  assert.equal(bad.status, 400);
+  assert.match(bad.json.error, /project/);
+  const sources = await call('/api/local-data/sources');
+  assert.equal(sources.json.defaultProject, 'aaaaaaa1');
+  assert.deepEqual(sources.json.projects.map(project => project.name), ['10.8.166.7', '10.8.166.79']);
+  assert.equal(sources.body.includes('sk-other-secret'), false);
+  assert.equal(sources.body.includes('pk-other'), false);
+});
+
 test('sources路由列出可用数据源与当前默认', async () => {
   const plugin = localDataPlugin({
     config: { dataSource: 'live', langfuse: {} },

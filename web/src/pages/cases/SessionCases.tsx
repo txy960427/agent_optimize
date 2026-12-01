@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -16,7 +16,9 @@ import type { Investigation, Observation } from "../../domain/data";
 import {
   localTime,
   request,
+  sourceQuery,
   useDataSource,
+  useLiveProject,
   useTrace,
   type SessionPage,
   type SessionDetail,
@@ -37,6 +39,11 @@ type Props = {
   onResume: (id: string) => void;
   go: (path: string) => void;
 };
+const TRACE_COUNTS = [
+  { id: "", label: "全部" },
+  { id: "1", label: "1 条" },
+  { id: "1+", label: "1 条以上" },
+];
 // 时间预设：默认最近3天（锚定最新有数据的一天）；自定义走 from/to 日期。
 const TIME_PRESETS = [
   { id: "3", label: "最近3天" },
@@ -149,8 +156,10 @@ export function Cases({ params, investigations, onStart, onResume, go }: Props) 
     [to, setTo] = useState(params.get("to") ?? ""),
     [user, setUser] = useState(params.get("user") ?? ""),
     [sessionQuery, setSessionQuery] = useState(params.get("sid") ?? ""),
-    [status, setStatus] = useState(params.get("status") ?? "");
+    [status, setStatus] = useState(params.get("status") ?? ""),
+    [traces, setTraces] = useState(params.get("traces") ?? "");
   const [source] = useDataSource();
+  const [project] = useLiveProject();
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (!copied) return;
@@ -177,24 +186,28 @@ export function Cases({ params, investigations, onStart, onResume, go }: Props) 
     setUser(params.get("user") ?? "");
     setSessionQuery(params.get("sid") ?? "");
     setStatus(params.get("status") ?? "");
+    setTraces(params.get("traces") ?? "");
   }, [q, searchKey]);
   useEffect(() => {
+    if (sessionId) return;
     const controller = new AbortController();
     setLoading(true);
     setError("");
-    setSession(undefined);
     const queryParams = new URLSearchParams(searchKey);
     queryParams.delete("view");
-    request<SessionPage | SessionDetail>(
-      sessionId
-        ? "sessions/" + encodeURIComponent(sessionId)
-        : "sessions?" + queryParams,
-      controller.signal,
-    )
+    const path = "sessions?" + queryParams;
+    request<SessionPage>(path, controller.signal)
       .then((result) => {
         if (controller.signal.aborted) return;
-        if ("traces" in result) setSession(result);
-        else setData(result);
+        setData(result);
+        if (!result.coverage.stale) return;
+        request<SessionPage>(path, controller.signal)
+          .then((fresh) => {
+            if (!controller.signal.aborted) setData(fresh);
+          })
+          .catch((reason) => {
+            if (reason.name !== "AbortError" && !controller.signal.aborted) setError(reason.message);
+          });
       })
       .catch((reason) => {
         if (reason.name !== "AbortError") setError(reason.message);
@@ -203,7 +216,31 @@ export function Cases({ params, investigations, onStart, onResume, go }: Props) 
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [searchKey, sessionId, attempt, source]);
+  }, [searchKey, sessionId, attempt, source, project]);
+  useEffect(() => {
+    if (!sessionId) {
+      setSession(undefined);
+      return;
+    }
+    const controller = new AbortController();
+    setLoading(true);
+    setError("");
+    setSession(undefined);
+    request<SessionDetail>(
+      "sessions/" + encodeURIComponent(sessionId),
+      controller.signal,
+    )
+      .then((result) => {
+        if (!controller.signal.aborted) setSession(result);
+      })
+      .catch((reason) => {
+        if (reason.name !== "AbortError") setError(reason.message);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, [sessionId, attempt, source, project]);
   const selected = session
     ? (session.traces.find((t) => t.id === traceId)?.id ??
       session.traces[0]?.id ??
@@ -213,6 +250,40 @@ export function Cases({ params, investigations, onStart, onResume, go }: Props) 
       : "";
   const { trace, error: traceError, retry } = useTrace(selected),
     ready = trace?.id === selected && !traceError;
+  useEffect(() => {
+    if (!trace) return;
+    setSession((current) => {
+      if (!current) return current;
+      const row = current.traces.find((item) => item.id === trace.id);
+      if (
+        !row ||
+        (row.errorCount === trace.errorCount &&
+          row.warningCount === trace.warningCount &&
+          row.observationCount === trace.observationCount &&
+          row.loopCount === trace.loopCount &&
+          row.generationCount === trace.generationCount &&
+          !row.rootsOnly)
+      ) {
+        return current;
+      }
+      return {
+        ...current,
+        traces: current.traces.map((item) =>
+          item.id === trace.id
+            ? {
+                ...item,
+                errorCount: trace.errorCount,
+                warningCount: trace.warningCount,
+                observationCount: trace.observationCount,
+                loopCount: trace.loopCount,
+                generationCount: trace.generationCount,
+                rootsOnly: false,
+              }
+            : item,
+        ),
+      };
+    });
+  }, [trace]);
   function change(patch: Record<string, string>) {
     const next = new URLSearchParams(params);
     for (const [key, value] of Object.entries(patch)) {
@@ -227,6 +298,7 @@ export function Cases({ params, investigations, onStart, onResume, go }: Props) 
       user: user.trim(),
       sid: sessionQuery.trim(),
       status,
+      traces,
       // 自定义日期随查询一起生效；预设模式清掉残留的 from/to。
       from: timeMode === "custom" ? from : "",
       to: timeMode === "custom" ? to : "",
@@ -259,21 +331,57 @@ export function Cases({ params, investigations, onStart, onResume, go }: Props) 
     setUser("");
     setSessionQuery("");
     setStatus("");
+    setTraces("");
     setFrom("");
     setTo("");
     go("/cases");
   }
-  function openRow(row: SessionPage["items"][number]) {
-    change({
-      session: row.sessionId ?? "",
-      trace: row.matched[0]?.id ?? row.id,
-    });
+  function rowPath(row: SessionPage["items"][number]) {
+    const next = new URLSearchParams(params);
+    const session = row.sessionId ?? "";
+    const trace = row.matched[0]?.id ?? row.id;
+    if (session) next.set("session", session);
+    else next.delete("session");
+    if (trace) next.set("trace", trace);
+    else next.delete("trace");
+    return "/cases?" + next.toString();
   }
+  function rowHref(row: SessionPage["items"][number]) {
+    return new URL("#" + rowPath(row), window.location.href).toString();
+  }
+  function openRow(row: SessionPage["items"][number]) {
+    go(rowPath(row));
+  }
+  const [rowMenu, setRowMenu] = useState<{ x: number; y: number; href: string } | null>(null);
+  const rowMenuRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!rowMenu) return;
+    const close = () => setRowMenu(null);
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") close();
+    };
+    const onPointer = (event: PointerEvent) => {
+      const target = event.target;
+      if (target instanceof Node && rowMenuRef.current?.contains(target)) return;
+      close();
+    };
+    rowMenuRef.current?.querySelector("button")?.focus();
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("pointerdown", onPointer, true);
+    window.addEventListener("scroll", close, true);
+    window.addEventListener("resize", close);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("pointerdown", onPointer, true);
+      window.removeEventListener("scroll", close, true);
+      window.removeEventListener("resize", close);
+    };
+  }, [rowMenu]);
   const viewing = !!sessionId || !!traceId;
-  const hasFilters = !!(q || user || sessionQuery || status || from || to || days !== "3" || caseId);
-  const window = data?.coverage.window;
-  const windowLabel = window
-    ? `${dayText(window.fromStartTime)} – ${dayText(new Date(new Date(window.toStartTime).getTime() - 86400000).toISOString())}`
+  const hasFilters = !!(q || user || sessionQuery || status || traces || from || to || days !== "3" || caseId);
+  const coverageWindow = data?.coverage.window;
+  const windowLabel = coverageWindow
+    ? `${dayText(coverageWindow.fromStartTime)} – ${dayText(new Date(new Date(coverageWindow.toStartTime).getTime() - 86400000).toISOString())}`
     : "";
   return (
     <main id="main" tabIndex={-1} className="pt-cases">
@@ -633,8 +741,8 @@ export function Cases({ params, investigations, onStart, onResume, go }: Props) 
                                 href={
                                   "/api/local-data/traces/" +
                                   encodeURIComponent(trace.id) +
-                                  "/raw?source=" +
-                                  source
+                                  "/raw?" +
+                                  sourceQuery()
                                 }
                                 download={"trace-" + trace.id + ".json"}
                               >
@@ -751,6 +859,23 @@ export function Cases({ params, investigations, onStart, onResume, go }: Props) 
                   <option value="error">包含ERROR</option>
                 </select>
               </label>
+              <label className="pt-trace-filter">
+                <span>Trace数</span>
+                <select
+                  aria-label="会话内 Trace 条数"
+                  value={traces}
+                  onChange={(e) => {
+                    setTraces(e.target.value);
+                    change({ traces: e.target.value, page: "1" });
+                  }}
+                >
+                  {TRACE_COUNTS.map((item) => (
+                    <option key={item.id || "all"} value={item.id}>
+                      {item.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
               <Button variant="secondary" type="submit" disabled={loading}>
                 <Search size={14} />
                 查询
@@ -822,6 +947,14 @@ export function Cases({ params, investigations, onStart, onResume, go }: Props) 
                     <X size={11} />
                   </button>
                 )}
+                {traces && (
+                  <button type="button" onClick={() => change({ traces: "", page: "1" })}>
+                    <span className="pt-chip-text">
+                      Trace数：{TRACE_COUNTS.find((item) => item.id === traces)?.label ?? traces}
+                    </span>
+                    <X size={11} />
+                  </button>
+                )}
                 {caseId && (
                   <button type="button" onClick={() => change({ case: "", page: "1" })}>
                     <span className="pt-chip-text">案例：{caseId.includes("selection") ? "选中状态" : "工具参数"}</span>
@@ -872,10 +1005,25 @@ export function Cases({ params, investigations, onStart, onResume, go }: Props) 
                 <span />
               </div>
               {data.items.map((row) => (
-                <button
+                <a
                   className="pt-session-row"
                   key={row.id}
-                  onClick={() => openRow(row)}
+                  href={"#" + rowPath(row)}
+                  onClick={(event) => {
+                    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+                    event.preventDefault();
+                    openRow(row);
+                  }}
+                  onContextMenu={(event) => {
+                    event.preventDefault();
+                    const width = 168;
+                    const height = 44;
+                    setRowMenu({
+                      x: Math.max(8, Math.min(event.clientX, window.innerWidth - width - 8)),
+                      y: Math.max(8, Math.min(event.clientY, window.innerHeight - height - 8)),
+                      href: rowHref(row),
+                    });
+                  }}
                 >
                   <div>
                     <Database size={17} />
@@ -928,12 +1076,16 @@ export function Cases({ params, investigations, onStart, onResume, go }: Props) 
                     查看{row.sessionId ? "会话" : "运行"}
                     <ArrowRight size={13} />
                   </span>
-                </button>
+                </a>
               ))}
             </section>
           ) : (
             <Empty title="没有找到匹配的会话或运行">
-              关键词、Session ID、用户 ID 都不看上面的时间范围。Session ID 和用户 ID 要整段一致；关键词从最新的运行往前找。请核对粘贴的是不是完整 ID。
+              {q || params.get("user") || params.get("sid")
+                ? "关键词、Session ID、用户 ID 都不看上面的时间范围。Session ID 和用户 ID 要整段一致；关键词从最新的运行往前找。请核对粘贴的是不是完整 ID。"
+                : traces
+                  ? "当前结果里没有这个 Trace 条数的会话。可以改回全部，或放宽时间范围。"
+                  : "可以放宽时间，或清除条件后再试。"}
             </Empty>
           )}
           <footer className="pt-pagination">
@@ -969,6 +1121,25 @@ export function Cases({ params, investigations, onStart, onResume, go }: Props) 
               : "检索覆盖当前导出的Trace与Observation名称、输入输出和状态信息。没有Session的运行独立保留；未记录ERROR不代表业务正常。"}
           </p>
         </>
+      )}
+      {rowMenu && (
+        <div
+          className="pt-row-menu"
+          ref={rowMenuRef}
+          role="menu"
+          style={{ left: rowMenu.x, top: rowMenu.y }}
+        >
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              window.open(rowMenu.href, "_blank", "noopener,noreferrer");
+              setRowMenu(null);
+            }}
+          >
+            在新窗口打开
+          </button>
+        </div>
       )}
     </main>
   );

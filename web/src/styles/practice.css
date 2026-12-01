@@ -83,6 +83,22 @@
   border-right: 1px solid #dce1e8;
 }
 /* 实操操作区的数据源切换，与全站顶栏分开。 */
+.pt-source-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.pt-project-switch {
+  max-width: 148px;
+  height: 30px;
+  border: 1px solid #dce1e8;
+  border-radius: 7px;
+  background: #fff;
+  color: #253043;
+  font-size: 11px;
+  padding: 0 6px;
+}
 .pt-source-switch {
   display: inline-flex;
   align-items: center;
@@ -445,14 +461,16 @@
   color: #34425a;
   background: #fff;
 }
-.pt-status-filter {
+.pt-status-filter,
+.pt-trace-filter {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   font-size: 12px;
   color: #667284;
 }
-.pt-status-filter select {
+.pt-status-filter select,
+.pt-trace-filter select {
   border: 1px solid #dce1e8;
   border-radius: 5px;
   padding: 5px 7px;
@@ -516,7 +534,8 @@
   outline: none;
 }
 .pt-date-range input:focus-visible,
-.pt-status-filter select:focus-visible {
+.pt-status-filter select:focus-visible,
+.pt-trace-filter select:focus-visible {
   outline: 2px solid #2e65d3;
   outline-offset: 0;
   border-color: #2e65d3;
@@ -636,6 +655,40 @@
   cursor: pointer;
   min-height: 86px;
   color: #34425a;
+  text-decoration: none;
+  font: inherit;
+}
+.pt-session-row:focus-visible {
+  outline: 2px solid #2e65d3;
+  outline-offset: -2px;
+}
+.pt-row-menu {
+  position: fixed;
+  z-index: 40;
+  min-width: 148px;
+  padding: 4px;
+  background: #fff;
+  border: 1px solid #dce1e8;
+  border-radius: 8px;
+  box-shadow: 0 8px 24px #182b5024;
+}
+.pt-row-menu button {
+  display: flex;
+  width: 100%;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #253043;
+  font-size: 13px;
+  text-align: left;
+  padding: 8px 10px;
+  cursor: pointer;
+}
+.pt-row-menu button:hover,
+.pt-row-menu button:focus-visible {
+  background: #edf3ff;
+  color: #2456b8;
+  outline: none;
 }
 .pt-session-row:hover {
   background: #f6f9ff;

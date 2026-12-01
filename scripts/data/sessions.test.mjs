@@ -33,6 +33,22 @@ test("会话列表行带用户ID与累计耗时等关键列数据", () => {
   assert.equal(lone.userId, "", "未记录userId如实为空");
   assert.equal(lone.duration, null, "无耗时记录时不伪造");
 });
+test("按会话内 Trace 条数筛选，单条独立运行算 1 条", () => {
+  const summaries = [
+    { id: "a1", sessionId: "s", startTime: "2026-11-28T10:00:00Z", input: "a", output: "", errorCount: 0, caseIds: [] },
+    { id: "a2", sessionId: "s", startTime: "2026-11-28T11:00:00Z", input: "b", output: "", errorCount: 0, caseIds: [] },
+    { id: "a3", sessionId: "s", startTime: "2026-11-28T12:00:00Z", input: "c", output: "", errorCount: 0, caseIds: [] },
+    { id: "b1", sessionId: "t", startTime: "2026-11-28T09:00:00Z", input: "d", output: "", errorCount: 0, caseIds: [] },
+    { id: "c1", sessionId: "", startTime: "2026-11-28T08:00:00Z", input: "e", output: "", errorCount: 0, caseIds: [] },
+  ];
+  const args = { hits: new Map(summaries.map((t) => [t.id, t])), manifest: {}, cases: [], coverage: {} };
+  const one = groupSessions(summaries, new URLSearchParams({ traces: "1" }), args);
+  assert.deepEqual(one.items.map((item) => item.id).sort(), ["c1", "t"]);
+  const more = groupSessions(summaries, new URLSearchParams({ traces: "1+" }), args);
+  assert.deepEqual(more.items.map((item) => item.sessionId), ["s"]);
+  const all = groupSessions(summaries, new URLSearchParams(), args);
+  assert.equal(all.total, 3);
+});
 test("默认聚合真实Session，缺失Session的Trace独立保留", async () => {
   const list = await store.sessions(
     new URLSearchParams("group=sessions&pageSize=30"),

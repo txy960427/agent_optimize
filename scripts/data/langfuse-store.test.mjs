@@ -273,7 +273,7 @@ test('首次加载快速返回根记录列表，逐Trace统计后台补齐', asy
   assert.equal(refreshed.statsPending, false);
 });
 
-test('TTL内复用缓存，过期后重新拉取', async () => {
+test('TTL内复用缓存，过期后先返回旧窗口并在后台重新拉取', async () => {
   let current = NOW;
   const client = fakeClient();
   const store = createLangfuseStore({ client, dataDirectory: await fixtureCases(), cacheTtlMs: 60000, now: () => current });
@@ -282,8 +282,89 @@ test('TTL内复用缓存，过期后重新拉取', async () => {
   await store.load();
   assert.equal(client.calls.list, listCalls, 'TTL内不应重复拉取');
   current += 60001;
+  const stale = await store.load();
+  assert.equal(stale.stale, true, '过期后应立刻返回上一份窗口');
+  assert(client.calls.list > listCalls, '过期后应在后台重新拉取');
+  const fresh = await store.load();
+  assert.equal(fresh.stale, undefined, '刷新完成后的下一次读取不再标记为旧数据');
+});
+
+test('打开会话不拉取整段时间窗口', async () => {
+  let current = NOW;
+  const calls = [];
+  const client = fakeClient();
+  const original = client.listObservations.bind(client);
+  client.listObservations = async (params) => {
+    calls.push({ sessionId: params.sessionId ?? '', traceId: params.traceId ?? '', root: params.isRootObservation === true });
+    return original(params);
+  };
+  const store = createLangfuseStore({ client, dataDirectory: await fixtureCases(), cacheTtlMs: 60000, now: () => current });
+  const opened = await store.session('s1');
+  assert.deepEqual(opened.traces.map((t) => t.id), ['t1', 't2']);
+  assert.equal(calls.some((c) => c.root && !c.sessionId && !c.traceId), false, '打开会话不应拉取默认窗口的全部根记录');
+  const reads = client.calls.list;
+  await store.session('s1');
+  assert.equal(client.calls.list, reads, 'TTL内重复打开同一会话不再请求');
   await store.load();
-  assert(client.calls.list > listCalls, '过期后应重新拉取');
+  current += 60001;
+  const before = calls.length;
+  const again = await store.session('s1');
+  assert.deepEqual(again.traces.map((t) => t.id), ['t1', 't2']);
+  assert.equal(calls.length, before, '窗口里已有的会话过期后仍直接返回');
+});
+
+test('Trace详情不拉取整段时间窗口，仍带回同会话的其他运行', async () => {
+  const calls = [];
+  const client = fakeClient();
+  const original = client.listObservations.bind(client);
+  client.listObservations = async (params) => {
+    calls.push({ sessionId: params.sessionId ?? '', traceId: params.traceId ?? '', root: params.isRootObservation === true });
+    return original(params);
+  };
+  const store = createLangfuseStore({ client, dataDirectory: await fixtureCases(), now: () => NOW });
+  const trace = await store.detail('t1');
+  assert.deepEqual(trace.related.map((t) => t.id), ['t2']);
+  assert.equal(trace.caseReferences.length, 1);
+  assert.equal(calls.some((c) => c.root && !c.sessionId && !c.traceId), false);
+});
+
+test('按 Session ID 查询不顺带拉取默认窗口', async () => {
+  const old = row({ id: 'r9', traceId: 't9', parentObservationId: null, isRootObservation: true, type: 'AGENT', name: 'host-agent', startTime: '2026-10-01T02:00:00.000Z', latency: 1, sessionId: 's9', input: io({ messages: [{ type: 'human', content: '历史运行' }] }), output: io({ messages: [{ type: 'ai', content: '历史回复' }] }) });
+  const calls = [];
+  const client = fakeClient([old]);
+  const original = client.listObservations.bind(client);
+  client.listObservations = async (params) => {
+    calls.push({ sessionId: params.sessionId ?? '', traceId: params.traceId ?? '' });
+    return original(params);
+  };
+  const store = createLangfuseStore({ client, dataDirectory: await fixtureCases(), now: () => NOW });
+  const found = await store.sessions(new URLSearchParams({ sid: 's9' }));
+  assert.equal(found.total, 1);
+  assert.equal(found.coverage.identityLookup, true);
+  assert.equal(calls.every((c) => c.sessionId === 's9'), true);
+});
+
+test('窗口过期后列表先返回已有结果，刷新被挡住时也不等待', async () => {
+  let current = NOW;
+  let gate = null;
+  const client = fakeClient();
+  const original = client.listObservations.bind(client);
+  client.listObservations = async (params) => {
+    if (gate && params.isRootObservation && !params.sessionId && !params.traceId) await gate;
+    return original(params);
+  };
+  const store = createLangfuseStore({ client, dataDirectory: await fixtureCases(), cacheTtlMs: 60000, now: () => current });
+  const first = await store.sessions(new URLSearchParams());
+  current += 60001;
+  let release;
+  gate = new Promise((resolve) => { release = resolve; });
+  const second = await store.sessions(new URLSearchParams());
+  assert.equal(second.coverage.stale, true);
+  assert.equal(second.total, first.total);
+  release();
+  gate = null;
+  const third = await store.sessions(new URLSearchParams());
+  assert.equal(third.coverage.stale, undefined);
 });
 
 test('guideExample从实时Trace中提取工具参数片段', async () => {
@@ -375,6 +456,68 @@ test('关键词不限时间，但单次根记录扫描有上限', async () => {
   const page = await store.sessions(new URLSearchParams({ q: '很老的词' }));
   assert.equal(page.total, 0);
   assert.equal(page.coverage.truncated, true);
+});
+
+test('Session ID 查询的子记录不带输入输出，错误数仍在', async () => {
+  const calls = [];
+  const client = fakeClient();
+  const original = client.listObservations.bind(client);
+  client.listObservations = async (params) => {
+    calls.push({ sessionId: params.sessionId ?? '', root: params.isRootObservation, fields: params.fields ?? '' });
+    return original(params);
+  };
+  const store = createLangfuseStore({ client, dataDirectory: await fixtureCases(), now: () => NOW });
+  const found = await store.sessions(new URLSearchParams({ sid: 's1', status: 'error' }));
+  assert.equal(found.total, 1);
+  assert.equal(found.items[0].errorCount > 0, true);
+  assert.equal(calls.some((c) => c.sessionId === 's1' && c.root === true && c.fields.includes('io')), true);
+  assert.equal(calls.some((c) => c.sessionId === 's1' && c.root === false && c.fields === 'core,basic'), true);
+  assert.equal(calls.some((c) => c.root === false && c.fields.includes('io')), false);
+});
+
+test('换一个关键词复用已下载的根记录', async () => {
+  const calls = [];
+  const client = fakeClient();
+  const original = client.listObservations.bind(client);
+  client.listObservations = async (params) => {
+    calls.push({ root: params.isRootObservation === true, traceId: params.traceId ?? '', sessionId: params.sessionId ?? '' });
+    return original(params);
+  };
+  const store = createLangfuseStore({ client, dataDirectory: await fixtureCases(), now: () => NOW });
+  const rootCalls = () => calls.filter((c) => c.root && !c.traceId && !c.sessionId).length;
+  const first = await store.sessions(new URLSearchParams({ q: '打开应用' }));
+  assert.equal(first.total, 1);
+  const downloaded = rootCalls();
+  assert.equal(downloaded > 0, true);
+  const second = await store.sessions(new URLSearchParams({ q: '继续检查' }));
+  assert.equal(second.total, 1);
+  assert.equal(second.items[0].sessionId, 's1');
+  assert.equal(rootCalls(), downloaded, '第二个关键词不应重新下载根记录');
+});
+
+test('关键词语料过期后先返回上一份', async () => {
+  let current = NOW;
+  let gate = null;
+  const client = fakeClient();
+  const original = client.listObservations.bind(client);
+  client.listObservations = async (params) => {
+    if (gate && params.isRootObservation && !params.sessionId && !params.traceId) await gate;
+    return original(params);
+  };
+  const store = createLangfuseStore({ client, dataDirectory: await fixtureCases(), cacheTtlMs: 60000, now: () => current });
+  const first = await store.sessions(new URLSearchParams({ q: '打开应用' }));
+  assert.equal(first.total, 1);
+  current += 60001;
+  let release;
+  gate = new Promise((resolve) => { release = resolve; });
+  const second = await store.sessions(new URLSearchParams({ q: '继续检查' }));
+  assert.equal(second.coverage.stale, true);
+  assert.equal(second.total, 1);
+  release();
+  gate = null;
+  const third = await store.sessions(new URLSearchParams({ q: '打开应用' }));
+  assert.equal(third.coverage.stale, undefined);
+  assert.equal(third.total, 1);
 });
 
 test('sid精确过滤Session，与关键词可组合', async () => {

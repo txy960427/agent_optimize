@@ -113,11 +113,21 @@ export function groupSessions(summaries, query, { hits, manifest, cases, coverag
         matched: matched.map(t => ({ id: t.id, input: t.input, match: hits.get(t.id)?.match })),
         caseIds: [...new Set(rows.flatMap(t => t.caseIds))],
       };
-    }).sort((a, b) => b.latest.localeCompare(a.latest));
+    }).filter(item => inTraceCount(item.traceCount, query.get('traces')))
+    .sort((a, b) => b.latest.localeCompare(a.latest));
   const pageSize = Math.min(30, Math.max(1, Math.floor(Number(query.get('pageSize'))) || 15));
   const pages = Math.max(1, Math.ceil(items.length / pageSize));
   const page = Math.min(pages, Math.max(1, Math.floor(Number(query.get('page'))) || 1));
   return { items: items.slice((page - 1) * pageSize, page * pageSize), total: items.length, page, pages, manifest, cases, coverage };
+}
+
+// 会话内 Trace 条数：1 = 正好一条，1+ = 多于一条。缺省时不过滤。未关联 Session 的单条运行算 1 条。
+function inTraceCount(count, raw) {
+  const value = (raw ?? '').trim();
+  if (!value) return true;
+  if (value === '1') return count === 1;
+  if (value === '1+') return count > 1;
+  return true;
 }
 
 export function autoMode(query) {

@@ -16,13 +16,20 @@
 
 ```text
 LANGFUSE_BASE_URL="http://10.8.167.16:30000"
+LANGFUSE_PROJECT_NAME="10.8.166.7"
 LANGFUSE_PUBLIC_KEY="pk-lf-…"
 LANGFUSE_SECRET_KEY="sk-lf-…"
+# 额外项目。同名变量只会留下一组，不能重复粘贴上面三行。
+LANGFUSE_PROJECT_2_NAME="10.8.166.79"
+LANGFUSE_PROJECT_2_PUBLIC_KEY="pk-lf-…"
+LANGFUSE_PROJECT_2_SECRET_KEY="sk-lf-…"
 # 可选：
 DATA_SOURCE=live            # live（默认）| export（本地离线导出）
 LANGFUSE_TIMEOUT_MS=15000
 LANGFUSE_CACHE_TTL_MS=60000
 ```
+
+多个项目各自一条只读密钥，服务端按 `?project=` 分开查询、分开缓存。实操页数据源开关旁的下拉框一次只看一个项目，默认仍是第一组密钥。
 
 凭据只在服务端进程；`.env` 已加入 `.gitignore` 与 Vite `fs.deny`；报错与 HTTP 响应不回显密钥（有测试兜底）。
 
@@ -34,7 +41,7 @@ LANGFUSE_CACHE_TTL_MS=60000
 | `server/langfuse-client.mjs` | Basic Auth、cursor 翻页、字段组、超时/重试（429/5xx 退避）、错误分类（auth/not-found/bad-request/timeout/network/unavailable）、io 归一化、Trace 重建与摘要 |
 | `server/langfuse-store.mjs` | 与 `createExportStore` 同接口的实时数据源；两阶段加载；单 Trace 详情复用 `mapTrace()` |
 | `server/trace-queries.mjs` | 离线/实时共用的过滤、关键词命中、分页与会话聚合（从 export-store 抽出，行为不变） |
-| `server/plugin.mjs` | `DATA_SOURCE` 决定默认数据源；每个请求可用 `?source=live\|export` 运行时切换（右上角开关），`GET /sources` 列出可选项；路由不变；Langfuse 错误映射 502（凭据）/504（超时）/503（网络） |
+| `server/plugin.mjs` | `DATA_SOURCE` 决定默认数据源；每个请求可用 `?source=live\|export` 运行时切换（右上角开关），`?project=` 切换 Langfuse 项目；`GET /sources` 列出可选项与项目名；路由不变；Langfuse 错误映射 502（凭据）/504（超时）/503（网络） |
 
 ### 两阶段加载
 
@@ -46,12 +53,12 @@ LANGFUSE_CACHE_TTL_MS=60000
 - **默认=最近 3 个有数据的日**（UTC+8 日界）：先取 1 条最新根记录锚定 `anchorDay`，窗口为 `[anchorDay-2天 00:00, anchorDay+1天 00:00)`。不再默认全量 90 天。
 - 用户显式改筛选才扩大：`days=7|30|90`（仍锚定最新数据日）或 `from/to`（UTC+8 日期，任意历史区间，上限 `maxLookbackDays=365`）。
 - 组合过滤：`sid`（Session 精确）、`user`（userId 精确）、`status=error`、`q/mode/scope` 关键词，可与时间窗任意组合；离线导出同构支持。
-- 窗口按起止时间分键缓存（最多 8 个窗口），TTL 60s；单 Trace 详情按需拉全量 observation（实测约 300ms），LRU 缓存 16 条。
+- 窗口按起止时间分键缓存（最多 8 个窗口），TTL 60s。过期后列表先返回上一份并在后台刷新，响应带 `coverage.stale=true`。打开单个会话不再等待整窗下载：窗口里已有该会话就直接用，否则按 Session ID 读取并单独缓存 60s。单 Trace 详情按需拉全量 observation（实测约 300ms），LRU 缓存 16 条。
 - `coverage.window` 返回 `{fromStartTime,toStartTime,days,anchorDay}`，前端如实展示当前窗口。
 
 ### 关键词全量扫描（scope=all）
 
-v4 无服务端全文检索。按时间倒序对候选 Trace 有界拉取原文扫描，默认上限 3000 条 observation（`maxObservationScan`）；预算用聚合计数预估，装不下下一条即停止并声明 `coverage.truncated=true`，前端提示缩小范围。不宣称检索了内网全库。
+v4 无服务端全文检索。关键词不限时间，共用最近最多 2000 条根记录原文（`maxIdentityRoots`），换词不重新下载；过期先返回上一份并带 `coverage.stale=true`。根记录未命中的词再按时间倒序补读子记录，默认上限 3000 条 observation（`maxObservationScan`），最多 4 路并行，预算仍按从新到旧入账，装不下下一条即停止并声明 `coverage.truncated=true`。Session ID / 用户 ID 只为根记录拉取输入输出，子记录取 `core,basic`。不宣称检索了内网全库。
 
 ### 案例与 guide-example
 
@@ -68,7 +75,7 @@ v4 无服务端全文检索。按时间倒序对候选 Trace 有界拉取原文�
 1. **品牌一致**：实操页左上角保持"AIC智能体优化技术指南"，副标题"调优定位实操 · langfuse"。
 2. **目录固定**：`/cases`、`/work`、`/findings` 不再用抽屉/peek，左侧目录与指南页同构常显（≥1100px）；小屏走移动端抽屉。首页仍保留抽屉。
 3. **组合筛选栏**（Langfuse Traces 风格）：时间预设（最近3天/近7天/近30天/近90天/自定义日期）优先，其次关键词、Session ID、用户 ID、状态（全部/包含ERROR）；已生效条件以可移除的 chips 展示，一键重置。
-4. **右上角数据源开关**：`实时数据 ⇄ 本地导出`（radiogroup），选择存 `agent-tuning-data-source`，逐请求 `?source=` 带给服务端，切换即清空 Trace 缓存并重读，无需重启。
+4. **右上角数据源开关**：`实时数据 ⇄ 本地导出`（radiogroup），选择存 `agent-tuning-data-source`，逐请求 `?source=` 带给服务端，切换即清空 Trace 缓存并重读，无需重启。配置了多个 Langfuse 项目时，开关旁的下拉框用 `?project=` 切换，选择存 `agent-tuning-live-project`，一次只看一个项目。
 5. **默认最近 3 天有数据**：见上文查询窗口；实测首屏列表约 2–3s（原 90 天全量约 10s）。
 6. **去掉子 TAB**：删除"会话/选中状态案例/工具参数案例/未关联Session"切分，单一混合列表（会话+独立 Trace 同表，`group` 缺省=all）；行内展示 ERROR 徽标；`?case=` 深链仍兼容（首页案例入口）。
 
