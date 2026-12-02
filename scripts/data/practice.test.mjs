@@ -77,31 +77,24 @@ try {
       "工具schema说明不带tool_call_id",
     );
   });
-  test("跨步骤模型关联依实际tool_call_id，辅助调用不混入主步骤", () => {
+  test("选中步骤只核对这一步的模型调用，后续步骤不混入", () => {
     const inv = newInvestigation(trace.id, [], "", "");
-    // 语义树规则1：D1候选=本步决策调用+同agent接收本步动作反馈的后续调用；
-    // 子agent决策不混入（通过跳转线索下钻），辅助调用不混入。
+    // 选中哪一步，就只核对这一步自己的模型调用。后续步骤即使收到本步返回，也不进入候选。
     assert.deepEqual(
       associatedModels(trace, inv).map((x) => [x.model.id, x.step, x.own]),
-      [
-        ["0ff59bea3601a125", 1, true],
-        ["58c0bfb7499f9b0e", 2, false],
-      ],
+      [["0ff59bea3601a125", 1, true]],
     );
     inv.loop = 2;
     assert.deepEqual(
       associatedModels(trace, inv).map((x) => [x.model.id, x.own]),
       [["58c0bfb7499f9b0e", true]],
     );
-    // 无语义树（旧导出兼容路径）：保留 tool_call_id 跨步骤关联行为。
+    // 无语义树的旧导出同样只取当前步骤自己的调用。
     const legacy = { ...trace, semanticTree: null };
     const inv2 = newInvestigation(trace.id, [], "", "");
     assert.deepEqual(
       associatedModels(legacy, inv2).map((x) => [x.model.id, x.step]),
-      [
-        ["0ff59bea3601a125", 1],
-        ["58c0bfb7499f9b0e", 2],
-      ],
+      [["0ff59bea3601a125", 1]],
     );
   });
   test("上游改变归档人工判断与验证结果，保留现有记录格式", () => {

@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>优化方向排查 · 三种页面稿</title>
+<style>
+  :root {
+    --ink: #253043;
+    --muted: #667284;
+    --line: #dce1e8;
+    --bg: #f3f5f8;
+    --blue: #2e65d3;
+    --blue-soft: #edf3ff;
+    --nav: #eef1f6;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 13px/1.55 "Segoe UI", "Microsoft YaHei", sans-serif; color: var(--ink); background: var(--bg); }
+  button, input { font: inherit; }
+  .top { height: 56px; display: flex; align-items: center; justify-content: space-between; padding: 0 18px; background: #fff; border-bottom: 1px solid var(--line); }
+  .brand { font-weight: 650; }
+  .shell { display: grid; grid-template-columns: 196px 1fr; min-height: calc(100vh - 56px); }
+  .side { background: var(--nav); border-right: 1px solid var(--line); padding: 14px 10px; color: #4d5b70; }
+  .side div { padding: 7px 10px; border-radius: 6px; }
+  .side .on { background: #fff; color: var(--blue); font-weight: 650; }
+  main { padding: 18px 22px 28px; }
+  .crumb { color: var(--muted); font-size: 12px; margin-bottom: 12px; }
+  .switch { display: flex; gap: 8px; margin-bottom: 14px; }
+  .switch button { border: 1px solid var(--line); background: #fff; border-radius: 8px; padding: 7px 12px; cursor: pointer; color: #3c4b62; }
+  .switch button.on { background: var(--blue); color: #fff; border-color: var(--blue); }
+  .page { display: none; background: #fff; border: 1px solid var(--line); border-radius: 10px; min-height: 640px; overflow: hidden; }
+  .page.on { display: block; }
+  .head { display: flex; justify-content: space-between; gap: 16px; padding: 16px 18px 12px; border-bottom: 1px solid var(--line); }
+  .head h1 { margin: 0 0 4px; font-size: 18px; }
+  .head p, .goal { margin: 0; color: var(--muted); }
+  .ghost { border: 1px solid var(--line); background: #fff; border-radius: 7px; padding: 6px 10px; color: #3c4b62; }
+  .body { padding: 16px 18px 20px; }
+  .evidence { background: #f7f9fc; border: 1px solid #e6ebf2; border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; }
+  .evidence strong { display: block; margin-bottom: 4px; }
+  .row { display: grid; grid-template-columns: 72px 1fr; gap: 8px 12px; align-items: center; padding: 12px 0; border-bottom: 1px solid #eef1f5; }
+  .row .choices { grid-column: 1 / -1; }
+  .row b { font-weight: 650; }
+  .row span { color: var(--muted); }
+  .choices { display: flex; gap: 6px; }
+  .choices button, .actions button, .judge button { border: 1px solid var(--line); background: #fff; border-radius: 7px; padding: 6px 10px; cursor: pointer; }
+  .choices button.pick,
+  .actions button.primary,
+  .judge button.primary { background: var(--blue); color: #fff; border-color: var(--blue); }
+  .actions { display: flex; gap: 8px; margin-top: 16px; }
+  .split { display: grid; grid-template-columns: 168px 1fr; min-height: 560px; }
+  .rail { border-right: 1px solid var(--line); padding: 14px; background: #fbfcfe; }
+  .rail h2 { margin: 0 0 10px; font-size: 13px; }
+  .step { display: flex; justify-content: space-between; padding: 8px 8px; border-radius: 6px; color: var(--muted); }
+  .step.now { background: var(--blue-soft); color: var(--blue); font-weight: 650; }
+  .linkish { margin-top: 12px; color: var(--blue); font-size: 12px; }
+  .work { padding: 16px 18px; }
+  .desk { display: grid; grid-template-columns: 1.15fr 0.85fr; min-height: 560px; }
+  .quotes { padding: 16px 18px; border-right: 1px solid var(--line); }
+  .quotes h2, .judge h2 { margin: 0 0 10px; font-size: 14px; }
+  .msg { padding: 10px 0; border-bottom: 1px solid #eef1f5; }
+  .msg em { display: block; font-style: normal; color: var(--muted); font-size: 11px; margin-bottom: 3px; }
+  .judge { padding: 16px 18px; background: #f8fafc; }
+  .draft { border: 1px solid #d9e4f7; background: #fff; border-radius: 8px; padding: 10px 12px; margin: 10px 0 14px; }
+  .draft b { display: block; margin-bottom: 4px; }
+  .judge button { display: block; width: 100%; text-align: left; margin-bottom: 8px; }
+  .note { margin-top: 8px; color: var(--muted); font-size: 12px; }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand">AIC智能体优化技术指南</div>
+  <div style="color:#667284;font-size:12px">页面稿 · 未接入现有流程</div>
+</header>
+<div class="shell">
+  <aside class="side">
+    <div>首页</div>
+    <div>前言</div>
+    <div>调优技术总纲</div>
+    <div class="on">调优定位实操</div>
+    <div>总结</div>
+  </aside>
+  <main>
+    <div class="crumb">会话与 Trace / 运行拆解与定位 / 优化方向排查</div>
+    <div class="switch">
+      <button class="on" data-page="ask">问诊</button>
+      <button data-page="rail">进度轨</button>
+      <button data-page="desk">证据台</button>
+    </div>
+
+    <section class="page on" id="ask">
+      <div class="head">
+        <div>
+          <h1>模型输入是否齐全、精准、一致</h1>
+          <p>目标：确认这次调用实际看到的材料，再决定去查历史取回，还是去查模型判断。</p>
+        </div>
+        <button class="ghost">回看定位步骤</button>
+      </div>
+      <div class="body">
+        <div class="evidence">
+          <strong>已聚焦的证据 · 7 条消息</strong>
+          用户要打开登记号后四位是 6498 的数据。系统规则要求先带登记号。工具定义在输入里，调用结果不在。
+        </div>
+        <div class="row"><b>齐全</b><span>任务需要的材料是否都在这次输入里</span><div class="choices"><button>满足</button><button class="pick">不满足</button><button>证据不足</button></div></div>
+        <div class="row"><b>精准</b><span>材料是否对应当前任务，而不是别的会话</span><div class="choices"><button>满足</button><button>不满足</button><button>证据不足</button></div></div>
+        <div class="row"><b>一致</b><span>规则、历史和任务有没有互相矛盾</span><div class="choices"><button>满足</button><button>不满足</button><button>证据不足</button></div></div>
+        <div class="actions">
+          <button>让模型先判断</button>
+          <button class="primary">提交，进入历史取回</button>
+        </div>
+        <p class="note">已答节点收在这一页下方，可改。整张分叉图不出现。</p>
+      </div>
+    </section>
+
+    <section class="page" id="rail">
+      <div class="head">
+        <div>
+          <h1>优化方向排查</h1>
+          <p>左轨只显示这条路上走到的节点。完整分叉图需要时再打开。</p>
+        </div>
+        <button class="ghost">查看完整路线</button>
+      </div>
+      <div class="split">
+        <aside class="rail">
+          <h2>当前这条路</h2>
+          <div class="step now"><span>模型输入</span><span>当前</span></div>
+          <div class="step"><span>历史取回</span><span>未到</span></div>
+          <div class="step"><span>规则组装</span><span>未到</span></div>
+          <div class="linkish">已通过的节点可回改</div>
+        </aside>
+        <div class="work">
+          <h2 style="margin:0 0 6px;font-size:16px">模型输入是否齐全、精准、一致</h2>
+          <p class="goal">三项都满足才离开输入侧。有一项不满足，下一页是历史取回。</p>
+          <div class="row"><b>齐全</b><span>对照任务，缺了哪一类材料</span><div class="choices"><button>满足</button><button class="pick">不满足</button><button>证据不足</button></div></div>
+          <div class="row"><b>精准</b><span>是不是这次任务的材料</span><div class="choices"><button>满足</button><button>不满足</button><button>证据不足</button></div></div>
+          <div class="row"><b>一致</b><span>几类材料是否互相打架</span><div class="choices"><button>满足</button><button>不满足</button><button>证据不足</button></div></div>
+          <div class="actions"><button class="primary">提交这一节点</button></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="page" id="desk">
+      <div class="head">
+        <div>
+          <h1>模型输入是否齐全、精准、一致</h1>
+          <p>开始排查 → 模型输入。左栏是证据，右栏是这一节点的判断。</p>
+        </div>
+        <button class="ghost">回看定位步骤</button>
+      </div>
+      <div class="desk">
+        <div class="quotes">
+          <h2>这次模型实际收到的</h2>
+          <div class="msg"><em>系统</em>查询前必须带登记号后四位。</div>
+          <div class="msg"><em>用户</em>帮我打开登记号后四位是 6498 的这个数据。</div>
+          <div class="msg"><em>工具定义</em>打开查看器的参数说明在输入里。</div>
+          <div class="msg"><em>缺失</em>没有看到登记号被取回的记录。</div>
+        </div>
+        <div class="judge">
+          <h2>这一节点要判断</h2>
+          <p class="goal">齐全、精准、一致。任一项不通过，下一步是历史取回。</p>
+          <div class="draft">
+            <b>模型草稿，尚未采用</b>
+            建议：齐全不足。输入里有任务，未见登记号的取回记录。
+          </div>
+          <button class="primary">采纳草稿，去查历史取回</button>
+          <button>我判为三项通过，去查模型判断</button>
+          <button>证据不足，先停在这里</button>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+<script>
+  const buttons = document.querySelectorAll(".switch button");
+  buttons.forEach((button) => {
+    button.addEventListener("click", () => {
+      buttons.forEach((item) => item.classList.remove("on"));
+      button.classList.add("on");
+      document.querySelectorAll(".page").forEach((page) => page.classList.remove("on"));
+      document.getElementById(button.dataset.page).classList.add("on");
+    });
+  });
+</script>
+</body>
+</html>

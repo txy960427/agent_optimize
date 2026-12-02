@@ -2,6 +2,7 @@ import { createExportStore } from './export-store.mjs';
 import { createLangfuseStore } from './langfuse-store.mjs';
 import { loadConfig } from './config.mjs';
 import { createLangfuseClient, LangfuseApiError } from './langfuse-client.mjs';
+import { locateSessionTrace, locateTraceStep, readRequestBody } from './assist-locate.mjs';
 
 // 数据源由 DATA_SOURCE 决定默认：live=内网Langfuse v4 API（默认），export=本地离线导出。
 // 每个请求可用 ?source=live|export 运行时切换（右上角开关），无需重启；凭据只在服务端。
@@ -87,12 +88,104 @@ export function localDataPlugin({ store, stores, config, liveStores } = {}) {
         res.statusCode = 403; res.setHeader('Content-Type', 'application/json; charset=utf-8');
         res.end(JSON.stringify({ error: '原始数据目录不直接提供文件访问，请通过只读Trace接口读取。' })); return;
       }
-      if (!url.pathname.startsWith('/api/local-data/')) return next();
+      const isLocalData = url.pathname.startsWith('/api/local-data/');
+      const isAssist = url.pathname.startsWith('/api/assist/');
+      if (!isLocalData && !isAssist) return next();
       res.setHeader('Cache-Control', 'no-store');
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
       res.setHeader('X-Content-Type-Options', 'nosniff');
-      if (req.method !== 'GET') { res.statusCode = 405; res.setHeader('Allow', 'GET'); res.end(JSON.stringify({ error: '此数据接口只允许只读GET请求。' })); return; }
       try {
+        if (isAssist) {
+          const route = url.pathname.slice('/api/assist/'.length);
+          if (route === 'status' && req.method === 'GET') {
+            res.end(JSON.stringify({
+              configured: !!resolved.assist?.configured,
+              mode: resolved.assist?.mode ?? 'off',
+              model: resolved.assist?.configured ? resolved.assist.model : null,
+            }));
+            return;
+          }
+          if (route === 'locate-trace' && req.method === 'POST') {
+            const body = await readRequestBody(req);
+            const sourceParam = new URLSearchParams();
+            if (body.source) sourceParam.set('source', String(body.source));
+            if (body.project) sourceParam.set('project', String(body.project));
+            const pickUrl = new URL(`http://127.0.0.1/?${sourceParam}`);
+            const { store: dataStore } = pickStore(pickUrl);
+            const session = body.sessionId ? await dataStore.session(String(body.sessionId)) : null;
+            const result = await locateSessionTrace({
+              config: resolved,
+              sessionId: body.sessionId,
+              issue: body.issue,
+              symptom: body.symptom,
+              expected: body.expected,
+              traces: session?.traces ?? [],
+              system: body.promptOverride?.system,
+              userTemplate: body.promptOverride?.userTemplate,
+            });
+            if (!result.ok) {
+              res.statusCode = result.code === 'disabled' ? 503
+                : result.code === 'bad_request' ? 400
+                  : result.code === 'not_found' ? 404
+                    : 422;
+              res.end(JSON.stringify({
+                ok: false,
+                code: result.code,
+                error: result.error,
+                ...(result.raw ? { raw: result.raw } : {}),
+              }));
+              return;
+            }
+            res.end(JSON.stringify({
+              ok: true,
+              mode: result.mode,
+              model: result.model,
+              result: result.value,
+              raw: result.raw,
+            }));
+            return;
+          }
+          if (route === 'locate-step' && req.method === 'POST') {
+            const body = await readRequestBody(req);
+            const result = await locateTraceStep({
+              config: resolved,
+              traceId: body.traceId,
+              issue: body.issue,
+              steps: body.steps,
+              requestPreview: body.requestPreview,
+              outputPreview: body.outputPreview,
+              system: body.promptOverride?.system,
+              userTemplate: body.promptOverride?.userTemplate,
+            });
+            if (!result.ok) {
+              res.statusCode = result.code === 'disabled' ? 503
+                : result.code === 'bad_request' ? 400
+                  : result.code === 'not_found' ? 404
+                    : 422;
+              res.end(JSON.stringify({
+                ok: false,
+                code: result.code,
+                error: result.error,
+                ...(result.raw ? { raw: result.raw } : {}),
+              }));
+              return;
+            }
+            res.end(JSON.stringify({
+              ok: true,
+              mode: result.mode,
+              model: result.model,
+              result: result.value,
+              raw: result.raw,
+            }));
+            return;
+          }
+          res.statusCode = req.method === 'GET' || req.method === 'POST' ? 404 : 405;
+          if (res.statusCode === 405) res.setHeader('Allow', 'GET, POST');
+          res.end(JSON.stringify({ error: res.statusCode === 405 ? '不支持此请求方法。' : '没有这个辅助接口。' }));
+          return;
+        }
+
+        if (req.method !== 'GET') { res.statusCode = 405; res.setHeader('Allow', 'GET'); res.end(JSON.stringify({ error: '此数据接口只允许只读GET请求。' })); return; }
         const route = url.pathname.slice('/api/local-data/'.length);
         let result;
         if (route === 'sources') {
@@ -125,12 +218,12 @@ export function localDataPlugin({ store, stores, config, liveStores } = {}) {
         }
         let message = error instanceof Error ? error.message : String(error);
         // 兜底：任何报错文本不得回显凭据。
-        const secrets = new Set([resolved?.langfuse?.secretKey, resolved?.langfuse?.publicKey]);
+        const secrets = new Set([resolved?.langfuse?.secretKey, resolved?.langfuse?.publicKey, resolved?.assist?.apiKey]);
         for (const project of projects) secrets.add(project.secretKey).add(project.publicKey);
         for (const secret of secrets) {
           if (secret) message = message.replaceAll(secret, '[已隐藏凭据]');
         }
-        res.end(JSON.stringify({ error: '数据读取失败：' + message }));
+        res.end(JSON.stringify({ error: (isAssist ? '辅助定位失败：' : '数据读取失败：') + message }));
       }
     });
   };

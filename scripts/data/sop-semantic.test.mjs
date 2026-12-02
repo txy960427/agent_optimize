@@ -1,5 +1,5 @@
 // A4 SOP三规则的失败测试（先红后绿）：
-// 规则1 跨agent模型关联：父步骤D1候选不混入子agent模型，给出跳转线索。
+// 规则1 跨agent模型关联：父步骤只核对本段模型，子agent通过跳转线索下钻；后续步骤即使收到本步返回也不混入。
 // 规则2 无模型决策步骤：短路D1，直接H4（工具/流程执行）。
 // 规则3 H4证据限定：只取当前步骤的动作记录，不倒全trace工具。
 import test from "node:test";
@@ -62,7 +62,7 @@ try {
     assert.equal(link.kind, "agent");
   });
 
-  test("规则1：同agent后续调用接收本步动作反馈 → 可作为D1候选（own=false）", () => {
+  test("规则1：选中步骤只核对这一步的模型，后续步骤收到反馈也不混入", () => {
     const rows = singleAgent();
     // 步骤2的决策输入收到步骤1动作 c1 的 tool 反馈（真实LangGraph续轮形态）
     rows.find((r) => r.id === "s2-g").input = {
@@ -76,8 +76,8 @@ try {
     const models = associatedModels(trace, inv);
     assert.deepEqual(
       models.map((m) => [m.model.id, m.own, m.step]),
-      [["s1-g", true, 1], ["s2-g", false, 2]],
-      "本步调用 + 接收本步动作反馈的同agent后续调用",
+      [["s1-g", true, 1]],
+      "步骤1只含自己的调用，不带上接收反馈的步骤2",
     );
     // 步骤2自身视角：只含自己的调用，不回看步骤1
     inv.loop = 2;

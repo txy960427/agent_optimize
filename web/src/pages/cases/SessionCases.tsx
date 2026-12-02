@@ -22,11 +22,16 @@ import {
   useTrace,
   type SessionPage,
   type SessionDetail,
+  type TraceSummary,
 } from "../../api/realData";
 import { Badge, Button, Empty, Modal, Notice } from "../../components/ui";
 import { observationBreakdown } from "../../domain/display-extract";
 import { DataSourceSwitch } from "../../app/DataSourceSwitch";
 import { PracticeHistory } from "../work/PracticeDrawer";
+import {
+  SessionAssistLocate,
+  focusSessionTrace,
+} from "./SessionAssistLocate";
 type Props = {
   params: URLSearchParams;
   investigations: Investigation[];
@@ -145,6 +150,54 @@ function obsTree(observations: Observation[]) {
     ]);
   return render(null, 0);
 }
+function sessionSpan(traces: TraceSummary[]) {
+  const starts = traces
+    .map((item) => item.startTime)
+    .filter(Boolean)
+    .sort();
+  const start = starts[0] ?? "";
+  const endMs = traces.reduce((latest, item) => {
+    if (!item.startTime) return latest;
+    const at =
+      new Date(item.startTime).getTime() +
+      (item.duration == null ? 0 : item.duration * 1000);
+    return at > latest ? at : latest;
+  }, 0);
+  const startMs = start ? new Date(start).getTime() : 0;
+  const day = (ms: number) =>
+    new Date(ms).toLocaleDateString("en-CA", { timeZone: "Asia/Shanghai" });
+  let span = "";
+  if (startMs && endMs) {
+    const from = day(startMs);
+    const to = day(endMs);
+    span =
+      from === to
+        ? "当天"
+        : `跨度 ${Math.round((Date.parse(to) - Date.parse(from)) / 86400000) + 1} 天`;
+  }
+  const users = [...new Set(traces.map((item) => item.userId).filter(Boolean))];
+  const errorTraces = traces.filter((item) => item.errorCount > 0).length;
+  return {
+    start,
+    end: endMs ? new Date(endMs).toISOString() : "",
+    count: traces.length,
+    span,
+    user: users.length === 1 ? users[0]! : users.length > 1 ? `${users.length} 个用户` : "",
+    errorTraces,
+  };
+}
+function clockRange(start: string, end: string) {
+  const from = localTime(start, true);
+  const to = end ? localTime(end, true) : "";
+  if (!to || from === to) return from;
+  const [fromDay, fromClock] = from.split(" ");
+  const [toDay, toClock] = to.split(" ");
+  if (fromDay && fromClock && fromDay === toDay && toClock) return `${from}–${toClock}`;
+  return `${from} – ${to}`;
+}
+function shortUser(value: string) {
+  return value.length > 12 ? `${value.slice(0, 4)}…${value.slice(-4)}` : value;
+}
 export function Cases({ params, investigations, onStart, onResume, go }: Props) {
   const sessionId = params.get("session") ?? "",
     traceId = params.get("trace") ?? "",
@@ -172,6 +225,18 @@ export function Cases({ params, investigations, onStart, onResume, go }: Props) 
     const timer = setTimeout(() => setCopiedTrace(false), 2000);
     return () => clearTimeout(timer);
   }, [copiedTrace]);
+  const [assistPickId, setAssistPickId] = useState("");
+  const [assistPickReason, setAssistPickReason] = useState("");
+  const [assistReasonTip, setAssistReasonTip] = useState<{
+    text: string;
+    left: number;
+    top: number;
+  } | null>(null);
+  useEffect(() => {
+    setAssistPickId("");
+    setAssistPickReason("");
+    setAssistReasonTip(null);
+  }, [sessionId]);
   const [data, setData] = useState<SessionPage>(),
     [session, setSession] = useState<SessionDetail>(),
     [error, setError] = useState(""),
@@ -250,6 +315,8 @@ export function Cases({ params, investigations, onStart, onResume, go }: Props) 
       : "";
   const { trace, error: traceError, retry } = useTrace(selected),
     ready = trace?.id === selected && !traceError;
+  const sessionRows = session?.traces ?? (trace ? [trace] : []);
+  const overview = sessionRows.length ? sessionSpan(sessionRows) : null;
   useEffect(() => {
     if (!trace) return;
     setSession((current) => {
@@ -384,10 +451,11 @@ export function Cases({ params, investigations, onStart, onResume, go }: Props) 
     ? `${dayText(coverageWindow.fromStartTime)} – ${dayText(new Date(new Date(coverageWindow.toStartTime).getTime() - 86400000).toISOString())}`
     : "";
   return (
-    <main id="main" tabIndex={-1} className="pt-cases">
+    <main id="main" tabIndex={-1} className={viewing ? "pt-cases pt-cases-focus" : "pt-cases"}>
       {viewing ? (
         <>
-          <header className="pt-breadcrumb">
+          <header className="pt-session-head">
+          <nav className="pt-breadcrumb" aria-label="实操路径">
             <Button
               variant="ghost"
               onClick={() => change({ session: "", trace: "" })}
@@ -429,6 +497,7 @@ export function Cases({ params, investigations, onStart, onResume, go }: Props) 
                 onResume={onResume}
               />
             </div>
+          </nav>
           </header>
           <h1 className="sr-only">会话中的 Trace</h1>
           {error ? (
@@ -450,18 +519,70 @@ export function Cases({ params, investigations, onStart, onResume, go }: Props) 
               <section className="pt-turns">
                 <header>
                   <strong>会话中的运行</strong>
-                  <span>{session?.traces.length ?? 1} 条Trace</span>
                 </header>
-                <div>
+                {overview && (
+                  <p className="pt-rail-line">
+                    <span className="pt-rail-facts">
+                      {overview.start && (
+                        <span>{clockRange(overview.start, overview.end)}</span>
+                      )}
+                      {overview.span && (
+                        <span>
+                          {overview.span === "当天"
+                            ? "当天"
+                            : overview.span.replace(/^跨度\s*/, "")}
+                        </span>
+                      )}
+                      <span>{overview.count} 条</span>
+                      {overview.errorTraces > 0 && (
+                        <span>{overview.errorTraces} 条含异常</span>
+                      )}
+                      {overview.user && (
+                        <span className="pt-fact-user" title={overview.user}>
+                          {overview.user.endsWith("个用户")
+                            ? overview.user
+                            : `用户 ${shortUser(overview.user)}`}
+                        </span>
+                      )}
+                    </span>
+                  </p>
+                )}
+                {sessionId && (
+                  <SessionAssistLocate
+                    sessionId={sessionId}
+                    traces={sessionRows}
+                    onRecommendTrace={({ traceId, reason }) => {
+                      setAssistPickId(traceId);
+                      setAssistPickReason(reason);
+                      change({ trace: traceId });
+                      requestAnimationFrame(() => focusSessionTrace(traceId));
+                    }}
+                  />
+                )}
+                <div className="pt-turns-scroll">
                   {(session?.traces ?? (trace ? [trace] : [])).map((row, i) => (
-                    <button
+                    <div
                       key={row.id}
-                      className={`pt-turn ${selected === row.id ? "selected" : ""}`}
+                      role="button"
+                      tabIndex={0}
+                      data-trace-id={row.id}
+                      className={`pt-turn ${selected === row.id ? "selected" : ""} ${assistPickId === row.id ? "is-assist-pick" : ""}`}
                       onClick={() => change({ trace: row.id })}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter" || event.key === " ") {
+                          event.preventDefault();
+                          change({ trace: row.id });
+                        }
+                      }}
                     >
                       <span>{i + 1}</span>
                       <div>
                         <strong>{row.input || row.name}</strong>
+                        {assistPickId === row.id && (
+                          <em className="pt-assist-pick-tag" title="LLM 推荐优先拆解这条 Trace">
+                            LLM推荐
+                          </em>
+                        )}
                         {(selected === row.id && trace
                           ? trace.errorCount
                           : row.errorCount) > 0 && (
@@ -482,20 +603,67 @@ export function Cases({ params, investigations, onStart, onResume, go }: Props) 
                             .slice(0, 130) ||
                             "未提取到回复，请核对原始输出。"}
                         </p>
-                        <small>
-                          {localTime(row.startTime, true)}
-                          <span>
-                            {selected === row.id && trace
-                              ? `${trace.observations.length} 个埋点`
-                              : row.rootsOnly
-                                ? "埋点数统计中"
-                                : `${row.observationCount} 个埋点`}
-                          </span>
-                        </small>
+                        <div className="pt-turn-meta">
+                          <small>
+                            {localTime(row.startTime, true)}
+                            <span>
+                              {selected === row.id && trace
+                                ? `${trace.observations.length} 个埋点`
+                                : row.rootsOnly
+                                  ? "埋点数统计中"
+                                  : `${row.observationCount} 个埋点`}
+                            </span>
+                          </small>
+                          {assistPickId === row.id && (
+                            <button
+                              type="button"
+                              className="pt-assist-reason-link"
+                              aria-describedby={
+                                assistReasonTip ? "pt-assist-reason-tip" : undefined
+                              }
+                              onClick={(event) => event.stopPropagation()}
+                              onMouseEnter={(event) => {
+                                const rect = event.currentTarget.getBoundingClientRect();
+                                setAssistReasonTip({
+                                  text:
+                                    assistPickReason || "模型未给出单独理由。",
+                                  left: rect.right,
+                                  top: rect.top,
+                                });
+                              }}
+                              onMouseLeave={() => setAssistReasonTip(null)}
+                              onFocus={(event) => {
+                                const rect = event.currentTarget.getBoundingClientRect();
+                                setAssistReasonTip({
+                                  text:
+                                    assistPickReason || "模型未给出单独理由。",
+                                  left: rect.right,
+                                  top: rect.top,
+                                });
+                              }}
+                              onBlur={() => setAssistReasonTip(null)}
+                            >
+                              查看模型理由
+                            </button>
+                          )}
+                        </div>
                       </div>
-                    </button>
+                    </div>
                   ))}
                 </div>
+                {assistReasonTip && (
+                  <div
+                    id="pt-assist-reason-tip"
+                    role="tooltip"
+                    className="pt-assist-reason-float"
+                    style={{
+                      left: assistReasonTip.left,
+                      top: assistReasonTip.top,
+                    }}
+                  >
+                    {assistReasonTip.text}
+                  </div>
+                )}
               </section>
               <section className="pt-trace-preview">
                 {traceError ? (
@@ -530,12 +698,9 @@ export function Cases({ params, investigations, onStart, onResume, go }: Props) 
                             : "未记录 ERROR"}
                         </Badge>
                       </div>
-                      {/* 元信息行：短 ID + 关键数值，点分间隔；完整 ID/用户等在原始数据弹窗。 */}
                       <div className="pt-trace-facts">
                         <span className="pt-fact-id">
-                          <code title={trace.id}>
-                            {trace.id.slice(0, 12)}…
-                          </code>
+                          <code title={trace.id}>{trace.id.slice(0, 12)}…</code>
                           <button
                             type="button"
                             aria-label="复制Trace ID"
@@ -564,12 +729,11 @@ export function Cases({ params, investigations, onStart, onResume, go }: Props) 
                         </span>
                         <span>{trace.observations.length} 个埋点</span>
                         <span>模型调用 {trace.generationCount} 次</span>
-                        <span
-                          className="pt-fact-user"
-                          title={trace.userId || undefined}
-                        >
-                          用户 {trace.userId || "未记录"}
-                        </span>
+                        {trace.userId && trace.userId !== overview?.user && (
+                          <span className="pt-fact-user" title={trace.userId}>
+                            用户 {trace.userId}
+                          </span>
+                        )}
                       </div>
                     </header>
                     <div className="pt-preview-body">
@@ -756,8 +920,7 @@ export function Cases({ params, investigations, onStart, onResume, go }: Props) 
                       </div>
                     </div>
                     <footer>
-                      {/* 右栏定高、页脚始终可见。拆解放在读完回复之后的出口，
-                          不挤进身份行，也不用滚到正文末尾才找得到。 */}
+                      {/* 页脚紧跟正文。回复很长时正文自己滚动，拆解按钮不用翻到正文末尾。 */}
                       <span
                         className="pt-preview-source"
                         title={

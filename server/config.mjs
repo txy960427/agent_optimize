@@ -55,6 +55,26 @@ export function loadConfig(env = readEnvFile()) {
       cacheTtlMs: positiveInt(env, 'LANGFUSE_CACHE_TTL_MS', 60000),
       projects,
     },
+    assist: readAssist(env),
+  };
+}
+
+// 辅助定位 LLM：可选。mode=mock 不需密钥，便于本地联调；live 走 OpenAI 兼容接口。
+function readAssist(env) {
+  const mode = (env.ASSIST_LLM_MODE ?? '').trim().toLowerCase() || (
+    (env.ASSIST_LLM_BASE_URL ?? '').trim() || (env.ASSIST_LLM_API_KEY ?? '').trim() ? 'live' : 'off'
+  );
+  const baseUrl = (env.ASSIST_LLM_BASE_URL ?? '').trim().replace(/\/+$/, '');
+  const apiKey = (env.ASSIST_LLM_API_KEY ?? '').trim();
+  const model = (env.ASSIST_LLM_MODEL ?? '').trim() || (mode === 'mock' ? 'mock-model' : '');
+  const configured = mode === 'mock' || (mode === 'live' && !!baseUrl && !!apiKey && !!model);
+  return {
+    mode: configured ? mode : 'off',
+    configured,
+    baseUrl,
+    apiKey,
+    model,
+    timeoutMs: positiveInt(env, 'ASSIST_LLM_TIMEOUT_MS', 60000),
   };
 }
 

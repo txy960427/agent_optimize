@@ -2,22 +2,28 @@ import { useEffect, useState } from "react";
 import { ArrowLeft, ArrowRight, Quote, Sparkles } from "lucide-react";
 import {
   decisionNodes,
-  deriveDecision,
   objectById,
   type Answer,
   type Criterion,
   type Investigation,
 } from "../../domain/data";
-import { practiceState, keepAnswersBefore, stepToolEvidence } from "../../domain/practice";
 import {
-  messagesOf,
-  contentText,
-  roleOf,
-  type RealTrace,
-} from "../../api/realData";
-import { Button, Badge, Notice, VerdictOptions } from "../../components/ui";
+  deskContrast,
+  deskEvidence,
+  deskNodeTitle,
+  deskSubmitError,
+  deskSurface,
+  inputMaterialParts,
+  type DeskContrast,
+  type DeskEvidenceItem,
+  type DeskTrailItem,
+} from "../../domain/decision-desk";
+import { practiceState, keepAnswersBefore, stepToolEvidence } from "../../domain/practice";
+import { contentText, recordText, type RealTrace } from "../../api/realData";
+import { Button, Modal, Notice, VerdictOptions } from "../../components/ui";
 import { DecisionDiagram } from "../learn/DecisionExplorer";
 import { RecordReader, type Reference } from "./RecordReader";
+
 export const criteria: { id: Criterion; name: string; question: string }[] = [
   {
     id: "complete",
@@ -41,6 +47,129 @@ const labels: Record<string, string> = {
   unknown: "资料不足",
   na: "不适用",
 };
+const decisionIds = new Set(["D1", ...decisionNodes.map((node) => node.id)]);
+
+function ContrastStrip({ contrast }: { contrast: DeskContrast }) {
+  return (
+    <details className={contrast.empty ? "pt-contrast is-empty" : "pt-contrast"}>
+      <summary>
+        <strong>{contrast.title}</strong>
+        <span>{contrast.summary}</span>
+      </summary>
+      {contrast.lines.length ? (
+        <ul>
+          {contrast.lines.map((line) => (
+            <li key={line.label + line.text}>
+              <em>{line.label}</em>
+              <p>{line.text}</p>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </details>
+  );
+}
+
+function InputMaterials({ items }: { items: DeskEvidenceItem[] }) {
+  const [part, setPart] = useState(inputMaterialParts[0][0]);
+  const [openKey, setOpenKey] = useState("");
+  const active = inputMaterialParts.find(([id]) => id === part) ?? inputMaterialParts[0];
+  const rows = items.filter((item) => item.part === active[0]);
+  const absent = rows.length === 0 || rows.every((item) => item.empty);
+  const tools = rows.filter((item) => !item.empty && item.kind === "tool");
+  const skills = rows.filter((item) => !item.empty && item.kind === "skill");
+  return (
+    <>
+      <div className="pt-input-tabs" role="tablist" aria-label="本次输入">
+        {inputMaterialParts.map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={id === active[0]}
+            onClick={() => setPart(id)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <div className="pt-input-panel" role="tabpanel">
+        {active[0] === "tools" && !absent ? (
+          <>
+            <p className="pt-catalog-count">
+              {tools.length} 个工具，{skills.length} 个技能
+            </p>
+            <ul className="pt-catalog">
+              {[...tools, ...skills].map((item) => {
+                const open = openKey === item.key;
+                const names = (item.parameters ?? []).map((parameter) => parameter.name);
+                return (
+                  <li key={item.key}>
+                    <button
+                      type="button"
+                      aria-expanded={open}
+                      onClick={() => setOpenKey(open ? "" : item.key)}
+                    >
+                      <span className="pt-kind">{item.kind === "skill" ? "技能" : "工具"}</span>
+                      <strong>{item.label}</strong>
+                      {item.text ? <span className="pt-desc">{item.text}</span> : null}
+                      {names.length ? <span className="pt-extra">{names.join("、")}</span> : null}
+                    </button>
+                    {open ? (
+                      <div className="pt-catalog-detail">
+                        {item.text ? <p>{item.text}</p> : null}
+                        {item.parameters?.length ? (
+                          <ul>
+                            {item.parameters.map((parameter) => (
+                              <li key={parameter.name}>
+                                <b>{parameter.name}</b>
+                                {parameter.detail ? <span>{parameter.detail}</span> : null}
+                              </li>
+                            ))}
+                          </ul>
+                        ) : null}
+                      </div>
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ul>
+          </>
+        ) : absent ? (
+          <p className="is-absent">{rows[0]?.text || "这次输入里没有。"}</p>
+        ) : (
+          rows.map((item) => (
+            <article key={item.key} className="pt-input-entry">
+              {item.label !== active[1] ? <em>{item.label}</em> : null}
+              {item.blocks?.length ? (
+                <div className="pt-input-doc">
+                  {item.blocks.map((block) => (
+                    <section key={block.heading + block.text}>
+                      {block.heading !== "上文" ? <h3>{block.heading}</h3> : null}
+                      {block.text ? <p>{block.text}</p> : null}
+                    </section>
+                  ))}
+                </div>
+              ) : item.text ? (
+                <p>{item.text}</p>
+              ) : null}
+            </article>
+          ))
+        )}
+      </div>
+    </>
+  );
+}
+
+function trailMark(item: DeskTrailItem): string {
+  if (item.state === "current") return "当前";
+  if (item.state === "stopped") return "已停";
+  if (item.id === "D1" && item.answer) {
+    return item.answer === "yes" ? "满足" : item.answer === "no" ? "不满足" : "证据不足";
+  }
+  return item.answer ? labels[item.answer] : "已答";
+}
+
 export function PracticeDecision({
   trace,
   inv,
@@ -56,73 +185,83 @@ export function PracticeDecision({
 }) {
   const practice = practiceState(inv),
     submitted = practice.rootSubmitted ?? inv.stage >= 3;
-  const result = submitted
-    ? deriveDecision(inv.verdicts, inv.answers, inv.location?.entry)
-    : { path: [], current: "D1", candidate: null, pending: false };
-  const current =
-    result.current ??
-    (result.pending
-      ? (result.path.at(-1)?.id ?? "D1")
-      : (result.candidate ?? "D1"));
-  const [inspected, setInspected] = useState(current),
-    [tab, setTab] = useState("judge"),
-    [error, setError] = useState(""),
-    [animate, setAnimate] = useState(false);
+  const surface = deskSurface({
+    submitted,
+    verdicts: inv.verdicts,
+    answers: inv.answers,
+    entry: inv.location?.entry,
+  });
+  const focus =
+    surface.panel === "candidate" ? (surface.candidateId ?? "D1") : (surface.nodeId ?? "D1");
+  const [inspected, setInspected] = useState(focus),
+    [routeOpen, setRouteOpen] = useState(false),
+    [error, setError] = useState("");
   useEffect(() => {
-    setInspected(current);
-    setTab("judge");
-  }, [current]);
-  useEffect(() => {
-    if (!animate) return;
-    const timer = setTimeout(() => setAnimate(false), 950);
-    return () => clearTimeout(timer);
-  }, [animate]);
-  const node = decisionNodes.find((n) => n.id === inspected),
+    setInspected(focus);
+    setError("");
+  }, [focus]);
+  const node = decisionNodes.find((item) => item.id === inspected),
     isRoot = inspected === "D1",
-    outcome = !isRoot && !node;
-  const editable =
-    inspected === current || result.path.some((p) => p.id === inspected);
+    outcome = !decisionIds.has(inspected);
+  const editable = inspected === surface.nodeId || surface.trail.some((item) => item.id === inspected);
   const model =
     trace.observations.find((o) => o.id === inv.modelObservationId) ??
-    trace.observations.find(
-      (o) => o.id === inv.observationId && o.type === "GENERATION",
-    );
+    trace.observations.find((o) => o.id === inv.observationId && o.type === "GENERATION");
   const rootDraft = practice.criteriaDraft ?? inv.verdicts,
     rootNotes = practice.criteriaNotes ?? inv.notes;
   const draft = practice.drafts?.[inspected] ?? inv.answers[inspected];
-  const note =
-    practice.draftNotes?.[inspected] ?? inv.decisionNotes[inspected] ?? "";
+  const note = practice.draftNotes?.[inspected] ?? inv.decisionNotes[inspected] ?? "";
+  const evidenceNode = decisionIds.has(inspected) ? inspected : null;
+  const relatedTools = stepToolEvidence(trace, inv);
+  const evidenceSource = {
+    input: model?.input,
+    output: model?.output,
+    tools: relatedTools.map((record) => ({
+      id: record.id,
+      name: record.name,
+      text: contentText(record.output).trim() || recordText(record.output),
+    })),
+    environment: [] as { id: string; name: string; text: string }[],
+    inputPrefix: model ? `observation:${model.id}.input` : "input",
+    outputPrefix: model ? `observation:${model.id}.output` : "output",
+  };
+  const evidence = evidenceNode ? deskEvidence(evidenceNode, evidenceSource) : [];
+  const contrast = evidenceNode ? deskContrast(evidenceNode, evidenceSource) : null;
   function pick(id: string) {
     setInspected(id);
-    setTab("judge");
     setError("");
   }
   function refer(ref: Reference) {
     const references = inv.references ?? [];
-    if (!references.some((r) => r.path === ref.path))
+    if (!references.some((item) => item.path === ref.path))
       update({ references: [...references, ref] });
     notify("已添加原文引用");
+  }
+  function cite(item: DeskEvidenceItem) {
+    if (!item.sourcePath || item.empty) return;
+    if (
+      item.sourcePath.startsWith("observation:") &&
+      !item.sourcePath.includes(".input") &&
+      !item.sourcePath.includes(".output")
+    ) {
+      const observationId = item.sourcePath.slice("observation:".length);
+      refer({ observationId, field: "output", path: `${item.sourcePath}.output` });
+      return;
+    }
+    const field = evidenceNode === "D2" || evidenceNode === "H3" ? "output" : "input";
+    refer({ observationId: model?.id ?? trace.id, field, path: item.sourcePath });
   }
   function submit() {
     if (!editable) return;
     if (isRoot) {
-      if (criteria.some((c) => !rootDraft[c.id])) {
-        setError("请先完成三个标准的判断。");
-        return;
-      }
-      if (
-        criteria.some(
-          (c) =>
-            (rootDraft[c.id] === "no" || rootDraft[c.id] === "unknown") &&
-            !rootNotes[c.id].trim(),
-        )
-      ) {
-        setError("请为不符合或资料不足的标准补充依据。");
+      const message = deskSubmitError({ kind: "criteria", verdicts: rootDraft, notes: rootNotes });
+      if (message) {
+        setError(message);
         return;
       }
       const pending = criteria
-        .filter((c) => rootDraft[c.id] === "unknown")
-        .map((c) => c.name + "：" + rootNotes[c.id])
+        .filter((item) => rootDraft[item.id] === "unknown")
+        .map((item) => item.name + "：" + (rootNotes[item.id] ?? ""))
         .join("\n");
       update({
         stage: 3,
@@ -137,24 +276,16 @@ export function PracticeDecision({
           ...(submitted
             ? [
                 "重新提交D1，清除后续判断；原路径：" +
-                  JSON.stringify(result.path),
+                  JSON.stringify(surface.trail.map((item) => item.id)),
               ]
             : []),
         ],
-        practice: {
-          ...practice,
-          rootSubmitted: true,
-          drafts: {},
-          draftNotes: {},
-        },
+        practice: { ...practice, rootSubmitted: true, drafts: {}, draftNotes: {} },
       });
     } else {
-      if (!draft) {
-        setError("先选择判断结果。");
-        return;
-      }
-      if (!note.trim()) {
-        setError("请写下判断依据或需要补充的信息。");
+      const message = deskSubmitError({ kind: "node", answer: draft ?? "", note });
+      if (message) {
+        setError(message);
         return;
       }
       const keep = keepAnswersBefore(inv, inspected);
@@ -165,371 +296,251 @@ export function PracticeDecision({
         decisionNotes: { ...keep.decisionNotes, [inspected]: note },
         pending: [
           ...criteria
-            .filter((c) => inv.verdicts[c.id] === "unknown")
-            .map((c) => c.name + "：" + inv.notes[c.id]),
+            .filter((item) => inv.verdicts[item.id] === "unknown")
+            .map((item) => item.name + "：" + inv.notes[item.id]),
           ...(draft === "unknown" ? [note] : []),
         ].join("\n"),
         verificationResult: "",
         history: [
           ...inv.history,
           ...(inv.answers[inspected]
-            ? ["修改" + inspected + "，原路径：" + JSON.stringify(result.path)]
+            ? ["修改" + inspected + "，原路径：" + JSON.stringify(surface.trail.map((item) => item.id))]
             : []),
         ],
         practice: { ...practice, drafts: {}, draftNotes: {} },
       });
     }
     setError("");
-    setAnimate(true);
   }
   const activeAnswers = Object.fromEntries(
-    result.path.map((p) => [p.id, p.answer]),
+    surface.trail.flatMap((item) => (item.answer ? [[item.id, item.answer]] : [])),
   );
-  const messages = messagesOf(model?.input) ?? [],
-    task = [...messages].reverse().find((m) => roleOf(m) === "user");
-  // 规则3：H4 证据严格限定当前定位步骤的动作记录（语义树优先，回退旧④环节），不倒全 trace 工具。
-  const relatedTools = stepToolEvidence(trace, inv);
   return (
     <section className="pt-decision">
       <header className="pt-work-title">
         <div>
-          <h1>优化方向排查</h1>
-          <p>已定位{inv.location?.label??`步骤 ${inv.loop}`} · 沿决策路径核对，形成待验证的优化对象。</p>
+          <h1>
+            {isRoot
+              ? "判断节点 1：当前步骤的模型输入是否齐全、精准、一致"
+              : outcome
+                ? objectById(inspected).name
+                : (node?.title ?? "优化方向排查")}
+          </h1>
+          <p>已定位{inv.location?.label ?? `步骤 ${inv.loop}`}</p>
         </div>
-        <Button
-          variant="secondary"
-          onClick={() =>
-            update({ stage: 1, practice: { ...practice, pane: "confirm" } })
-          }
-        >
-          <ArrowLeft size={14} />
-          回看定位步骤
-        </Button>
+        <div>
+          <Button variant="secondary" onClick={() => setRouteOpen(true)}>
+            查看完整路线
+          </Button>
+          <Button
+            variant="secondary"
+            onClick={() => update({ stage: 1, practice: { ...practice, pane: "confirm" } })}
+          >
+            <ArrowLeft size={14} />
+            回看定位步骤
+          </Button>
+        </div>
       </header>
-      <div className="pt-decision-layout">
-        <section className="pt-map">
-          <header>
-            <h2>完整决策路径</h2>
-            <span>
-              <i />
-              已走路径 <b />
-              当前判断
-            </span>
-          </header>
-          <DecisionDiagram
-            current={current}
-            selected={result.path.map((p) => p.id)}
-            answers={activeAnswers}
-            candidate={result.candidate}
-            inspected={inspected}
-            onPick={pick}
-            animate={animate}
-            compact
-          />
-          <footer>
-            点击节点查看说明；提交判断后更新路径。
-            <details>
-              <summary>按节点查看</summary>
-              <div className="pt-node-list">
-                {["D1", ...decisionNodes.map((n) => n.id)].map((id) => (
-                  <button
-                    key={id}
-                    onClick={() => pick(id)}
-                    aria-current={current === id ? "step" : undefined}
-                  >
-                    {id}{" "}
-                    {id === "D1"
-                      ? "模型输入满足三个标准？"
-                      : decisionNodes.find((n) => n.id === id)?.title}
-                  </button>
-                ))}
-              </div>
-            </details>
-          </footer>
-        </section>
-        <aside className="pt-decision-inspector">
-          <header>
-            <Badge>{outcome ? "候选对象" : inspected}</Badge>
-            <strong>
-              {inspected === current
-                ? "当前判断"
-                : editable
-                  ? "已走路径 · 可修改"
-                  : "路线预览"}
-            </strong>
-          </header>
-          <div className="pt-tabs" role="tablist" aria-label="决策信息">
-            {[
-              ["judge", "判断"],
-              ["source", "原文与引用"],
-              ["path", "已走路径"],
-            ].map(([id, title]) => (
-              <button
-                role="tab"
-                aria-selected={tab === id}
-                key={id}
-                onClick={() => setTab(id)}
-              >
-                {title}
-              </button>
-            ))}
-          </div>
-          <div className="pt-decision-scroll" role="tabpanel">
-            {tab === "source" ? (
-              <>
-                <div className="pt-evidence-context">
-                  <strong>当前核对的模型调用</strong>
-                  <code>{model?.id ?? "未关联"}</code>
-                  <p>
-                    定位步骤 {inv.loop} · {messages.length} 条实际输入消息
-                  </p>
-                  <p>
-                    {task
-                      ? contentText(
-                          task.content ??
-                            (task.kwargs as Record<string, unknown> | undefined)
-                              ?.content,
-                        ).slice(0, 300)
-                      : "未提取到用户任务，请查看原始结构。"}
-                  </p>
-                </div>
-                <RecordReader
-                  key={model?.id}
-                  record={model}
-                  traceId={trace.id}
-                  onReference={refer}
-                  notify={notify}
-                />
-                {inspected === "H4" && (
-                  <section>
-                    <h3>执行原文（限{inv.location?.label??`步骤 ${inv.loop}`}）</h3>
-                    {relatedTools.length === 0 && (
-                      <Notice tone="info">
-                        当前定位位置没有关联执行记录，请查看原始记录或补充相关资料。
-                      </Notice>
-                    )}
-                    {relatedTools.map((o) => (
-                      <details key={o.id}>
-                        <summary>
-                          {o.name} · {o.id}
-                        </summary>
-                        <RecordReader
-                          record={o}
-                          traceId={trace.id}
-                          onReference={refer}
-                          notify={notify}
-                        />
-                      </details>
-                    ))}
-                  </section>
-                )}
-                <h3>已引用 {inv.references?.length ?? 0}</h3>
-                {inv.references?.map((r) => (
-                  <code className="pt-ref" key={r.path}>
+      {surface.trail.length > 1 && (
+      <nav className="pt-desk-trail" aria-label="已走路径">
+        {surface.trail.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            aria-current={inspected === item.id ? "step" : undefined}
+            title={item.title}
+            onClick={() => pick(item.id)}
+          >
+            <strong>{item.title}</strong>
+            <small>{trailMark(item)}</small>
+          </button>
+        ))}
+      </nav>
+      )}
+      <div className="pt-desk">
+        <section className="pt-desk-evidence" aria-label="这一节点的原文">
+          {contrast ? <ContrastStrip contrast={contrast} /> : null}
+          {isRoot ? (
+            <InputMaterials items={evidence} />
+          ) : evidenceNode ? (
+            <>
+              <h2>{deskNodeTitle(evidenceNode)}</h2>
+              {evidence.map((item) => (
+              <article key={item.key} className={item.empty ? "pt-desk-card is-empty" : "pt-desk-card"}>
+                <em>{item.label}</em>
+                <pre>{item.text}</pre>
+                {!item.empty && item.sourcePath && (
+                  <button type="button" onClick={() => cite(item)}>
                     <Quote size={12} />
-                    {r.path}
-                  </code>
-                ))}
-              </>
-            ) : tab === "path" ? (
-              <div className="pt-path-list">
-                {result.path.length ? (
-                  result.path.map((p, i) => (
-                    <button key={p.id} onClick={() => pick(p.id)}>
-                      <span>{i + 1}</span>
-                      <div>
-                        <strong>
-                          {p.id} · {labels[p.answer]}
-                        </strong>
-                        <p>
-                          {p.id === "D1"
-                            ? "核对模型输入三标准"
-                            : inv.decisionNotes[p.id]}
-                        </p>
-                      </div>
-                    </button>
-                  ))
-                ) : (
-                  <p>先提交D1的三标准判断。</p>
-                )}
-                {result.candidate && (
-                  <strong>
-                    候选：{objectById(result.candidate).name} · 尚待验证
-                  </strong>
-                )}
-              </div>
-            ) : outcome ? (
-              <>
-                <h2>{objectById(inspected).name}</h2>
-                <p>{objectById(inspected).definition}</p>
-                {result.candidate === inspected ? (
-                  <>
-                    <Notice>
-                      这是基于当前人工判断形成的候选，需要验证后才能确认。
-                    </Notice>
-                    <label className="pt-field">
-                      验证计划
-                      <textarea
-                        aria-label="验证计划"
-                        value={inv.verification}
-                        onChange={(e) =>
-                          update({ verification: e.target.value })
-                        }
-                      />
-                    </label>
-                    <Button
-                      onClick={() => {
-                        update({ stage: 4 });
-                        go("/findings/" + inv.id);
-                      }}
-                    >
-                      保存记录，安排验证
-                      <ArrowRight size={14} />
-                    </Button>
-                  </>
-                ) : (
-                  <Notice>
-                    路线预览：请先完成当前节点 {current}，再确认能否进入此分支。
-                  </Notice>
-                )}
-              </>
-            ) : (
-              <>
-                <h2>{isRoot ? "模型输入满足三个标准吗？" : node?.title}</h2>
-                <p>
-                  {isRoot
-                    ? "对照实际输入，逐项核对齐全、精准、一致。"
-                    : node?.description}
-                </p>
-                {!editable && (
-                  <Notice>此节点尚未到达。预览不会改变当前路线。</Notice>
-                )}
-                <div className="pt-evidence-strip">
-                  <span>实际模型输入 · {messages.length} 条消息</span>
-                  <button onClick={() => setTab("source")}>
-                    查看原文与引用
-                    <ArrowRight size={12} />
+                    引用
                   </button>
-                </div>
-                {isRoot ? (
-                  criteria.map((c) => (
-                    <fieldset
-                      className="pt-criterion"
-                      key={c.id}
-                      disabled={!editable}
-                    >
-                      <legend>{c.name}</legend>
-                      <p>{c.question}</p>
-                      <VerdictOptions
-                        value={rootDraft[c.id]}
-                        label={c.name + "判断"}
-                        onChange={(value) => {
-                          update({
-                            practice: {
-                              ...practice,
-                              criteriaDraft: { ...rootDraft, [c.id]: value },
-                              criteriaNotes: rootNotes,
-                            },
-                          });
-                          setError("");
-                        }}
-                      />
-                      <textarea
-                        aria-label={c.name + "依据"}
-                        placeholder="判断依据，或还需要补充什么"
-                        value={rootNotes[c.id]}
-                        onChange={(e) =>
-                          update({
-                            practice: {
-                              ...practice,
-                              criteriaDraft: rootDraft,
-                              criteriaNotes: {
-                                ...rootNotes,
-                                [c.id]: e.target.value,
-                              },
-                            },
-                          })
-                        }
-                      />
-                    </fieldset>
-                  ))
-                ) : (
-                  <fieldset className="pt-node-question" disabled={!editable}>
-                    <legend className="sr-only">{node?.title}</legend>
-                    <div role="radiogroup" aria-label="节点判断">
-                      {(
-                        [
-                          "yes",
-                          "no",
-                          ...(node?.na ? ["na"] : []),
-                          "unknown",
-                        ] as Answer[]
-                      ).map((answer) => (
-                        <label
-                          key={answer}
-                          className={draft === answer ? "chosen" : ""}
-                        >
-                          <input
-                            type="radio"
-                            name={"decision-" + inspected}
-                            checked={draft === answer}
-                            onChange={() => {
-                              update({
-                                practice: {
-                                  ...practice,
-                                  drafts: {
-                                    ...practice.drafts,
-                                    [inspected]: answer,
-                                  },
-                                },
-                              });
-                              setError("");
-                            }}
-                          />
-                          {labels[answer]}
-                        </label>
-                      ))}
-                    </div>
-                    <label className="pt-field">
-                      判断依据 / 待补信息
-                      <textarea
-                        aria-label="判断依据 / 待补信息"
-                        value={note}
-                        onChange={(e) =>
-                          update({
-                            practice: {
-                              ...practice,
-                              draftNotes: {
-                                ...practice.draftNotes,
-                                [inspected]: e.target.value,
-                              },
-                            },
-                          })
-                        }
-                      />
-                    </label>
-                  </fieldset>
                 )}
-                {error && (
-                  <p className="pt-inline-error" role="alert">
-                    {error}
-                  </p>
-                )}
-                {editable && (
-                  <Button onClick={submit}>
-                    提交判断，更新路径
+              </article>
+              ))}
+            </>
+          ) : (
+            <p className="pt-desk-note">候选对象不另附原文。点上面已答的节点，可以回看当时的材料。</p>
+          )}
+          {model && evidenceNode && evidenceNode !== "H4" && evidenceNode !== "E1" && (
+            <details className="pt-desk-raw">
+              <summary>查看这条调用的原始记录</summary>
+              <RecordReader
+                key={model.id + evidenceNode}
+                record={model}
+                traceId={trace.id}
+                onReference={refer}
+                notify={notify}
+              />
+            </details>
+          )}
+        </section>
+        <section className="pt-desk-judge" aria-label="这一节点的判断">
+          {outcome ? (
+            <>
+              <h2>{objectById(inspected).name}</h2>
+              <p>{objectById(inspected).definition}</p>
+              {surface.candidateId === inspected ? (
+                <>
+                  <Notice>这是基于当前人工判断形成的候选，需要验证后才能确认。</Notice>
+                  <label className="pt-field">
+                    验证计划
+                    <textarea
+                      aria-label="验证计划"
+                      value={inv.verification}
+                      onChange={(event) => update({ verification: event.target.value })}
+                    />
+                  </label>
+                  <Button
+                    onClick={() => {
+                      update({ stage: 4 });
+                      go("/findings/" + inv.id);
+                    }}
+                  >
+                    保存记录，安排验证
                     <ArrowRight size={14} />
                   </Button>
-                )}
-                <p className="pt-llm">
-                  <Sparkles size={13} />
-                  LLM 辅助未接入，请根据原文判断。
+                </>
+              ) : (
+                <Notice>先完成当前节点，再确认能否进入这个对象。</Notice>
+              )}
+            </>
+          ) : (
+            <>
+              <h2>{isRoot ? "三个标准" : node?.title}</h2>
+              {node?.description && !isRoot ? <p className="pt-desk-note">{node.description}</p> : null}
+              {!editable && <Notice>此节点尚未到达。预览不会改变当前路线。</Notice>}
+              {isRoot ? (
+                criteria.map((item) => (
+                  <fieldset className="pt-criterion" key={item.id} disabled={!editable}>
+                    <legend>{item.name}</legend>
+                    <p>{item.question}</p>
+                    <VerdictOptions
+                      value={rootDraft[item.id]}
+                      label={item.name + "判断"}
+                      onChange={(value) => {
+                        update({
+                          practice: {
+                            ...practice,
+                            criteriaDraft: { ...rootDraft, [item.id]: value },
+                            criteriaNotes: rootNotes,
+                          },
+                        });
+                        setError("");
+                      }}
+                    />
+                    <textarea
+                      aria-label={item.name + "依据"}
+                      placeholder="判断依据，或还需要补充什么"
+                      value={rootNotes[item.id] ?? ""}
+                      onChange={(event) =>
+                        update({
+                          practice: {
+                            ...practice,
+                            criteriaDraft: rootDraft,
+                            criteriaNotes: { ...rootNotes, [item.id]: event.target.value },
+                          },
+                        })
+                      }
+                    />
+                  </fieldset>
+                ))
+              ) : (
+                <fieldset className="pt-node-question" disabled={!editable}>
+                  <legend className="sr-only">{node?.title}</legend>
+                  <div role="radiogroup" aria-label="节点判断">
+                    {(["yes", "no", ...(node?.na ? ["na"] : []), "unknown"] as Answer[]).map((answer) => (
+                      <label key={answer} className={draft === answer ? "chosen" : ""}>
+                        <input
+                          type="radio"
+                          name={"decision-" + inspected}
+                          checked={draft === answer}
+                          onChange={() => {
+                            update({
+                              practice: {
+                                ...practice,
+                                drafts: { ...practice.drafts, [inspected]: answer },
+                              },
+                            });
+                            setError("");
+                          }}
+                        />
+                        {labels[answer]}
+                      </label>
+                    ))}
+                  </div>
+                  <label className="pt-field">
+                    判断依据 / 待补信息
+                    <textarea
+                      aria-label="判断依据 / 待补信息"
+                      value={note}
+                      onChange={(event) =>
+                        update({
+                          practice: {
+                            ...practice,
+                            draftNotes: { ...practice.draftNotes, [inspected]: event.target.value },
+                          },
+                        })
+                      }
+                    />
+                  </label>
+                </fieldset>
+              )}
+              {error && (
+                <p className="pt-inline-error" role="alert">
+                  {error}
                 </p>
-              </>
-            )}
-          </div>
-        </aside>
+              )}
+              {editable && (
+                <Button onClick={submit}>
+                  提交这一节点
+                  <ArrowRight size={14} />
+                </Button>
+              )}
+              <p className="pt-llm">
+                <Sparkles size={13} />
+                LLM 辅助未接入，请根据原文判断。
+              </p>
+            </>
+          )}
+        </section>
       </div>
+      <Modal
+        open={routeOpen}
+        onOpenChange={setRouteOpen}
+        title="完整决策路径"
+        description="只读查看。提交判断仍在当前页面。"
+      >
+        <div className="pt-route-map">
+          <DecisionDiagram
+            current={surface.nodeId ?? undefined}
+            selected={surface.trail.map((item) => item.id)}
+            answers={activeAnswers}
+            candidate={surface.candidateId}
+            inspected={inspected}
+            compact
+          />
+        </div>
+      </Modal>
     </section>
   );
 }

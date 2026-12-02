@@ -178,72 +178,17 @@ export function stepsFor(trace: RealTrace, inv: Investigation) {
   });
 }
 export function associatedModels(trace: RealTrace, inv: Investigation) {
-  const scoped=scopedLocation(trace,inv);
-  if(scoped){trace=scoped.trace;inv=scoped.inv;}
-  if(inv.location)return [];
-  const steps = stepsFor(trace, inv),
-    step = steps.find((s) => s.loop.index === inv.loop);
+  const scoped = scopedLocation(trace, inv);
+  if (scoped) {
+    trace = scoped.trace;
+    inv = scoped.inv;
+  }
+  if (inv.location) return [];
+  const step = stepsFor(trace, inv).find((s) => s.loop.index === inv.loop);
   if (!step) return [];
-  // 本步动作产生的 tool_call_id 集合（动作输出 + LangChain ToolMessage 输入两种形态都收）。
-  const calls = new Set<string>();
-  const collectCallId = (m: Record<string, unknown>) => {
-    const id =
-      m.tool_call_id ??
-      (m.kwargs as Record<string, unknown> | undefined)?.tool_call_id;
-    if (typeof id === "string" && id) calls.add(id);
-  };
-  for (const action of step.actions) {
-    for (const m of messagesOf(action.output) ?? []) collectCallId(m);
-    if (action.output && typeof action.output === "object")
-      collectCallId(action.output as Record<string, unknown>);
-    if (action.input && typeof action.input === "object")
-      collectCallId(action.input as Record<string, unknown>);
-  }
-  const receivesFeedback = (model: Observation) =>
-    (messagesOf(model.input) ?? []).some((m) =>
-      calls.has(
-        String(
-          m.tool_call_id ??
-            (m.kwargs as Record<string, unknown> | undefined)?.tool_call_id ??
-            "",
-        ),
-      ),
-    );
-  // 规则1：语义树存在时，D1候选=本步决策调用 + 同段后续接收本步动作反馈的调用；
-  // 子agent的决策不混入父步骤，通过跳转线索下钻。
-  if (step.semanticStep) {
-    const byId = new Map(trace.observations.map((o) => [o.id, o]));
-    const own = step.semanticStep.modelIds
-      .map((id) => byId.get(id))
-      .filter((o): o is Observation => !!o)
-      .map((model) => ({ model, step: inv.loop, own: true }));
-    const ownIds = new Set(own.map((item) => item.model.id));
-    const followers = steps
-      .filter(
-        (s) =>
-          s.loop.index > inv.loop &&
-          s.semanticStep &&
-          s.loop.owner === step.loop.owner,
-      )
-      .flatMap((s) =>
-        s.models
-          .filter((model) => !ownIds.has(model.id) && receivesFeedback(model))
-          .map((model) => ({ model, step: s.loop.index, own: false })),
-      );
-    return [...own, ...followers];
-  }
-  return steps
-    .flatMap((s) =>
-      s.models.map((model) => ({
-        model,
-        step: s.loop.index,
-        own: s.loop.index === inv.loop,
-      })),
-    )
-    .filter(
-      (item) =>
-        item.own || (item.step > inv.loop && receivesFeedback(item.model)),
-    );
+  // 选中哪一步，就只核对这一步自己的模型调用。后续步骤即使收到本步返回，也不进入候选。
+  // 子 agent 的决策不混入父步骤，通过跳转线索下钻。
+  return step.models.map((model) => ({ model, step: inv.loop, own: true }));
 }
 // —— C 跨trace关联线索 ——
 // 同Session的其他运行按时间升序作为对照候选；已加入对照的不再推荐。

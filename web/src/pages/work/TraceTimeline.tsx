@@ -11,7 +11,17 @@ import type {
   WorkspacePosition,
   WorkspaceSegment,
 } from "../../../../shared/trace-workspace.mjs";
-import { callName, toolCalls } from "../../../../shared/trace-workspace.mjs";
+import {
+  actualOutputText,
+  callName,
+  toolCalls,
+} from "../../../../shared/trace-workspace.mjs";
+import type { AssistStepSummary } from "../../../../shared/assist-locate-step.mjs";
+import {
+  normalizeLocateIssue,
+  readAssistIssue,
+  writeAssistIssue,
+} from "../../../../shared/assist-locate-step.mjs";
 import { workspaceFor } from "../../domain/workspace";
 import {
   associatedModels,
@@ -20,8 +30,8 @@ import {
   resetDecisions,
 } from "../../domain/practice";
 import { localTime, recordText } from "../../api/realData";
-import { Button, Notice, Segments, VerdictOptions } from "../../components/ui";
-import { ScopeLink, TraceStepDetails } from "./TraceStepDetails";
+import { Button, Notice } from "../../components/ui";
+import { ScopeLink, StatusBadge, TraceStepDetails, stepProblems } from "./TraceStepDetails";
 import {
   TraceWorkspaceDrawer,
   type WorkspaceDrawer,
@@ -29,6 +39,7 @@ import {
 import type { Reference } from "./RecordReader";
 import { DataSourceSwitch } from "../../app/DataSourceSwitch";
 import { PracticeHistory } from "./PracticeDrawer";
+import { TraceAssistLocate } from "./TraceAssistLocate";
 import "../../styles/trace-timeline.css";
 
 type Props = {
@@ -73,14 +84,29 @@ export function TraceTimeline({
   const [error, setError] = useState(""),
     [copied, setCopied] = useState(false),
     [drawer, setDrawer] = useState<WorkspaceDrawer | null>(null),
-    [search, setSearch] = useState<{
-      ids: string[];
-      keys: string[];
-      fields: Record<string, string>;
+    [assistPickKey, setAssistPickKey] = useState(""),
+    [assistPickReason, setAssistPickReason] = useState(""),
+    [assistIssueLive, setAssistIssueLive] = useState(""),
+    [assistReasonTip, setAssistReasonTip] = useState<{
+      text: string;
+      left: number;
+      top: number;
     } | null>(null);
   const listRef = useRef<HTMLDivElement>(null),
     detailRef = useRef<HTMLElement>(null),
     scrolls = useRef(new Map<string, number>());
+  const assistSteps = useMemo(
+    () => buildAssistSteps(scope?.steps ?? data.mainSteps, data.byId),
+    [scope, data.mainSteps, data.byId],
+  );
+  useLayoutEffect(() => {
+    setAssistPickKey("");
+    setAssistPickReason("");
+    setAssistReasonTip(null);
+    setAssistIssueLive(
+      readAssistIssue(window.localStorage, trace.sessionId || ""),
+    );
+  }, [trace.id, trace.sessionId]);
   const scopeId = path.map((entry) => entry.id).join("/") || "trace";
   useLayoutEffect(() => {
     if (listRef.current)
@@ -119,7 +145,20 @@ export function TraceTimeline({
       emptyCheck()
     );
   }
+  /** 全流程只认这一处：辅助定位写过的「问题与预期」，或排查记录里已有的。 */
+  function problemBrief() {
+    return (
+      normalizeLocateIssue(assistIssueLive) ||
+      normalizeLocateIssue(inv.expected) ||
+      normalizeLocateIssue(inv.symptom) ||
+      readAssistIssue(window.localStorage, trace.sessionId || "") ||
+      ""
+    );
+  }
   const check = checking ? checkFor(checking) : emptyCheck();
+  const checkBrief =
+    normalizeLocateIssue(check.expected) ||
+    (checking ? problemBrief() : "");
   function writeCheck(change: Partial<StepCheck>) {
     if (checking)
       patch({
@@ -193,12 +232,33 @@ export function TraceTimeline({
   }
   function start(key = selected) {
     setModelChoice("");
+    setError("");
+    const existing = checkFor(key);
+    const brief =
+      normalizeLocateIssue(existing.expected) || problemBrief() || existing.expected;
+    // 「从此处开始核对」= 确认当前步为偏差候选；问题与预期沿用前面已填内容，不再另开两套字段。
+    const nextCheck: StepCheck = {
+      ...existing,
+      verdict: existing.verdict === "unknown" ? "unknown" : "no",
+      expected: brief,
+      note:
+        normalizeLocateIssue(existing.note) ||
+        (assistPickKey === key ? normalizeLocateIssue(assistPickReason) : "") ||
+        brief,
+    };
     nav(
       { checking: key, selected: key, checkingScope: path },
       {
         stage: 1,
         sourceVersion: trace.source.version,
         sourceFingerprint: trace.source.fingerprint,
+        practice: {
+          ...practice,
+          stepChecks: {
+            ...practice.stepChecks,
+            [key]: nextCheck,
+          },
+        },
       },
     );
     requestAnimationFrame(() =>
@@ -220,8 +280,6 @@ export function TraceTimeline({
       update({ references: [...(inv.references ?? []), ref] });
     notify("已添加原文引用");
   }
-  const record = (id: string) =>
-    setDrawer({ kind: "records", ids: [id], title: "实际记录" });
   function names(position: WorkspacePosition) {
     return (
       position.rawName ||
@@ -309,17 +367,37 @@ export function TraceTimeline({
           return (
           <div className="tw-row" key={position.key}>
             <button
+              data-step-key={position.key}
               className={
                 "tw-step " +
                 (selected === position.key ? "selected " : "") +
-                (search?.keys.includes(position.key) ? "matched " : "") +
-                (isAlert(position.key) ? "is-alert" : "")
+                (isAlert(position.key) ? "is-alert " : "") +
+                (assistPickKey === position.key ? "is-assist-pick" : "")
               }
               onClick={() => pick(position.key)}
               aria-pressed={selected === position.key}
             >
               <span className="tw-step-main">
-                <strong>{position.title}</strong>
+                <span className="tw-step-title-row">
+                  <strong>{position.title}</strong>
+                  {assistPickKey === position.key && (
+                    <span
+                      className="tw-assist-pick-tag"
+                      title={assistPickReason || "LLM 推荐优先核对这一步"}
+                      onMouseEnter={(event) => {
+                        const rect = event.currentTarget.getBoundingClientRect();
+                        setAssistReasonTip({
+                          text: assistPickReason || "模型未给出单独理由。",
+                          left: rect.right,
+                          top: rect.top,
+                        });
+                      }}
+                      onMouseLeave={() => setAssistReasonTip(null)}
+                    >
+                      LLM推荐
+                    </span>
+                  )}
+                </span>
                 {showSkill && (
                   <span
                     className="tw-skill"
@@ -361,57 +439,6 @@ export function TraceTimeline({
       </div>
     );
   }
-  function find() {
-    const query = inv.keyword.trim().toLowerCase();
-    if (!query) {
-      setError("先输入关键词。");
-      return;
-    }
-    const fields: Record<string, string> = {},
-      ids = trace.observations
-        .filter((observation) => {
-          const values =
-            timeline.searchScope === "full"
-              ? {
-                  名称: observation.name,
-                  输入: recordText(observation.input),
-                  输出: recordText(observation.output),
-                  状态: observation.statusMessage,
-                }
-              : {
-                  记录名称: observation.name,
-                  调用名称: [...data.positions.values()]
-                    .flatMap((position) =>
-                      (position.executions ?? [])
-                        .filter((e) => e.recordId === observation.id)
-                        .map((e) => e.name),
-                    )
-                    .concat(
-                      observation.type === "GENERATION"
-                        ? toolCalls(observation.output).map(callName)
-                        : [],
-                    )
-                    .join(" "),
-                };
-          const hits = Object.entries(values)
-            .filter(([, value]) =>
-              String(value ?? "")
-                .toLowerCase()
-                .includes(query),
-            )
-            .map(([name]) => name);
-          if (hits.length) fields[observation.id] = hits.join("、");
-          return hits.length;
-        })
-        .map((observation) => observation.id);
-    setSearch({
-      ids,
-      fields,
-      keys: [...data.positions.values()]
-        .filter((position) => position.ids.some((id) => ids.includes(id)))
-        .map((position) => position.key),
-    });
-  }
   const location = checkingItem
     ? {
         key: checkingItem.key,
@@ -433,15 +460,6 @@ export function TraceTimeline({
       : modelOptions.find((option) => option.model.id === modelChoice)?.model;
   function confirm() {
     if (!checkingItem) return;
-    if (check.verdict === "yes") {
-      const order = scope
-          ? scope.steps.map((step) => step.key)
-          : data.mainOrder,
-        next = order[order.indexOf(checkingItem.key) + 1];
-      if (next) nav({ selected: next, checking: next, checkingScope: path });
-      else notify("已核对到本运行段末尾，可返回相关位置继续。");
-      return;
-    }
     if (check.verdict === "unknown") {
       if (!check.missing.trim()) {
         setError("说明还缺少哪些信息。");
@@ -451,19 +469,27 @@ export function TraceTimeline({
       notify("已保存信息缺口");
       return;
     }
-    if (
-      check.verdict !== "no" ||
-      !check.expected.trim() ||
-      !check.note.trim()
-    ) {
-      setError("请补充预期结果和实际偏差。");
+    const brief =
+      normalizeLocateIssue(check.expected) || problemBrief();
+    if (!brief) {
+      setError("先写清问题与预期（辅助定位里填一次即可）。");
       return;
     }
-    if (modelOptions.length && !chosen) {
-      setError("选择后续要核对的模型调用。");
+    if (modelOptions.length > 1 && !chosen) {
+      setError("选择这一步要核对的模型调用。");
       return;
     }
+    writeAssistIssue(window.localStorage, {
+      sessionId: trace.sessionId || "",
+      issue: brief,
+    });
     const entry = chosen ? "D1" : "H4";
+    const stepNote =
+      normalizeLocateIssue(check.note) ||
+      (assistPickKey === checkingItem.key
+        ? normalizeLocateIssue(assistPickReason)
+        : "") ||
+      brief;
     update({
       ...resetDecisions(inv, "确认" + label(checkingItem)),
       stage: entry === "H4" ? 3 : 2,
@@ -477,8 +503,8 @@ export function TraceTimeline({
       location: { key: checkingItem.key, label: label(checkingItem), entry },
       modelObservationId: chosen?.id,
       observationId: chosen?.id ?? checkingItem.ids[0],
-      expected: check.expected,
-      symptom: check.note,
+      expected: brief,
+      symptom: stepNote,
       mappingConfirmed: true,
       reviewRequired: false,
       sourceVersion: trace.source.version,
@@ -506,13 +532,6 @@ export function TraceTimeline({
       practice: { pane: "inspect", scope: "all", stepChecks: {} },
     });
   }
-  const method = inv.method;
-  const methodNote =
-    method === "status"
-      ? alertIds.size
-        ? `已标出 ${alertIds.size} 个异常步骤。输入已经异常，就回查上游。`
-        : "无异常记录。不符预期时改用关键词或从头对比。"
-      : "预期内就继续；输入异常回查上游，否则标候选。";
   const sessionQuery =
     "/cases?" +
     new URLSearchParams(
@@ -561,55 +580,6 @@ export function TraceTimeline({
           </div>
         </nav>
         <h1 className="sr-only">运行拆解与定位</h1>
-        <div className="tw-summary">
-          <div className="pt-trace-facts">
-            <span className="pt-fact-id">
-              <code title={trace.id}>{trace.id.slice(0, 12)}…</code>
-              <button
-                type="button"
-                aria-label="复制Trace ID"
-                title="复制完整Trace ID"
-                onClick={() => {
-                  navigator.clipboard
-                    ?.writeText(trace.id)
-                    .then(() => setCopied(true))
-                    .catch(() => setCopied(false));
-                }}
-              >
-                <Copy size={11} />
-              </button>
-              {copied && (
-                <span role="status" className="pt-copy-tip">
-                  已复制
-                </span>
-              )}
-            </span>
-            <span>{localTime(trace.startTime, true)}</span>
-            <span>
-              耗时{" "}
-              {trace.duration == null
-                ? "未记录"
-                : trace.duration.toFixed(3) + " s"}
-            </span>
-            <span>
-              {data.mainSteps.length} 步 · {data.toolCount} 次工具调用
-            </span>
-            <button
-              onClick={() =>
-                setDrawer({
-                  kind: "records",
-                  ids: trace.observations.map((o) => o.id),
-                  title: "全部观测记录",
-                })
-              }
-            >
-              {trace.observations.length} 个埋点
-            </button>
-            <button onClick={() => setDrawer({ kind: "mapping" })}>
-              拆解依据
-            </button>
-          </div>
-        </div>
       </header>
       {stale || inv.reviewRequired ? (
         <Notice tone="warning">
@@ -639,87 +609,77 @@ export function TraceTimeline({
                   {scope ? "← 返回上层" : "定位当前步骤"}
                 </button>
               </header>
-              <div className="tw-methods">
-                <Segments
-                  label="定位入口"
-                  value={method}
-                  onChange={(value) => {
-                    const next = value as "keyword" | "status" | "compare";
-                    update({ method: next });
-                    if (next === "compare") pick("input");
-                  }}
-                  items={[
-                    { id: "keyword", label: "关键词" },
-                    { id: "status", label: "异常状态" },
-                    { id: "compare", label: "从头对比" },
-                  ]}
-                />
-              </div>
-              <div className="tw-method-slot">
-                {method === "keyword" ? (
-                  <form
-                    className="tw-search"
-                    onSubmit={(event) => {
-                      event.preventDefault();
-                      find();
-                    }}
-                  >
-                    <input
-                      aria-label="关键词"
-                      value={inv.keyword}
-                      onChange={(event) =>
-                        update({ keyword: event.target.value })
-                      }
-                      placeholder="搜索工具、节点或关键词"
-                    />
-                    <select
-                      aria-label="搜索范围"
-                      value={timeline.searchScope ?? "execution"}
-                      onChange={(event) =>
-                        nav({
-                          searchScope: event.target.value as "execution" | "full",
-                        })
-                      }
-                    >
-                      <option value="execution">执行名称</option>
-                      <option value="full">输入输出全文</option>
-                    </select>
-                    <Button variant="secondary">查找</Button>
-                  </form>
-                ) : (
-                  <p className="tw-method-note" title={methodNote}>
-                    {methodNote}
-                  </p>
-                )}
-              </div>
-              {method === "keyword" && search && (
-                <div className="tw-hits">
-                  <span>{search.ids.length} 条记录命中；命中不等于异常</span>
-                  {search.keys.map((key) => (
-                    <button type="button" key={key} onClick={() => pick(key)}>
-                      {label(data.positions.get(key))}
-                    </button>
-                  ))}
-                  {search.ids.length > 0 && (
+              <p className="pt-rail-line">
+                <span className="pt-rail-facts">
+                  <span className="pt-fact-id">
+                    <code title={trace.id}>{trace.id.slice(0, 12)}…</code>
                     <button
                       type="button"
-                      onClick={() =>
-                        setDrawer({
-                          kind: "records",
-                          ids: search.ids,
-                          title:
-                            "关键词命中原文 · " +
-                            [...new Set(Object.values(search.fields))].join(
-                              "、",
-                            ),
-                        })
-                      }
+                      aria-label="复制Trace ID"
+                      title="复制完整Trace ID"
+                      onClick={() => {
+                        navigator.clipboard
+                          ?.writeText(trace.id)
+                          .then(() => setCopied(true))
+                          .catch(() => setCopied(false));
+                      }}
                     >
-                      命中原文
+                      <Copy size={11} />
                     </button>
-                  )}
-                </div>
-              )}
+                    {copied && (
+                      <span role="status" className="pt-copy-tip">
+                        已复制
+                      </span>
+                    )}
+                  </span>
+                  <span>{localTime(trace.startTime, true)}</span>
+                  <span>
+                    耗时{" "}
+                    {trace.duration == null
+                      ? "未记录"
+                      : trace.duration.toFixed(3) + " s"}
+                  </span>
+                  <span>{data.mainSteps.length} 步</span>
+                  <span>{data.toolCount} 次工具</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setDrawer({
+                      kind: "records",
+                      ids: trace.observations.map((o) => o.id),
+                      title: "全部观测记录",
+                    })
+                  }
+                >
+                  {trace.observations.length} 个埋点
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDrawer({ kind: "mapping" })}
+                >
+                  拆解依据
+                </button>
+              </p>
+              <TraceAssistLocate
+                traceId={trace.id}
+                sessionId={trace.sessionId || ""}
+                steps={assistSteps}
+                requestPreview={clipLine(String(trace.input ?? ""), 160, "")}
+                outputPreview={clipLine(String(trace.output ?? ""), 160, "")}
+                onIssueChange={setAssistIssueLive}
+                onRecommendStep={({ positionKey, reason }) => {
+                  setAssistPickKey(positionKey);
+                  setAssistPickReason(reason);
+                  pick(positionKey);
+                  requestAnimationFrame(() => {
+                    const node = listRef.current?.querySelector(
+                      `[data-step-key="${CSS.escape(positionKey)}"]`,
+                    ) as HTMLElement | null;
+                    node?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+                  });
+                }}
+              />
               {scope && (
                 <div className="tw-scope-path">
                   <button
@@ -748,11 +708,7 @@ export function TraceTimeline({
                   scrolls.current.set(scopeId, event.currentTarget.scrollTop)
                 }
               >
-                <div
-                  className={
-                    "tw-rail" + (method === "status" ? " is-status" : "")
-                  }
-                >
+                <div className="tw-rail">
                 {scope ? (
                   segment(scope, false)
                 ) : (
@@ -811,6 +767,16 @@ export function TraceTimeline({
                           ? "Trace 边界"
                           : `${item.kind === "flow-step" ? "Workflow" : "Agent 决策"} · ${seconds(item)}`}
                       </span>
+                      {item.kind !== "boundary" && (
+                        <StatusBadge
+                          problems={stepProblems(
+                            item,
+                            item.models[0],
+                            data.byId.get(item.source?.containerId ?? ""),
+                            data.byId,
+                          )}
+                        />
+                      )}
                       {badge(item.key)}
                     </div>
                   </header>
@@ -829,70 +795,65 @@ export function TraceTimeline({
                     )}
                     <TraceStepDetails
                       item={item}
+                      byId={data.byId}
                       nodeRecord={data.byId.get(item.source?.containerId ?? "")}
                       traceInput={trace.input}
                       traceOutput={trace.output}
-                      modelChoice={timeline.modelChoices?.[item.key]}
-                      onModel={(id) =>
-                        nav({
-                          modelChoices: {
-                            ...timeline.modelChoices,
-                            [item.key]: id,
-                          },
-                        })
-                      }
                       onContext={(model) =>
                         setDrawer({ kind: "context", model })
                       }
-                      onRecord={record}
                       onEnter={enter}
                     />
                     {checking === selected && (
                       <section className="tw-check">
-                        <h3>对照预期核对</h3>
-                        <label>
-                          预期结果
-                          <textarea
-                            aria-label="预期结果"
-                            value={check.expected}
-                            onChange={(event) =>
-                              writeCheck({ expected: event.target.value })
-                            }
-                            placeholder="必要时补充这里应该收到或产出什么"
-                          />
-                        </label>
-                        <VerdictOptions
-                          value={check.verdict}
-                          onChange={(verdict) => writeCheck({ verdict })}
-                          labels={["符合预期", "存在偏差", "证据不足"]}
-                        />
-                        {check.verdict === "no" && (
+                        <h3>确认这里是偏差起点</h3>
+                        <p className="tw-check-hint">
+                          问题与预期只在辅助定位填一次；这里只确认候选位置。
+                        </p>
+                        {checkBrief ? (
+                          <p className="tw-check-expected">
+                            <span>问题与预期</span>
+                            <em title={checkBrief}>{checkBrief}</em>
+                          </p>
+                        ) : (
                           <label>
-                            实际与预期的偏差
+                            问题与预期
                             <textarea
-                              aria-label="实际偏差"
-                              value={check.note}
-                              onChange={(event) =>
-                                writeCheck({ note: event.target.value })
-                              }
+                              aria-label="问题与预期"
+                              rows={2}
+                              value={check.expected}
+                              onChange={(event) => {
+                                const value = event.target.value;
+                                writeCheck({ expected: value });
+                                const text = normalizeLocateIssue(value);
+                                if (text) {
+                                  writeAssistIssue(window.localStorage, {
+                                    sessionId: trace.sessionId || "",
+                                    issue: text,
+                                  });
+                                  setAssistIssueLive(text);
+                                }
+                              }}
+                              placeholder="哪里不对，期望怎样（左上辅助定位未填时，才在这里补）"
                             />
                           </label>
                         )}
-                        {check.verdict === "unknown" && (
+                        {check.verdict === "unknown" ? (
                           <label>
                             缺少的信息
                             <textarea
                               aria-label="缺少的信息"
+                              rows={2}
                               value={check.missing}
                               onChange={(event) =>
                                 writeCheck({ missing: event.target.value })
                               }
                             />
                           </label>
-                        )}
-                        {check.verdict === "no" && modelOptions.length > 0 && (
+                        ) : null}
+                        {check.verdict !== "unknown" && modelOptions.length > 1 && (
                           <label>
-                            后续核对哪个模型调用
+                            这一步有多次模型调用
                             <select
                               aria-label="关联模型调用"
                               value={chosen?.id ?? ""}
@@ -900,23 +861,20 @@ export function TraceTimeline({
                                 setModelChoice(event.target.value)
                               }
                             >
-                              <option value="">请选择实际调用</option>
+                              <option value="">请选择这一步的调用</option>
                               {modelOptions.map((option) => (
                                 <option
                                   key={option.model.id}
                                   value={option.model.id}
                                 >
-                                  {option.own
-                                    ? "本步"
-                                    : "接收本步返回的步骤 " + option.step}{" "}
-                                  · {option.model.name} ·{" "}
+                                  {option.model.name} ·{" "}
                                   {option.model.id.slice(0, 8)}
                                 </option>
                               ))}
                             </select>
                           </label>
                         )}
-                        {check.verdict === "no" && !modelOptions.length && (
+                        {check.verdict !== "unknown" && !modelOptions.length && (
                           <p>
                             当前没有关联决策模型，确认后直接检查执行与流程，不填写模型输入三标准。
                           </p>
@@ -928,13 +886,29 @@ export function TraceTimeline({
                           >
                             收起核对
                           </Button>
-                          <Button disabled={!check.verdict} onClick={confirm}>
-                            {check.verdict === "yes"
-                              ? "继续下一个位置"
-                              : check.verdict === "unknown"
-                                ? "记录缺口"
-                                : "确认候选位置"}
-                          </Button>
+                          {check.verdict === "unknown" ? (
+                            <>
+                              <button
+                                type="button"
+                                className="text-button"
+                                onClick={() => writeCheck({ verdict: "no" })}
+                              >
+                                改回确认偏差
+                              </button>
+                              <Button onClick={confirm}>记录缺口</Button>
+                            </>
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                className="text-button"
+                                onClick={() => writeCheck({ verdict: "unknown" })}
+                              >
+                                改记证据不足
+                              </button>
+                              <Button onClick={confirm}>确认候选位置</Button>
+                            </>
+                          )}
                         </div>
                         {error && <p role="alert">{error}</p>}
                       </section>
@@ -983,9 +957,61 @@ export function TraceTimeline({
         onReference={refer}
         notify={notify}
       />
+      {assistReasonTip && (
+        <div
+          className="tw-assist-reason-float"
+          role="tooltip"
+          style={{ left: assistReasonTip.left, top: assistReasonTip.top }}
+        >
+          {assistReasonTip.text}
+        </div>
+      )}
     </main>
   );
 }
+
+function buildAssistSteps(
+  steps: WorkspacePosition[],
+  byId: Map<string, { level?: string; name?: string }>,
+): AssistStepSummary[] {
+  return steps.map((step, index) => {
+    const start = Date.parse(step.source?.startTime);
+    const end = Date.parse(step.source?.endTime ?? "");
+    const durationMs =
+      Number.isFinite(start) && Number.isFinite(end) && end >= start
+        ? end - start
+        : null;
+    const toolNames = (step.executions ?? [])
+      .map((execution) => execution.name)
+      .filter(Boolean);
+    const textPreview = actualOutputText(step.models?.[0]).trim();
+    const handoffPreview = (step.executions ?? [])
+      .map((execution) => {
+        const value = execution.record
+          ? recordText(execution.record.output)
+          : "";
+        return String(value || "").replace(/\s+/g, " ").trim();
+      })
+      .filter(Boolean)
+      .join(" | ");
+    const errorCount = (step.ids ?? []).filter((id) => {
+      const level = byId.get(id)?.level;
+      return level === "ERROR" || level === "WARNING";
+    }).length;
+    return {
+      index: index + 1,
+      positionKey: step.key,
+      kind: String(step.kind ?? ""),
+      name: toolNames[0] || step.rawName || step.title || `步骤 ${index + 1}`,
+      durationMs,
+      errorCount,
+      toolNames,
+      textPreview,
+      handoffPreview,
+    };
+  });
+}
+
 function seconds(position: WorkspacePosition) {
   const start = Date.parse(position.source?.startTime),
     end = Date.parse(position.source?.endTime ?? "");
