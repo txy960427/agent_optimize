@@ -1,0 +1,462 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>H2 Prompt 装配 · 左栏设计稿</title>
+<style>
+  :root {
+    --ink: #253043;
+    --muted: #667284;
+    --line: #dce1e8;
+    --soft: #e8edf5;
+    --bg: #f3f5f8;
+    --blue: #2e65d3;
+    --blue-soft: #edf3ff;
+    --green: #1f7a4d;
+    --green-soft: #e7f6ee;
+    --amber: #9a6700;
+    --amber-soft: #fff6e5;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font: 13px/1.55 "Segoe UI", "Microsoft YaHei", sans-serif;
+    color: var(--ink);
+    background: var(--bg);
+  }
+  button { font: inherit; }
+  .page {
+    max-width: 1180px;
+    margin: 0 auto;
+    padding: 18px 20px 40px;
+  }
+  .brief {
+    background: #fff;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 14px 16px;
+    margin-bottom: 14px;
+  }
+  .brief h1 {
+    margin: 0 0 8px;
+    font-size: 16px;
+  }
+  .brief ol {
+    margin: 0;
+    padding-left: 18px;
+    color: var(--muted);
+  }
+  .brief li { margin: 4px 0; }
+  .brief code {
+    font-size: 12px;
+    background: #f3f5f8;
+    padding: 1px 5px;
+    border-radius: 4px;
+  }
+  .desk {
+    display: grid;
+    grid-template-columns: minmax(0, 1.2fr) minmax(280px, 0.8fr);
+    gap: 14px;
+    min-height: 640px;
+  }
+  .pane {
+    background: #fff;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .pane-head {
+    padding: 14px 18px 12px;
+    border-bottom: 1px solid var(--soft);
+  }
+  .pane-head h2 {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 650;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 6px 10px;
+  }
+  .hint {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--muted);
+  }
+  /* 装配结构：标题下、Tab 上 */
+  .assembly {
+    margin: 0;
+    padding: 10px 18px 12px;
+    border-bottom: 1px solid var(--soft);
+    background: #fbfcfe;
+  }
+  .assembly-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 8px;
+  }
+  .assembly-top strong {
+    font-size: 12px;
+    font-weight: 650;
+    color: #31445f;
+  }
+  .spec {
+    font-size: 11px;
+    color: var(--amber);
+    background: var(--amber-soft);
+    border-radius: 999px;
+    padding: 2px 8px;
+    white-space: nowrap;
+  }
+  .flow {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .flow button {
+    border: 1px solid var(--line);
+    background: #fff;
+    border-radius: 7px;
+    padding: 5px 9px;
+    color: #3c4b62;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .flow button[aria-current="true"] {
+    border-color: #b7c9f0;
+    background: var(--blue-soft);
+    color: var(--blue);
+    font-weight: 650;
+  }
+  .flow button .mark {
+    font-size: 10px;
+    border-radius: 999px;
+    padding: 0 5px;
+    line-height: 1.6;
+  }
+  .flow button .mark.yes {
+    background: var(--green-soft);
+    color: var(--green);
+  }
+  .flow button .mark.no {
+    background: #f1f3f6;
+    color: #8a96a8;
+  }
+  .flow .arrow {
+    color: #c3cbd8;
+    font-size: 12px;
+  }
+  .boundary {
+    margin: 8px 0 0;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .tabs {
+    display: flex;
+    gap: 4px;
+    padding: 0 12px;
+    border-bottom: 1px solid #eef1f5;
+    overflow-x: auto;
+    background: #fff;
+  }
+  .tabs button {
+    flex: 0 0 auto;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    background: none;
+    padding: 11px 10px;
+    color: var(--muted);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .tabs button small {
+    font-size: 11px;
+    color: #8a96a8;
+  }
+  .tabs button[data-filled="yes"] small { color: var(--green); }
+  .tabs button[aria-selected="true"] {
+    color: var(--ink);
+    border-bottom-color: var(--blue);
+    font-weight: 650;
+  }
+  .panel {
+    padding: 14px 18px 20px;
+    overflow: auto;
+    flex: 1;
+  }
+  .panel h3 {
+    margin: 0 0 8px;
+    font-size: 13px;
+  }
+  .panel .note {
+    margin: 0 0 12px;
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .block {
+    border: 1px solid #e6ebf2;
+    background: #f7f9fc;
+    border-radius: 8px;
+    padding: 10px 12px;
+    white-space: pre-wrap;
+    font-family: ui-monospace, Consolas, monospace;
+    font-size: 12px;
+    line-height: 1.55;
+    max-height: 280px;
+    overflow: auto;
+  }
+  .catalog {
+    display: grid;
+    gap: 8px;
+  }
+  .catalog article {
+    border: 1px solid #e6ebf2;
+    border-radius: 8px;
+    padding: 10px 12px;
+  }
+  .catalog em {
+    display: block;
+    font-style: normal;
+    color: var(--muted);
+    font-size: 11px;
+    margin-bottom: 4px;
+  }
+  .muted { color: var(--muted); }
+  .side .pane-head { border-bottom: 1px solid var(--soft); }
+  .issue {
+    margin: 0 18px 12px;
+    padding: 10px 12px;
+    background: #f7f9fc;
+    border: 1px solid #e6ebf2;
+    border-radius: 8px;
+  }
+  .q {
+    margin: 12px 18px 8px;
+    font-size: 15px;
+    font-weight: 650;
+  }
+  .choices {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 0 18px 12px;
+  }
+  .choices label {
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    padding: 6px 10px;
+    cursor: pointer;
+  }
+  .choices label.on {
+    border-color: var(--blue);
+    background: var(--blue-soft);
+    color: var(--blue);
+    font-weight: 650;
+  }
+  textarea {
+    width: calc(100% - 36px);
+    margin: 0 18px 12px;
+    min-height: 88px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 10px;
+    resize: vertical;
+  }
+  .submit {
+    margin: 0 18px 18px auto;
+    display: block;
+    border: 0;
+    background: var(--blue);
+    color: #fff;
+    border-radius: 8px;
+    padding: 9px 14px;
+    cursor: pointer;
+  }
+  .alt {
+    margin-top: 14px;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
+  .card {
+    background: #fff;
+    border: 1px dashed #cfd7e3;
+    border-radius: 10px;
+    padding: 12px 14px;
+  }
+  .card h3 { margin: 0 0 6px; font-size: 13px; }
+  .card p { margin: 0; color: var(--muted); font-size: 12px; }
+  .card.bad { background: #fff8f8; border-color: #efc5c5; }
+  @media (max-width: 900px) {
+    .desk, .alt { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+  <div class="page">
+    <section class="brief">
+      <h1>H2「Prompt 装配是否按规范」左栏设计稿</h1>
+      <ol>
+        <li><b>装配结构放哪：</b>放在左栏标题下方、Tab 上方（固定导读条），不单独占一个 Tab。</li>
+        <li><b>用词与 Tab 一致：</b><code>系统提示词 → 历史相关 → 任务与反馈 → Skill·工具</code>。</li>
+        <li><b>Tab 顺序：</b>严格跟装配结构顺序；点击结构条可跳到对应 Tab。</li>
+        <li><b>本节点增量：</b>结构条上标「规范待补」；旁注「装配 ≠ 源文写差」；历史 Tab 不主核。</li>
+      </ol>
+    </section>
+
+    <div class="desk">
+      <section class="pane" aria-label="左栏证据">
+        <header class="pane-head">
+          <h2>
+            步骤 1 · Prompt 装配
+            <span class="hint">核装没装 · 装成什么样 · 顺序对不对</span>
+          </h2>
+        </header>
+
+        <!-- 关键：装配结构导读条 -->
+        <div class="assembly" aria-label="装配结构">
+          <div class="assembly-top">
+            <strong>装配结构</strong>
+            <span class="spec">规范待补</span>
+          </div>
+          <div class="flow" id="flow">
+            <button type="button" data-tab="rules" aria-current="true">
+              系统提示词 <span class="mark yes">有</span>
+            </button>
+            <span class="arrow">→</span>
+            <button type="button" data-tab="history">
+              历史相关 <span class="mark yes">有</span>
+            </button>
+            <span class="arrow">→</span>
+            <button type="button" data-tab="task">
+              任务与反馈 <span class="mark yes">有</span>
+            </button>
+            <span class="arrow">→</span>
+            <button type="button" data-tab="tools">
+              Skill·工具 <span class="mark yes">有</span>
+            </button>
+          </div>
+          <p class="boundary">装配 ≠ 源文写差：工具/Skill 源文误导但已原样装入时，本节点仍可记「是」。</p>
+        </div>
+
+        <div class="tabs" role="tablist" aria-label="装配材料">
+          <button type="button" role="tab" id="tab-rules" aria-selected="true" data-filled="yes" data-tab="rules">
+            系统提示词 <small>有</small>
+          </button>
+          <button type="button" role="tab" id="tab-history" aria-selected="false" data-filled="yes" data-tab="history">
+            历史相关 <small>有</small>
+          </button>
+          <button type="button" role="tab" id="tab-task" aria-selected="false" data-filled="yes" data-tab="task">
+            任务与反馈 <small>有</small>
+          </button>
+          <button type="button" role="tab" id="tab-tools" aria-selected="false" data-filled="yes" data-tab="tools">
+            Skill·工具 <small>有</small>
+          </button>
+        </div>
+
+        <div class="panel" id="panel" role="tabpanel">
+          <h3>系统提示词</h3>
+          <p class="note">整包作为装配单元查看；不按小标题充当装配结构。</p>
+          <div class="block">You are an AI medical imaging assistant.
+
+## Retrieval Guidelines
+When searching for studies, follow these principles:
+### Multiple Results
+...</div>
+        </div>
+      </section>
+
+      <section class="pane side" aria-label="右栏判断（示意）">
+        <header class="pane-head">
+          <h2>当前问题描述与预期</h2>
+        </header>
+        <p class="issue">测一下不会跳阶段2</p>
+        <p class="q">Prompt 装配是否按规范？</p>
+        <p class="note" style="margin:0 18px 10px">角色与规则、任务约束及 Skill/工具说明是否按规范装入（装配≠源文写得好不好）。</p>
+        <div class="choices">
+          <label class="on"><input type="radio" name="v" checked /> 是</label>
+          <label><input type="radio" name="v" /> 否</label>
+          <label><input type="radio" name="v" /> 不适用</label>
+          <label><input type="radio" name="v" /> 证据不足</label>
+        </div>
+        <textarea placeholder="判断依据 / 待补信息"></textarea>
+        <button class="submit" type="button">提交这一节点 →</button>
+      </section>
+    </div>
+
+    <div class="alt">
+      <article class="card">
+        <h3>推荐：结构条在 Tab 上方</h3>
+        <p>先看见本次装配顺序，再进同名 Tab 看原文。结构条可点击，和 Tab 双向同步。规范缺失用「规范待补」胶囊，不另开 Tab。</p>
+      </article>
+      <article class="card bad">
+        <h3>不推荐：再做一个「装配结构」Tab</h3>
+        <p>会和内容 Tab 抢层级；顺序信息应始终可见。也不要用「角色与规则 / 任务约束」另起一套词，避免和 D1 口径分裂。</p>
+      </article>
+    </div>
+  </div>
+
+  <script>
+    const copy = {
+      rules: {
+        title: "系统提示词",
+        note: "整包作为装配单元查看；不按小标题充当装配结构。",
+        body: `<div class="block">You are an AI medical imaging assistant.
+
+## Retrieval Guidelines
+When searching for studies, follow these principles:
+### Multiple Results
+...</div>`
+      },
+      history: {
+        title: "历史相关",
+        note: "本节点不主核取回对错（上一节点已判）。这里只确认它作为输入块被装入的形态。",
+        body: `<p class="muted">更早轮次 / 会话片段（示意）</p>
+          <div class="block">用户：帮我打开登记号后四位是6498 的这个数据
+模型：已查询并打开…</div>`
+      },
+      task: {
+        title: "任务与反馈",
+        note: "主看本轮任务是否作为任务块装入；前序反馈可折叠，不当成装配主证据。",
+        body: `<div class="catalog">
+            <article><em>本轮任务</em>触发了环境感知信号</article>
+            <article><em>前序反馈</em><span class="muted">本步可降权展示</span></article>
+          </div>`
+      },
+      tools: {
+        title: "Skill·工具",
+        note: "核说明有没有装进输入（名称 / 描述 / 参数）。源文写差不算本节点否。",
+        body: `<div class="catalog">
+            <article><em>工具</em><b>ls</b> — Lists all files…</article>
+            <article><em>工具</em><b>read_file</b> — Reads a file…</article>
+            <article><em>Skill</em>嵌在系统消息中时可注明「无独立通道」</article>
+          </div>`
+      }
+    };
+
+    const panel = document.getElementById("panel");
+    const tabs = [...document.querySelectorAll(".tabs [data-tab]")];
+    const flow = [...document.querySelectorAll("#flow [data-tab]")];
+
+    function show(id) {
+      tabs.forEach((el) => el.setAttribute("aria-selected", String(el.dataset.tab === id)));
+      flow.forEach((el) => el.setAttribute("aria-current", String(el.dataset.tab === id)));
+      const item = copy[id];
+      panel.innerHTML = `<h3>${item.title}</h3><p class="note">${item.note}</p>${item.body}`;
+    }
+
+    tabs.forEach((el) => el.addEventListener("click", () => show(el.dataset.tab)));
+    flow.forEach((el) => el.addEventListener("click", () => show(el.dataset.tab)));
+  </script>
+</body>
+</html>

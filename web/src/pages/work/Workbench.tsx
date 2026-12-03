@@ -27,10 +27,12 @@ import {
   type Verdict,
   decisionNodes,
   deriveDecision,
+  issueBriefOf,
   numerals,
   objectById,
   phaseNames,
 } from "../../domain/data";
+import { keepAnswersBefore, practiceState } from "../../domain/practice";
 import {
   type RealTrace,
   loadTrace,
@@ -1156,18 +1158,69 @@ function LoadedFindings({
   saved,
   notify,
 }: Props & { trace: RealTrace }) {
-  const result = deriveDecision(inv.verdicts, inv.answers, inv.location?.entry);
+  const result = deriveDecision(inv.verdicts, inv.answers, inv.location?.entry, {
+    gate: inv.gateAnswer || undefined,
+    selectionFault: inv.selectionFault,
+  });
+  const brief = issueBriefOf(inv);
   const stale =
     inv.reviewRequired ||
     (!!inv.sourceFingerprint &&
       inv.sourceFingerprint !== trace.source.fingerprint);
   const candidate =
     !stale && result.candidate ? objectById(result.candidate) : null;
+  const isPending = !candidate && !inv.noIssue && (result.pending || !result.candidate);
   const pending =
     inv.pending ||
-    (!candidate && !inv.noIssue ? "当前证据或判断尚不完整，待继续核对。" : "");
+    (isPending ? "当前证据或判断尚不完整，待继续核对。" : "");
   function back(stage: number) {
     update({ stage });
+    go(`/work/${inv.id}`);
+  }
+  /** 返回核对：撤回最后一答，停在该节点重判，避免又被送回结案页。 */
+  function backToReview(nodeId?: string) {
+    const target = nodeId ?? result.path.at(-1)?.id;
+    if (!target) {
+      back(3);
+      return;
+    }
+    if (target === "D1") {
+      const practice = practiceState(inv);
+      update({
+        stage: 3,
+        gateAnswer: "",
+        answers: {},
+        selectionFault: {},
+        practice: {
+          ...practice,
+          rootSubmitted: false,
+          gateDraft: inv.gateAnswer || undefined,
+          gateNote: inv.decisionNotes.D1 || "",
+          drafts: {},
+          draftNotes: {},
+        },
+      });
+      go(`/work/${inv.id}`);
+      return;
+    }
+    const keep = keepAnswersBefore(inv, target);
+    const practice = practiceState(inv);
+    const last = result.path.find((item) => item.id === target);
+    update({
+      ...keep,
+      stage: 3,
+      practice: {
+        ...practice,
+        drafts: {
+          ...(practice.drafts ?? {}),
+          ...(last ? { [target]: last.answer } : {}),
+        },
+        draftNotes: {
+          ...(practice.draftNotes ?? {}),
+          [target]: inv.decisionNotes[target] || "",
+        },
+      },
+    });
     go(`/work/${inv.id}`);
   }
   function exportSummary() {
@@ -1176,9 +1229,9 @@ function LoadedFindings({
       [
         "# 智能体调优排查记录",
         `数据：${trace.source.platform === "内网 Langfuse v4 API" ? "内网Langfuse实时只读查询" : "本地Langfuse实际导出（非实时）"}\n来源：${trace.sources.join("、")}\nTrace：${trace.id}\nSession：${trace.sessionId}\n内容指纹：${trace.source.fingerprint}\n映射：${trace.mapping.version} / ${inv.mappingConfirmed ? "已人工确认" : "待核对"}`,
-        `## 现象\n${inv.symptom || "未填写"}\n\n## 预期\n${inv.expected || "未填写"}`,
-        `## 当前方向\n${stale ? "上游已变更，需要复核" : (candidate?.name ?? (inv.noIssue ? "当前未发现明确偏差" : "待核对"))}\n候选尚未验证。`,
-        `## 三标准\n${criteria.map((c) => `${c.name}：${labels[inv.verdicts[c.id]]}\n${inv.notes[c.id]}`).join("\n\n")}`,
+        `## 问题与预期\n${brief || "未填写"}`,
+        `## 当前方向\n${stale ? "上游已变更，需要复核" : (candidate?.name ?? (inv.noIssue ? "当前未发现明确偏差" : "待补材料（无优化对象）"))}\n${candidate ? "单一候选尚未验证。" : "本期不生成优化对象。"}`,
+        `## 总问\n${inv.gateAnswer ? labels[inv.gateAnswer] : "未提交"}`,
         `## 决策路径\n${result.path.map((p) => `${p.id}：${labels[p.answer]}\n${inv.decisionNotes[p.id] ?? ""}`).join("\n")}`,
         `## 原文引用\n${(inv.references ?? []).map((r) => r.path).join("\n") || "尚未添加"}`,
         `## 待补充\n${pending || "未新增待补项"}`,
@@ -1230,25 +1283,16 @@ function LoadedFindings({
         <div>
           <section className="rf-section">
             <h2>问题与预期</h2>
-            <dl className="rf-problem">
-              <div>
-                <dt>异常表现</dt>
-                <dd>{inv.symptom || "尚未填写，可返回定位阶段补充。"}</dd>
-              </div>
-              <div>
-                <dt>期望表现</dt>
-                <dd>{inv.expected || "尚未填写"}</dd>
-              </div>
-            </dl>
+            <p className="rf-brief">{brief || "尚未填写，可返回定位阶段补充。"}</p>
           </section>
           <section className="rf-section">
-            <h2>候选优化方向</h2>
+            <h2>{candidate ? "候选优化方向" : "结案"}</h2>
             {candidate ? (
               <>
                 <h3>{candidate.name}</h3>
                 <p>{candidate.purpose}</p>
                 <p>
-                  依据来自本次人工提交的输入核对与决策路线，需通过后续验证确认。
+                  依据来自本次人工提交的输入核对与决策路线；本期只收敛单一候选，需通过后续验证确认。
                 </p>
                 <button
                   className="text-button"
@@ -1264,7 +1308,7 @@ function LoadedFindings({
                   ? "上游映射、调用或导出已变化，请重新核对后使用原判断。"
                   : inv.noIssue
                     ? "当前未发现明确偏差，保留实际检查范围，不强行归因。"
-                    : "尚未形成候选方向，继续补充依据或完成判断。"}
+                    : `待补材料：不生成优化对象。${pending ? `缺项：${pending}` : "请写清还缺什么。"}`}
               </Notice>
             )}
           </section>
@@ -1334,7 +1378,7 @@ function LoadedFindings({
             <p>保存计划不代表验证已执行；候选改动需经过相应验证与审查。</p>
           </section>
           <div className="rf-actions">
-            <Button onClick={() => back(2)}>
+            <Button onClick={() => backToReview()}>
               <RefreshCw size={15} />
               返回核对
             </Button>
@@ -1346,24 +1390,36 @@ function LoadedFindings({
         <aside>
           <section className="rf-section">
             <h2>人工判断</h2>
-            {criteria.map((c) => (
-              <div className="rf-criterion" key={c.id}>
-                <button onClick={() => back(2)}>
-                  <strong>{c.name}</strong>
-                  <Badge>{labels[inv.verdicts[c.id]]}</Badge>
-                </button>
-                <p>{inv.notes[c.id] || "未记录备注"}</p>
-              </div>
-            ))}
+            <div className="rf-criterion">
+              <button onClick={() => backToReview("D1")}>
+                <strong>总问</strong>
+                <Badge>
+                  {inv.gateAnswer === "yes"
+                    ? "是"
+                    : inv.gateAnswer === "no"
+                      ? "否"
+                      : inv.gateAnswer === "unknown"
+                        ? "证据不足"
+                        : labels[inv.verdicts.complete] || "未提交"}
+                </Badge>
+              </button>
+              <p>{inv.decisionNotes.D1 || inv.pending || "未记录备注"}</p>
+            </div>
             <div className="rf-decision-path">
               {result.path.map((p) => (
-                <button key={p.id} onClick={() => back(p.id === "D1" ? 2 : 3)}>
+                <button key={p.id} onClick={() => backToReview(p.id)}>
                   <span>
                     {p.id === "D1"
-                      ? "模型输入"
+                      ? "本步模型输入是否齐全、精准、一致？"
                       : decisionNodes.find((n) => n.id === p.id)?.title}
                   </span>
-                  <small>{labels[p.answer]}</small>
+                  <small>
+                    {p.id === "D1" && p.answer === "yes"
+                      ? "是"
+                      : p.id === "D1" && p.answer === "no"
+                        ? "否"
+                        : labels[p.answer]}
+                  </small>
                 </button>
               ))}
             </div>

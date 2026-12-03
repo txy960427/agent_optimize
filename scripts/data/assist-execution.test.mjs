@@ -1,0 +1,90 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  DEFAULT_EXECUTION_SYSTEM,
+  applyExecutionAssistToForm,
+  buildExecutionPrompt,
+  parseExecutionResult,
+  readExecutionPromptConfig,
+  restoreExecutionPromptConfig,
+  summarizeExecutionMaterials,
+  writeExecutionPromptConfig,
+} from "../../shared/assist-execution.mjs";
+
+const breakdown = {
+  summary: "1 次调用 · 有返回",
+  calls: [
+    {
+      name: "open_viewer_background",
+      argsText: "uid=1",
+      catalog: { text: "后台加载 Viewer" },
+      result: { text: '{"ok":true}' },
+      status: "returned",
+    },
+  ],
+  orphanResults: [],
+};
+
+test("执行材料摘要含配对调用", () => {
+  const summary = summarizeExecutionMaterials(breakdown);
+  assert.equal(summary.calls.length, 1);
+  assert.equal(summary.calls[0].name, "open_viewer_background");
+  assert.equal(summary.calls[0].status, "returned");
+  assert.equal(summary.empty, false);
+});
+
+test("提示词含执行边界与 H3 区分", () => {
+  assert.match(DEFAULT_EXECUTION_SYSTEM, /不复审该不该选|留给 H3/);
+  assert.match(DEFAULT_EXECUTION_SYSTEM, /H3：调用意图/);
+  assert.match(DEFAULT_EXECUTION_SYSTEM, /execution \/ catalog \/ issueBrief/);
+  const prompt = buildExecutionPrompt({
+    issueBrief: "应成功返回影像",
+    traceId: "t1",
+    materials: summarizeExecutionMaterials(breakdown),
+  });
+  assert.match(prompt.user, /open_viewer_background/);
+  assert.match(prompt.user, /执行配对/);
+});
+
+test("parse：yes/no；缺 reason 失败", () => {
+  const ok = parseExecutionResult({
+    version: 1,
+    decision: "yes",
+    confidence: "medium",
+    checks: {
+      contract: { ok: true, note: "" },
+      execution: { ok: true, note: "" },
+      usability: { ok: true, note: "" },
+    },
+    evidence: [{ part: "execution", ref: "call:1", point: "有返回" }],
+    reason: "执行符合约定",
+    askUser: null,
+  });
+  assert.equal(ok.ok, true);
+  assert.equal(ok.value.decision, "yes");
+  const form = applyExecutionAssistToForm(ok.value);
+  assert.equal(form.applied, true);
+  assert.equal(form.draft, "yes");
+
+  const bad = parseExecutionResult({ decision: "yes", reason: "" });
+  assert.equal(bad.ok, false);
+});
+
+test("本机提示词读写与恢复", () => {
+  const store = new Map();
+  const storage = {
+    getItem: (k) => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => store.set(k, v),
+    removeItem: (k) => store.delete(k),
+  };
+  writeExecutionPromptConfig(storage, {
+    system: "sys",
+    userTemplate: "user {{issueBrief}}",
+  });
+  const local = readExecutionPromptConfig(storage);
+  assert.equal(local.source, "local");
+  assert.equal(local.system, "sys");
+  const restored = restoreExecutionPromptConfig(storage);
+  assert.equal(restored.source, "default");
+  assert.match(restored.system, /工具是否按约定/);
+});

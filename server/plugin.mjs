@@ -2,7 +2,18 @@ import { createExportStore } from './export-store.mjs';
 import { createLangfuseStore } from './langfuse-store.mjs';
 import { loadConfig } from './config.mjs';
 import { createLangfuseClient, LangfuseApiError } from './langfuse-client.mjs';
-import { locateSessionTrace, locateTraceStep, readRequestBody } from './assist-locate.mjs';
+import {
+  judgeAssemblyInput,
+  judgeDecisionInput,
+  judgeEnvironmentInput,
+  judgeExecutionInput,
+  judgeGateInput,
+  judgeHistoryInput,
+  judgeSelectionInput,
+  locateSessionTrace,
+  locateTraceStep,
+  readRequestBody,
+} from './assist-locate.mjs';
 
 // 数据源由 DATA_SOURCE 决定默认：live=内网Langfuse v4 API（默认），export=本地离线导出。
 // 每个请求可用 ?source=live|export 运行时切换（右上角开关），无需重启；凭据只在服务端。
@@ -117,6 +128,7 @@ export function localDataPlugin({ store, stores, config, liveStores } = {}) {
               config: resolved,
               sessionId: body.sessionId,
               issue: body.issue,
+              issueBrief: body.issueBrief,
               symptom: body.symptom,
               expected: body.expected,
               traces: session?.traces ?? [],
@@ -154,6 +166,283 @@ export function localDataPlugin({ store, stores, config, liveStores } = {}) {
               steps: body.steps,
               requestPreview: body.requestPreview,
               outputPreview: body.outputPreview,
+              system: body.promptOverride?.system,
+              userTemplate: body.promptOverride?.userTemplate,
+            });
+            if (!result.ok) {
+              res.statusCode = result.code === 'disabled' ? 503
+                : result.code === 'bad_request' ? 400
+                  : result.code === 'not_found' ? 404
+                    : 422;
+              res.end(JSON.stringify({
+                ok: false,
+                code: result.code,
+                error: result.error,
+                ...(result.raw ? { raw: result.raw } : {}),
+              }));
+              return;
+            }
+            res.end(JSON.stringify({
+              ok: true,
+              mode: result.mode,
+              model: result.model,
+              result: result.value,
+              raw: result.raw,
+            }));
+            return;
+          }
+          if (route === 'judge-gate' && req.method === 'POST') {
+            const body = await readRequestBody(req);
+            const result = await judgeGateInput({
+              config: resolved,
+              issueBrief: body.issueBrief ?? body.issue,
+              sessionId: body.sessionId,
+              traceId: body.traceId,
+              stepLabel: body.stepLabel,
+              stepIndex: body.stepIndex,
+              stepCount: body.stepCount,
+              observationName: body.observationName,
+              traceRequestPreview: body.traceRequestPreview,
+              traceOutputPreview: body.traceOutputPreview,
+              sessionNeighborsSummary: body.sessionNeighborsSummary,
+              criteriaText: body.criteriaText,
+              materials: body.materials,
+              breakdown: body.breakdown,
+              system: body.promptOverride?.system,
+              userTemplate: body.promptOverride?.userTemplate,
+            });
+            if (!result.ok) {
+              res.statusCode = result.code === 'disabled' ? 503
+                : result.code === 'bad_request' ? 400
+                  : result.code === 'not_found' ? 404
+                    : 422;
+              res.end(JSON.stringify({
+                ok: false,
+                code: result.code,
+                error: result.error,
+                ...(result.raw ? { raw: result.raw } : {}),
+              }));
+              return;
+            }
+            res.end(JSON.stringify({
+              ok: true,
+              mode: result.mode,
+              model: result.model,
+              result: result.value,
+              raw: result.raw,
+            }));
+            return;
+          }
+          if (route === 'judge-decision' && req.method === 'POST') {
+            const body = await readRequestBody(req);
+            const result = await judgeDecisionInput({
+              config: resolved,
+              issueBrief: body.issueBrief ?? body.issue,
+              sessionId: body.sessionId,
+              traceId: body.traceId,
+              stepLabel: body.stepLabel,
+              stepIndex: body.stepIndex,
+              stepCount: body.stepCount,
+              observationName: body.observationName,
+              criteriaText: body.criteriaText,
+              materials: body.materials,
+              decisionBreakdown: body.decisionBreakdown,
+              system: body.promptOverride?.system,
+              userTemplate: body.promptOverride?.userTemplate,
+            });
+            if (!result.ok) {
+              res.statusCode = result.code === 'disabled' ? 503
+                : result.code === 'bad_request' ? 400
+                  : result.code === 'not_found' ? 404
+                    : 422;
+              res.end(JSON.stringify({
+                ok: false,
+                code: result.code,
+                error: result.error,
+                ...(result.raw ? { raw: result.raw } : {}),
+              }));
+              return;
+            }
+            res.end(JSON.stringify({
+              ok: true,
+              mode: result.mode,
+              model: result.model,
+              result: result.value,
+              raw: result.raw,
+            }));
+            return;
+          }
+          if (route === 'judge-assembly' && req.method === 'POST') {
+            const body = await readRequestBody(req);
+            const result = await judgeAssemblyInput({
+              config: resolved,
+              issueBrief: body.issueBrief ?? body.issue,
+              sessionId: body.sessionId,
+              traceId: body.traceId,
+              stepLabel: body.stepLabel,
+              stepIndex: body.stepIndex,
+              stepCount: body.stepCount,
+              observationName: body.observationName,
+              criteriaText: body.criteriaText,
+              materials: body.materials,
+              breakdown: body.breakdown,
+              structure: body.structure,
+              system: body.promptOverride?.system,
+              userTemplate: body.promptOverride?.userTemplate,
+            });
+            if (!result.ok) {
+              res.statusCode = result.code === 'disabled' ? 503
+                : result.code === 'bad_request' ? 400
+                  : result.code === 'not_found' ? 404
+                    : 422;
+              res.end(JSON.stringify({
+                ok: false,
+                code: result.code,
+                error: result.error,
+                ...(result.raw ? { raw: result.raw } : {}),
+              }));
+              return;
+            }
+            res.end(JSON.stringify({
+              ok: true,
+              mode: result.mode,
+              model: result.model,
+              result: result.value,
+              raw: result.raw,
+            }));
+            return;
+          }
+          if (route === 'judge-selection' && req.method === 'POST') {
+            const body = await readRequestBody(req);
+            const result = await judgeSelectionInput({
+              config: resolved,
+              issueBrief: body.issueBrief ?? body.issue,
+              sessionId: body.sessionId,
+              traceId: body.traceId,
+              stepLabel: body.stepLabel,
+              stepIndex: body.stepIndex,
+              stepCount: body.stepCount,
+              observationName: body.observationName,
+              criteriaText: body.criteriaText,
+              materials: body.materials,
+              selectionBreakdown: body.selectionBreakdown,
+              system: body.promptOverride?.system,
+              userTemplate: body.promptOverride?.userTemplate,
+            });
+            if (!result.ok) {
+              res.statusCode = result.code === 'disabled' ? 503
+                : result.code === 'bad_request' ? 400
+                  : result.code === 'not_found' ? 404
+                    : 422;
+              res.end(JSON.stringify({
+                ok: false,
+                code: result.code,
+                error: result.error,
+                ...(result.raw ? { raw: result.raw } : {}),
+              }));
+              return;
+            }
+            res.end(JSON.stringify({
+              ok: true,
+              mode: result.mode,
+              model: result.model,
+              result: result.value,
+              raw: result.raw,
+            }));
+            return;
+          }
+          if (route === 'judge-execution' && req.method === 'POST') {
+            const body = await readRequestBody(req);
+            const result = await judgeExecutionInput({
+              config: resolved,
+              issueBrief: body.issueBrief ?? body.issue,
+              sessionId: body.sessionId,
+              traceId: body.traceId,
+              stepLabel: body.stepLabel,
+              stepIndex: body.stepIndex,
+              stepCount: body.stepCount,
+              observationName: body.observationName,
+              criteriaText: body.criteriaText,
+              materials: body.materials,
+              executionBreakdown: body.executionBreakdown,
+              system: body.promptOverride?.system,
+              userTemplate: body.promptOverride?.userTemplate,
+            });
+            if (!result.ok) {
+              res.statusCode = result.code === 'disabled' ? 503
+                : result.code === 'bad_request' ? 400
+                  : result.code === 'not_found' ? 404
+                    : 422;
+              res.end(JSON.stringify({
+                ok: false,
+                code: result.code,
+                error: result.error,
+                ...(result.raw ? { raw: result.raw } : {}),
+              }));
+              return;
+            }
+            res.end(JSON.stringify({
+              ok: true,
+              mode: result.mode,
+              model: result.model,
+              result: result.value,
+              raw: result.raw,
+            }));
+            return;
+          }
+          if (route === 'judge-history' && req.method === 'POST') {
+            const body = await readRequestBody(req);
+            const result = await judgeHistoryInput({
+              config: resolved,
+              issueBrief: body.issueBrief ?? body.issue,
+              sessionId: body.sessionId,
+              traceId: body.traceId,
+              stepLabel: body.stepLabel,
+              stepIndex: body.stepIndex,
+              stepCount: body.stepCount,
+              observationName: body.observationName,
+              criteriaText: body.criteriaText,
+              materials: body.materials,
+              historyBreakdown: body.historyBreakdown,
+              system: body.promptOverride?.system,
+              userTemplate: body.promptOverride?.userTemplate,
+            });
+            if (!result.ok) {
+              res.statusCode = result.code === 'disabled' ? 503
+                : result.code === 'bad_request' ? 400
+                  : result.code === 'not_found' ? 404
+                    : 422;
+              res.end(JSON.stringify({
+                ok: false,
+                code: result.code,
+                error: result.error,
+                ...(result.raw ? { raw: result.raw } : {}),
+              }));
+              return;
+            }
+            res.end(JSON.stringify({
+              ok: true,
+              mode: result.mode,
+              model: result.model,
+              result: result.value,
+              raw: result.raw,
+            }));
+            return;
+          }
+          if (route === 'judge-environment' && req.method === 'POST') {
+            const body = await readRequestBody(req);
+            const result = await judgeEnvironmentInput({
+              config: resolved,
+              issueBrief: body.issueBrief ?? body.issue,
+              sessionId: body.sessionId,
+              traceId: body.traceId,
+              stepLabel: body.stepLabel,
+              stepIndex: body.stepIndex,
+              stepCount: body.stepCount,
+              observationName: body.observationName,
+              criteriaText: body.criteriaText,
+              materials: body.materials,
+              environmentRecords: body.environmentRecords,
               system: body.promptOverride?.system,
               userTemplate: body.promptOverride?.userTemplate,
             });

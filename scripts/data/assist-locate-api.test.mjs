@@ -2,7 +2,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { loadConfig } from "../../server/config.mjs";
 import { localDataPlugin } from "../../server/plugin.mjs";
-import { locateSessionTrace, mockLocateCompletion } from "../../server/assist-locate.mjs";
+import {
+  judgeAssemblyInput,
+  judgeDecisionInput,
+  judgeGateInput,
+  judgeSelectionInput,
+  locateSessionTrace,
+  mockLocateCompletion,
+} from "../../server/assist-locate.mjs";
 
 const credentials = {
   DATA_SOURCE: "export",
@@ -162,6 +169,216 @@ test("GET /api/assist/status 与 POST locate-trace 走通 mock", async () => {
   assert.equal(located.json.result.focus.traceId, "t-b");
   assert.equal(typeof located.json.raw, "string");
   assert.match(located.json.raw, /t-b/);
+});
+
+test("judgeGateInput mock 可灌入 yes，并走通 HTTP", async () => {
+  const materials = {
+    taskFeedback: {
+      task: { label: "本轮任务", text: "打开6498进行阅片" },
+      priorSteps: [],
+    },
+    rules: ["system"],
+    historyRelated: [],
+    tools: [{ kind: "tool", label: "open_app", text: "打开", usedInRound: false }],
+    usedTools: [],
+  };
+  const judged = await judgeGateInput({
+    config: loadConfig(credentials),
+    issueBrief: "应前台打开",
+    traceId: "t-b",
+    materials,
+  });
+  assert.equal(judged.ok, true);
+  assert.equal(judged.value.gate, "yes");
+  assert.match(judged.value.reason, /mock/);
+
+  const store = {
+    load: async () => ({ manifest: { mode: "export" }, records: new Map(), cases: [] }),
+    list: async () => ({ items: [], total: 0 }),
+    sessions: async () => ({ items: [], total: 0 }),
+    session: async () => null,
+    detail: async () => null,
+    guideExample: async () => null,
+  };
+  const call = harness(
+    localDataPlugin({
+      store,
+      config: loadConfig(credentials),
+    }),
+  );
+  const response = await call("/api/assist/judge-gate", {
+    method: "POST",
+    body: {
+      issueBrief: "应前台打开",
+      traceId: "t-b",
+      materials,
+      source: "export",
+    },
+  });
+  assert.equal(response.status, 200);
+  assert.equal(response.json.ok, true);
+  assert.equal(response.json.result.gate, "yes");
+});
+
+test("judgeDecisionInput mock 可灌入 no，并走通 HTTP", async () => {
+  const materials = {
+    decision: {
+      reply: "",
+      calls: [{ index: 1, name: "open_viewer_background", argsText: "uid=1", catalogNote: "", paramsNote: "", resultText: "ok", hasResult: true }],
+      empty: false,
+    },
+    tools: [{ kind: "tool", label: "open_app", text: "前台打开", paramsNote: "", usedInStep: false, usedInRound: false }],
+    stepUsedTools: ["open_viewer_background"],
+  };
+  const judged = await judgeDecisionInput({
+    config: loadConfig(credentials),
+    issueBrief: "应前台打开",
+    traceId: "t-b",
+    materials,
+  });
+  assert.equal(judged.ok, true);
+  assert.equal(judged.value.decision, "no");
+  assert.match(judged.value.reason, /mock/);
+
+  const store = {
+    load: async () => ({ manifest: { mode: "export" }, records: new Map(), cases: [] }),
+    list: async () => ({ items: [], total: 0 }),
+    sessions: async () => ({ items: [], total: 0 }),
+    session: async () => null,
+    detail: async () => null,
+    guideExample: async () => null,
+  };
+  const call = harness(
+    localDataPlugin({
+      store,
+      config: loadConfig(credentials),
+    }),
+  );
+  const response = await call("/api/assist/judge-decision", {
+    method: "POST",
+    body: {
+      issueBrief: "应前台打开",
+      traceId: "t-b",
+      materials,
+      source: "export",
+    },
+  });
+  assert.equal(response.status, 200);
+  assert.equal(response.json.ok, true);
+  assert.equal(response.json.result.decision, "no");
+});
+
+test("judgeSelectionInput mock 可灌入 no+fault，并走通 HTTP", async () => {
+  const materials = {
+    selection: {
+      scene: "未见 Skill 说明，按直连工具选用核对",
+      hasSkill: false,
+      calls: [
+        { index: 1, name: "pa_query_study", argsText: "q=1" },
+        { index: 2, name: "open_viewer_background", argsText: "uid=1" },
+      ],
+      empty: false,
+    },
+    tools: [
+      { kind: "tool", label: "pa_query_study", text: "查询", paramsNote: "", usedInStep: true, usedInRound: false },
+    ],
+    stepUsedTools: ["pa_query_study", "open_viewer_background"],
+  };
+  const judged = await judgeSelectionInput({
+    config: loadConfig(credentials),
+    issueBrief: "应前台打开",
+    traceId: "t-b",
+    materials,
+  });
+  assert.equal(judged.ok, true);
+  assert.equal(judged.value.decision, "no");
+  assert.equal(judged.value.selectionFault, "tool");
+  assert.match(judged.value.reason, /mock/);
+
+  const store = {
+    load: async () => ({ manifest: { mode: "export" }, records: new Map(), cases: [] }),
+    list: async () => ({ items: [], total: 0 }),
+    sessions: async () => ({ items: [], total: 0 }),
+    session: async () => null,
+    detail: async () => null,
+    guideExample: async () => null,
+  };
+  const call = harness(
+    localDataPlugin({
+      store,
+      config: loadConfig(credentials),
+    }),
+  );
+  const response = await call("/api/assist/judge-selection", {
+    method: "POST",
+    body: {
+      issueBrief: "应前台打开",
+      traceId: "t-b",
+      materials,
+      source: "export",
+    },
+  });
+  assert.equal(response.status, 200);
+  assert.equal(response.json.ok, true);
+  assert.equal(response.json.result.decision, "no");
+  assert.equal(response.json.result.selectionFault, "tool");
+});
+
+test("judgeAssemblyInput mock 可灌入 unknown，并走通 HTTP", async () => {
+  const materials = {
+    assembly: {
+      summary: "系统提示词 → 历史相关 → 任务与反馈 → Skill·工具",
+      slots: [
+        { id: "rules", label: "系统提示词", short: "系统提示词", filled: true },
+        { id: "historyRelated", label: "历史相关", short: "历史相关", filled: false },
+        { id: "taskFeedback", label: "任务与反馈", short: "任务与反馈", filled: true },
+        { id: "tools", label: "Skill 与工具说明", short: "Skill·工具", filled: true },
+      ],
+      specPending: true,
+      specText: "暂无装配规范文档",
+      boundary: "装配≠源文写差",
+    },
+    rules: ["You are an assistant."],
+    historyRelated: [],
+    taskFeedback: { task: { label: "本轮任务", text: "打开阅片" }, priorSteps: [] },
+    tools: [{ kind: "tool", label: "open_app", text: "前台打开", usedInRound: false }],
+  };
+  const judged = await judgeAssemblyInput({
+    config: loadConfig(credentials),
+    issueBrief: "系统提示词是否按规范装配",
+    traceId: "t-b",
+    materials,
+  });
+  assert.equal(judged.ok, true);
+  assert.equal(judged.value.assembly, "unknown");
+  assert.match(judged.value.reason, /mock/);
+
+  const store = {
+    load: async () => ({ manifest: { mode: "export" }, records: new Map(), cases: [] }),
+    list: async () => ({ items: [], total: 0 }),
+    sessions: async () => ({ items: [], total: 0 }),
+    session: async () => null,
+    detail: async () => null,
+    guideExample: async () => null,
+  };
+  const call = harness(
+    localDataPlugin({
+      store,
+      config: loadConfig(credentials),
+    }),
+  );
+  const response = await call("/api/assist/judge-assembly", {
+    method: "POST",
+    body: {
+      issueBrief: "系统提示词是否按规范装配",
+      traceId: "t-b",
+      materials,
+      source: "export",
+    },
+  });
+  assert.equal(response.status, 200);
+  assert.equal(response.json.ok, true);
+  assert.equal(response.json.result.assembly, "unknown");
 });
 
 test("未配置时 status.configured=false，locate 返回 503", async () => {

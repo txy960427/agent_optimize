@@ -24,15 +24,20 @@ export const emptyCheck = (): StepCheck => ({
   missing: "",
 });
 export function practiceState(inv: Investigation): PracticeState {
+  const brief =
+    (inv.issueBrief && String(inv.issueBrief).trim()) ||
+    (inv.expected && String(inv.expected).trim()) ||
+    (inv.symptom && String(inv.symptom).trim()) ||
+    "";
   return (
     inv.practice ?? {
       pane: inv.stage === 1 ? "judge" : "inspect",
       scope: "all",
       stepChecks: {
         [inv.loop]: {
-          expected: inv.expected,
+          expected: brief,
           verdict: "",
-          note: inv.symptom,
+          note: "",
           missing: inv.pending,
         },
       },
@@ -214,7 +219,7 @@ export function decisionRoute(
     return {
       skipD1: true,
       entry: "H4",
-      reason: `「${target.step.name}」是代码流程节点，无模型决策可评；直接检查工具/流程执行（H4）。`,
+      reason: `「${target.step.name}」是代码流程节点，无模型决策可评；直接检查工具是否按约定完成执行并返回。`,
     };
   }
   const step =
@@ -225,10 +230,10 @@ export function decisionRoute(
     return {
       skipD1: true,
       entry: "H4",
-      reason: "当前步骤没有决策模型记录（流程执行或记录缺失）；D1 无对象，直接进入 H4。",
+      reason: "当前步骤没有决策模型记录（流程执行或记录缺失）；无模型输入可评，直接检查工具执行。",
     };
   }
-  return { skipD1: false, entry: "D1", reason: "当前步骤有决策模型，按 D1 三判据评估。" };
+  return { skipD1: false, entry: "D1", reason: "当前步骤有决策模型，按模型输入三判据评估。" };
 }
 // 规则3：H4 工具证据严格限定当前步骤——只取本步骤动作记录（含其包装），
 // 不倒全 trace 工具；workflow 流程步骤取该节点容器及其子记录。
@@ -268,6 +273,8 @@ export function resetDecisions(
   return {
     answers: {},
     decisionNotes: {},
+    gateAnswer: undefined,
+    selectionFault: {},
     verdicts: { complete: "", precise: "", consistent: "" },
     notes: { complete: "", precise: "", consistent: "" },
     pending: "",
@@ -283,6 +290,7 @@ export function resetDecisions(
           verdicts: inv.verdicts,
           notes: inv.notes,
           answers: inv.answers,
+          gateAnswer: inv.gateAnswer,
           decisionNotes: inv.decisionNotes,
           verificationResult: inv.verificationResult,
         }),
@@ -290,7 +298,12 @@ export function resetDecisions(
   };
 }
 export function keepAnswersBefore(inv: Investigation, node: string) {
-  const path = deriveDecision(inv.verdicts, inv.answers, inv.location?.entry).path;
+  const path = deriveDecision(inv.verdicts, inv.answers, inv.location?.entry, {
+    ...(inv.gateAnswer === "yes" || inv.gateAnswer === "no" || inv.gateAnswer === "unknown"
+      ? { gate: inv.gateAnswer }
+      : {}),
+    selectionFault: inv.selectionFault,
+  }).path;
   const index = path.findIndex((p) => p.id === node);
   const before = index < 0 ? path : path.slice(0, index);
   const ids = new Set(before.map((p) => p.id));
@@ -301,5 +314,8 @@ export function keepAnswersBefore(inv: Investigation, node: string) {
     decisionNotes: Object.fromEntries(
       Object.entries(inv.decisionNotes).filter(([id]) => ids.has(id)),
     ),
+    selectionFault: Object.fromEntries(
+      Object.entries(inv.selectionFault ?? {}).filter(([id]) => ids.has(id)),
+    ) as Investigation["selectionFault"],
   };
 }

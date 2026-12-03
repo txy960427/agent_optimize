@@ -3,7 +3,6 @@ import type { Investigation } from "../../domain/data";
 import { practiceState } from "../../domain/practice";
 import { useTrace } from "../../api/realData";
 import { Button, Empty } from "../../components/ui";
-import { Findings } from "./Workbench";
 import { PracticeDecision } from "./PracticeDecision";
 import { TraceTimeline } from "./TraceTimeline";
 import { DataSourceSwitch } from "../../app/DataSourceSwitch";
@@ -17,12 +16,13 @@ type Props = {
   saved: "saved" | "saving" | "error";
   notify: (message: string) => void;
   investigations?: Investigation[];
+  /** 从 /findings 进入时自动打开结案弹窗 */
+  autoSettleOpen?: boolean;
 };
 
-// Route state only: timeline reading, SOP decisions and findings each own their UI.
+// Route state only: timeline reading and SOP decisions; 结案为弹窗回放，不再切整页。
 export function Workbench(props: Props) {
   const { trace, error, retry } = useTrace(props.inv.traceId);
-  if (props.inv.stage >= 4) return <Findings {...props} />;
   if (error)
     return (
       <main id="main" className="pt-cases">
@@ -59,6 +59,7 @@ export function Workbench(props: Props) {
       ? { session: trace.sessionId, trace: trace.id }
       : { trace: trace.id },
   );
+  const autoSettleOpen = props.autoSettleOpen || inv.stage >= 4;
   return (
     <main id="main" tabIndex={-1} className="pt-work">
       <nav className="pt-work-nav" aria-label="实操流程">
@@ -91,7 +92,11 @@ export function Workbench(props: Props) {
           />
         </div>
       </nav>
-      <PracticeDecision {...props} trace={trace} />
+      <PracticeDecision
+        {...props}
+        trace={trace}
+        autoSettleOpen={autoSettleOpen}
+      />
     </main>
   );
 }

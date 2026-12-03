@@ -71,6 +71,10 @@
 .decision-card.is-visited{background:#edf2fe;border-color:#8299cd}
 .decision-card.is-current{border:2px solid #607bc0;background:#e9efff;color:#314f95}
 .decision-card.is-inspected{outline:2px solid #b3bfdd;outline-offset:3px}
+.decision-card.is-running{border:2px solid #c47a2c;background:#fff6e8;box-shadow:0 0 0 3px rgba(196,122,44,.18)}
+.decision-card.is-finding{border-color:#b45309;background:#fff7ed}
+.decision-card.is-finding.decision-outcome{background:#ffedd5;border-color:#ea580c}
+.decision-finding-badge{position:absolute;right:6px;top:6px;min-width:16px;height:16px;padding:0 4px;border-radius:999px;background:#ea580c;color:#fff;font-size:10px;font-style:normal;font-weight:650;line-height:16px;text-align:center}
 .decision-graph-scroll .react-flow__node:focus-visible{outline:2px solid #8a72bf;outline-offset:5px}
 .decision-graph-scroll .react-flow__edge-path{transition:stroke .25s,stroke-width .25s}
 .decision-path-history{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:13px 18px;border-bottom:1px solid #dce4f1;background:#f8faff}

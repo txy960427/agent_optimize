@@ -149,6 +149,7 @@ export function TraceTimeline({
   function problemBrief() {
     return (
       normalizeLocateIssue(assistIssueLive) ||
+      normalizeLocateIssue(inv.issueBrief) ||
       normalizeLocateIssue(inv.expected) ||
       normalizeLocateIssue(inv.symptom) ||
       readAssistIssue(window.localStorage, trace.sessionId || "") ||
@@ -156,9 +157,8 @@ export function TraceTimeline({
     );
   }
   const check = checking ? checkFor(checking) : emptyCheck();
-  const checkBrief =
-    normalizeLocateIssue(check.expected) ||
-    (checking ? problemBrief() : "");
+  /** 辅助定位/排查记录里已有的；不含确认卡里正在打的草稿。 */
+  const externalBrief = checking ? problemBrief() : "";
   function writeCheck(change: Partial<StepCheck>) {
     if (checking)
       patch({
@@ -230,13 +230,15 @@ export function TraceTimeline({
         selected: entry.callerKey ?? entry.returnSelected,
       });
   }
-  function start(key = selected) {
+  function start(key = selected, mode: "manual" | "llm" = "manual") {
     setModelChoice("");
     setError("");
+    const item = data.positions.get(key);
+    if (!item) return;
     const existing = checkFor(key);
     const brief =
       normalizeLocateIssue(existing.expected) || problemBrief() || existing.expected;
-    // 「从此处开始核对」= 确认当前步为偏差候选；问题与预期沿用前面已填内容，不再另开两套字段。
+    // 开始核对 = 确认当前步为偏差候选；问题与预期沿用前面已填内容。
     const nextCheck: StepCheck = {
       ...existing,
       verdict: existing.verdict === "unknown" ? "unknown" : "no",
@@ -246,6 +248,70 @@ export function TraceTimeline({
         (assistPickKey === key ? normalizeLocateIssue(assistPickReason) : "") ||
         brief,
     };
+    const readyBrief = normalizeLocateIssue(brief);
+    const options =
+      readyBrief && nextCheck.verdict !== "unknown"
+        ? associatedModels(trace, {
+            ...inv,
+            loop: item.index || 1,
+            location: { key: item.key, label: label(item), entry: "D1" },
+          })
+        : [];
+    // 已填问题与预期、且无需手选多模型时：不摊开确认卡，直接进入下一步。
+    if (readyBrief && nextCheck.verdict !== "unknown" && options.length <= 1) {
+      const autoChosen = options.length === 1 ? options[0].model : undefined;
+      writeAssistIssue(window.localStorage, {
+        sessionId: trace.sessionId || "",
+        issue: readyBrief,
+      });
+      const entry = autoChosen ? "D1" : "H4";
+      const stepNote =
+        normalizeLocateIssue(nextCheck.note) ||
+        (assistPickKey === key ? normalizeLocateIssue(assistPickReason) : "") ||
+        readyBrief;
+      update({
+        ...resetDecisions(inv, "确认" + label(item)),
+        stage: entry === "H4" ? 3 : 2,
+        loop: item.index || 1,
+        phase:
+          item.kind === "boundary" ? (item.key === "input" ? 1 : 6) : 3,
+        location: { key: item.key, label: label(item), entry },
+        modelObservationId: autoChosen?.id,
+        observationId: autoChosen?.id ?? item.ids[0],
+        expected: readyBrief,
+        symptom: stepNote,
+        issueBrief: readyBrief,
+        mappingConfirmed: true,
+        reviewRequired: false,
+        sourceVersion: trace.source.version,
+        sourceFingerprint: trace.source.fingerprint,
+        gateAnswer: undefined,
+        selectionFault: {},
+        practice: {
+          ...practice,
+          reviewMode: mode,
+          stepChecks: {
+            ...practice.stepChecks,
+            [key]: nextCheck,
+          },
+          timeline: {
+            ...timeline,
+            selected: key,
+            checking: undefined,
+            checkingScope: undefined,
+          },
+          rootSubmitted: entry === "H4",
+          drafts: {},
+          draftNotes: {},
+          criteriaDraft: undefined,
+          criteriaNotes: undefined,
+          gateDraft: undefined,
+          gateNote: "",
+          selectionFaultDrafts: {},
+        },
+      });
+      return;
+    }
     nav(
       { checking: key, selected: key, checkingScope: path },
       {
@@ -254,6 +320,7 @@ export function TraceTimeline({
         sourceFingerprint: trace.source.fingerprint,
         practice: {
           ...practice,
+          reviewMode: mode,
           stepChecks: {
             ...practice.stepChecks,
             [key]: nextCheck,
@@ -458,6 +525,18 @@ export function TraceTimeline({
     modelOptions.length === 1
       ? modelOptions[0].model
       : modelOptions.find((option) => option.model.id === modelChoice)?.model;
+  const autoConfirmKey = useRef("");
+  useLayoutEffect(() => {
+    // 仅当「外部已有问题与预期」且模型已选好时自动确认。
+    // 确认卡里刚打的字不算——否则输入一字就会跳阶段。
+    if (!checkingItem || checking !== selected) return;
+    if (!externalBrief || check.verdict === "unknown") return;
+    if (modelOptions.length > 1 && !chosen) return;
+    const token = `${checking}:${externalBrief}:${chosen?.id ?? "auto"}`;
+    if (autoConfirmKey.current === token) return;
+    autoConfirmKey.current = token;
+    confirm();
+  }, [checking, selected, externalBrief, check.verdict, modelOptions.length, chosen?.id]);
   function confirm() {
     if (!checkingItem) return;
     if (check.verdict === "unknown") {
@@ -505,17 +584,30 @@ export function TraceTimeline({
       observationId: chosen?.id ?? checkingItem.ids[0],
       expected: brief,
       symptom: stepNote,
+      issueBrief: brief,
       mappingConfirmed: true,
       reviewRequired: false,
       sourceVersion: trace.source.version,
       sourceFingerprint: trace.source.fingerprint,
+      gateAnswer: undefined,
+      selectionFault: {},
       practice: {
         ...practice,
+        reviewMode: practice.reviewMode ?? "manual",
+        timeline: {
+          ...timeline,
+          selected: checkingItem.key,
+          checking: undefined,
+          checkingScope: undefined,
+        },
         rootSubmitted: entry === "H4",
         drafts: {},
         draftNotes: {},
         criteriaDraft: undefined,
         criteriaNotes: undefined,
+        gateDraft: undefined,
+        gateNote: "",
+        selectionFaultDrafts: {},
       },
     });
   }
@@ -807,13 +899,10 @@ export function TraceTimeline({
                     {checking === selected && (
                       <section className="tw-check">
                         <h3>确认这里是偏差起点</h3>
-                        <p className="tw-check-hint">
-                          问题与预期只在辅助定位填一次；这里只确认候选位置。
-                        </p>
-                        {checkBrief ? (
+                        {externalBrief ? (
                           <p className="tw-check-expected">
                             <span>问题与预期</span>
-                            <em title={checkBrief}>{checkBrief}</em>
+                            <em title={externalBrief}>{externalBrief}</em>
                           </p>
                         ) : (
                           <label>
@@ -822,19 +911,10 @@ export function TraceTimeline({
                               aria-label="问题与预期"
                               rows={2}
                               value={check.expected}
-                              onChange={(event) => {
-                                const value = event.target.value;
-                                writeCheck({ expected: value });
-                                const text = normalizeLocateIssue(value);
-                                if (text) {
-                                  writeAssistIssue(window.localStorage, {
-                                    sessionId: trace.sessionId || "",
-                                    issue: text,
-                                  });
-                                  setAssistIssueLive(text);
-                                }
-                              }}
-                              placeholder="哪里不对，期望怎样（左上辅助定位未填时，才在这里补）"
+                              onChange={(event) =>
+                                writeCheck({ expected: event.target.value })
+                              }
+                              placeholder="左上辅助定位未填时，在这里补：哪里不对，期望怎样"
                             />
                           </label>
                         )}
@@ -875,40 +955,39 @@ export function TraceTimeline({
                           </label>
                         )}
                         {check.verdict !== "unknown" && !modelOptions.length && (
-                          <p>
-                            当前没有关联决策模型，确认后直接检查执行与流程，不填写模型输入三标准。
-                          </p>
+                          <p>当前没有关联决策模型，确认后直接检查执行与流程。</p>
                         )}
-                        <div>
-                          <Button
-                            variant="ghost"
+                        <div className="tw-check-actions">
+                          <button
+                            type="button"
+                            className="tw-check-dismiss"
                             onClick={() => nav({ checking: undefined })}
                           >
-                            收起核对
-                          </Button>
-                          {check.verdict === "unknown" ? (
-                            <>
-                              <button
-                                type="button"
-                                className="text-button"
-                                onClick={() => writeCheck({ verdict: "no" })}
-                              >
-                                改回确认偏差
-                              </button>
-                              <Button onClick={confirm}>记录缺口</Button>
-                            </>
-                          ) : (
-                            <>
-                              <button
-                                type="button"
-                                className="text-button"
-                                onClick={() => writeCheck({ verdict: "unknown" })}
-                              >
-                                改记证据不足
-                              </button>
-                              <Button onClick={confirm}>确认候选位置</Button>
-                            </>
-                          )}
+                            收起
+                          </button>
+                          <div className="tw-check-actions-main">
+                            {check.verdict === "unknown" ? (
+                              <>
+                                <Button
+                                  variant="secondary"
+                                  onClick={() => writeCheck({ verdict: "no" })}
+                                >
+                                  改回确认偏差
+                                </Button>
+                                <Button onClick={confirm}>记录缺口</Button>
+                              </>
+                            ) : (
+                              <>
+                                <Button
+                                  variant="secondary"
+                                  onClick={() => writeCheck({ verdict: "unknown" })}
+                                >
+                                  证据不足
+                                </Button>
+                                <Button onClick={confirm}>确认候选位置</Button>
+                              </>
+                            )}
+                          </div>
                         </div>
                         {error && <p role="alert">{error}</p>}
                       </section>
@@ -916,7 +995,12 @@ export function TraceTimeline({
                   </div>
                   {checking !== selected && (
                     <div className="tw-judge-action">
-                      <Button onClick={() => start()}>从此处开始核对</Button>
+                      <Button variant="secondary" onClick={() => start(selected, "manual")}>
+                        从此开始人工核对
+                      </Button>
+                      <Button onClick={() => start(selected, "llm")}>
+                        从此开始LLM辅助核对
+                      </Button>
                     </div>
                   )}
                   <footer>

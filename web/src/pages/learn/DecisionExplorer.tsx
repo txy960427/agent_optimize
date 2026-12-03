@@ -7,6 +7,7 @@ import {
   MarkerType,
   BaseEdge,
   EdgeLabelRenderer,
+  getNodesBounds,
   type EdgeProps,
   type Node,
   type NodeProps,
@@ -35,6 +36,8 @@ import {
 import {
   decisionNodes,
   decisionBranches,
+  decisionQuestionLabel,
+  decisionQuestionLabelWrapped,
   decisionTarget,
   deriveDecision,
   objectById,
@@ -43,16 +46,6 @@ import {
   type Verdict,
 } from "../../domain/data";
 import { usePlaybackVisibility, useReducedMotionPreference } from "../../components/usePlaybackVisibility";
-
-const questionLabels: Record<string, string> = {
-  D1: "模型输入齐全、精准、一致？",
-  H1: "所需历史信息取回正确？",
-  H2: "规则与Skill说明\n组装正确？",
-  H3: "Skill选择、顺序\n与步骤正确？",
-  H4: "工具执行与返回\n符合约定？",
-  D2: "模型判断与性能满足要求？",
-  E1: "环境与安全监测正常？",
-};
 const questionIcons: Record<string, typeof BrainCircuit> = {
   D1: FileText,
   H1: Database,
@@ -92,18 +85,41 @@ const positions: Record<
 };
 // Conditions come from the same domain rules as the real workbench.
 // Only connection ports belong to this diagram's presentation.
-const pairs = decisionBranches.flatMap((node) =>
-  (["yes", "no"] as const).map((answer) => {
-    const target = node[answer].replace(/^@/, "");
-    const harnessResult = node.id.startsWith("H") && answer === "no";
-    const sourceHandle = node.id === "D1" ? answer
-      : answer === "yes" && node.id === "D2" ? "r"
-      : answer === "yes" && node.id === "E1" ? "l"
-      : harnessResult ? "r" : "b";
-    const targetHandle = harnessResult || node.id === "H4" && answer === "yes" ? "l" : "t";
-    return [node.id, target, answer === "yes" ? "是" : "否", sourceHandle, targetHandle];
-  }),
-);
+// H3 否有双出口：Skill（decisionBranches.no）与工具（selectionFault=tool）。
+const pairs: [string, string, string, string, string][] = [
+  ...decisionBranches.flatMap((node) =>
+    (["yes", "no"] as const).map((answer) => {
+      const target = node[answer].replace(/^@/, "");
+      const harnessResult = node.id.startsWith("H") && answer === "no";
+      const sourceHandle =
+        node.id === "D1"
+          ? answer
+          : answer === "yes" && node.id === "D2"
+            ? "r"
+            : answer === "yes" && node.id === "E1"
+              ? "l"
+              : harnessResult
+                ? "r"
+                : "b";
+      const targetHandle =
+        harnessResult || (node.id === "H4" && answer === "yes") ? "l" : "t";
+      const label =
+        node.id === "H3" && answer === "no"
+          ? "否·Skill"
+          : answer === "yes"
+            ? "是"
+            : "否";
+      return [node.id, target, label, sourceHandle, targetHandle] as [
+        string,
+        string,
+        string,
+        string,
+        string,
+      ];
+    }),
+  ),
+  ["H3", "tool", "否·工具", "r", "l"],
+];
 const evidence: Record<string, string[]> = {
   D1: [
     "本次模型调用的完整实际输入，保留角色、顺序与版本。",
@@ -146,6 +162,8 @@ type DiagramData = {
   current: boolean;
   visited: boolean;
   inspected: boolean;
+  running: boolean;
+  finding: boolean;
   tone: string;
 };
 type DiagramNode = Node<DiagramData>;
@@ -162,16 +180,19 @@ function DiagramNodeView({ id, data }: NodeProps<DiagramNode>) {
     : (questionIcons[id] ?? CircleHelp);
   return (
     <div
-      className={`decision-card ${data.outcome ? "decision-outcome" : "decision-question"} decision-tone-${data.tone} ${data.current ? "is-current" : ""} ${data.visited ? "is-visited" : ""} ${data.inspected ? "is-inspected" : ""}`}
+      className={`decision-card ${data.outcome ? "decision-outcome" : "decision-question"} decision-tone-${data.tone} ${data.current ? "is-current" : ""} ${data.visited ? "is-visited" : ""} ${data.inspected ? "is-inspected" : ""} ${data.running ? "is-running" : ""} ${data.finding ? "is-finding" : ""}`}
     >
       <Icon size={17} />
       <div>
         <strong>{data.label}</strong>
-        {data.outcome && <span>候选 · 待验证</span>}
+        {data.outcome && (
+          <span>{data.finding ? "待优化对象" : "候选 · 待验证"}</span>
+        )}
       </div>
       {data.visited && !data.outcome && (
         <Check className="decision-card-check" size={13} />
       )}
+      {data.finding ? <em className="decision-finding-badge">1</em> : null}
       <Handle type="target" position={Position.Top} id="t" />
       <Handle type="target" position={Position.Left} id="l" />
       {!data.outcome && (
@@ -228,108 +249,164 @@ type DiagramProps = {
   selected?: string[];
   onPick?: (id: string) => void;
   answers?: Record<string, Answer>;
+  /** H3 否时落 Skill 或工具；影响图上双否边点亮 */
+  selectionFault?: "skill" | "tool" | "";
   candidate?: string | null;
+  /** 已发现的待优化对象 id（叶子角标） */
+  findings?: string[];
   inspected?: string;
+  /** 级联进行中的节点 */
+  running?: string;
   animate?: boolean;
   compact?: boolean;
+  /** compact 下默认居中；诊断台用 start 避免右侧被裁切 */
+  align?: "center" | "start";
 };
 export function DecisionDiagram({
   current,
   selected = [],
   onPick,
   answers = {},
+  selectionFault = "",
   candidate,
+  findings = [],
   inspected,
+  running,
   animate = false,
   compact = false,
+  align = "center",
 }: DiagramProps) {
   const reduced = useReducedMotionPreference();
   const canvasRef = useRef<HTMLDivElement>(null);
   const flowRef = useRef<ReactFlowInstance<DiagramNode> | null>(null);
+  const fitDiagram = () => {
+    const instance = flowRef.current;
+    if (!instance) return;
+    void instance.fitView({ padding: 0.06, minZoom: 0.15, maxZoom: 1 }).then(() => {
+      if (align !== "start") return;
+      const currentNodes = instance.getNodes();
+      if (!currentNodes.length) return;
+      const bounds = getNodesBounds(currentNodes);
+      const zoom = instance.getZoom();
+      const pad = 20;
+      instance.setViewport({
+        x: pad - bounds.x * zoom,
+        y: pad - bounds.y * zoom,
+        zoom,
+      });
+    });
+  };
   useEffect(() => {
     if (!compact || !canvasRef.current) return;
     let frame = 0;
     const observer = new ResizeObserver(() => {
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => {
-        void flowRef.current?.fitView({ padding: 0.06, minZoom: 0.15, maxZoom: 1 });
-      });
+      frame = requestAnimationFrame(fitDiagram);
     });
     observer.observe(canvasRef.current);
     return () => { observer.disconnect(); cancelAnimationFrame(frame); };
-  }, [compact]);
+  }, [compact, align]);
+  const findingSet = useMemo(() => new Set(findings), [findings.join("|")]);
   const nodes: DiagramNode[] = useMemo(
     () =>
-      Object.entries(positions).map(([id, s]) => ({
-        id,
-        type: "decision",
-        position: { x: s.x, y: s.y },
-        style: { width: s.w, height: s.h },
-        data: {
-          label: questionLabels[id] ?? objectById(id).name,
-          outcome: outcomeIds.includes(id),
-          current: id === current || id === candidate,
-          visited: selected.includes(id),
-          inspected: inspected === id,
-          tone:
-            id === "D1" || id === "D2" || id === "model"
-              ? "violet"
-              : id === "E1" || id === "environment"
-                ? "teal"
-                : "blue",
-        },
-        draggable: false,
-        connectable: false,
-        ariaLabel: `${outcomeIds.includes(id) ? "候选对象" : "判断问题"}：${questionLabels[id] ?? objectById(id).name}，查看说明`,
-      })),
-    [current, selected.join("|"), candidate, inspected],
+      Object.entries(positions).map(([id, s]) => {
+        const label = outcomeIds.includes(id)
+          ? objectById(id).name
+          : decisionQuestionLabelWrapped(id);
+        return {
+          id,
+          type: "decision",
+          position: { x: s.x, y: s.y },
+          style: { width: s.w, height: s.h },
+          data: {
+            label,
+            outcome: outcomeIds.includes(id),
+            current: id === current || id === candidate,
+            visited: selected.includes(id) || findingSet.has(id),
+            inspected: inspected === id,
+            running: running === id,
+            finding: findingSet.has(id),
+            tone:
+              id === "D1" || id === "D2" || id === "model"
+                ? "violet"
+                : id === "E1" || id === "environment"
+                  ? "teal"
+                  : "blue",
+          },
+          draggable: false,
+          connectable: false,
+          ariaLabel: `${outcomeIds.includes(id) ? "候选对象" : "判断问题"}：${label.replace(/\n/g, "")}，查看说明`,
+        };
+      }),
+    [current, selected.join("|"), candidate, inspected, running, findingSet],
   );
   const edges: Edge[] = useMemo(
     () =>
       pairs.map(([source, target, label, sourceHandle, targetHandle]) => {
         const answer = answers[source];
-        const next = decisionTarget(source, answer);
+        let next =
+          source === "H3" && answer === "no"
+            ? selectionFault === "tool"
+              ? "@tool"
+              : "@skill"
+            : decisionTarget(source, answer);
         const active =
           next === target ||
           next === "@" + target ||
           (!answer &&
             selected.includes(source) &&
             (selected.includes(target) || candidate === target));
+        // 未作答时不要同时点亮 H3→skill 与 H3→tool
+        const twinIdle =
+          source === "H3" &&
+          target === "tool" &&
+          !answer &&
+          candidate !== "tool" &&
+          !findingSet.has("tool");
+        const edgeActive = twinIdle ? false : active;
         return {
-          id: `${source}-${target}`,
+          id: `${source}-${target}-${label}`,
           source,
           target,
           sourceHandle,
           targetHandle,
-          label: answer === "na" && active ? "不适用" : label,
+          label: answer === "na" && edgeActive ? "不适用" : label,
           type:
             source === "E1" && target === "architecture"
               ? "architectureReturn"
               : "smoothstep",
-          animated: active && animate && !reduced,
+          animated: edgeActive && animate && !reduced,
           markerEnd: {
             type: MarkerType.ArrowClosed,
-            color: active ? "#526ec0" : "#aab8cc",
+            color: edgeActive ? "#526ec0" : "#aab8cc",
             width: 16,
             height: 16,
           },
           style: {
-            stroke: active ? "#526ec0" : "#acb9cc",
-            strokeWidth: active ? 2.6 : 1.4,
-            opacity: active ? 1 : 0.8,
+            stroke: edgeActive ? "#526ec0" : "#acb9cc",
+            strokeWidth: edgeActive ? 2.6 : 1.4,
+            opacity: edgeActive ? 1 : 0.8,
           },
           labelStyle: {
             fontSize: 13,
-            fill: active ? "#324f9c" : "#556982",
-            fontWeight: active ? 600 : 400,
+            fill: edgeActive ? "#324f9c" : "#556982",
+            fontWeight: edgeActive ? 600 : 400,
           },
-          labelBgStyle: { fill: active ? "#eaf0ff" : "#f7f9fd" },
+          labelBgStyle: { fill: edgeActive ? "#eaf0ff" : "#f7f9fd" },
           labelBgPadding: [5, 3],
           labelBgBorderRadius: 3,
           pathOptions: { borderRadius: 8, offset: 18 },
         };
       }),
-    [answers, selected.join("|"), candidate, reduced, animate],
+    [
+      answers,
+      selected.join("|"),
+      candidate,
+      selectionFault,
+      reduced,
+      animate,
+      findingSet,
+    ],
   );
   return (
     <div className="decision-graph-scroll" aria-label="优化方向完整决策图">
@@ -567,7 +644,7 @@ export function DecisionExplorer({
         ) : (
           route.path.map((item) => (
             <button key={item.id} onClick={() => inspect(item.id)}>
-              <span>{questionLabels[item.id]}</span>
+              <span>{decisionQuestionLabel(item.id)}</span>
               <strong>{names[item.answer]}</strong>
               <ArrowRight size={12} />
             </button>
@@ -725,14 +802,26 @@ export function DecisionExplorer({
           <tbody>
             {["D1", ...decisionNodes.map((item) => item.id)].map((id) => {
               const node = decisionNodes.find((item) => item.id === id);
-              const targetName = (target: string) =>
-                questionLabels[target] ??
-                objectById(target.replace("@", "")).name;
+              const targetName = (target: string) => {
+                const bare = target.replace("@", "");
+                if (bare === target && !target.startsWith("@")) {
+                  return decisionQuestionLabel(target);
+                }
+                return objectById(bare).name;
+              };
               return (
                 <tr key={id}>
-                  <th>{questionLabels[id]}</th>
-                  <td>{targetName(node?.yes ?? "D2")}</td>
-                  <td>{targetName(node?.no ?? "H1")}</td>
+                  <th>{decisionQuestionLabel(id)}</th>
+                  <td>
+                    {targetName(
+                      id === "D1" ? "D2" : (node?.yes ?? "D2"),
+                    )}
+                  </td>
+                  <td>
+                    {id === "H3"
+                      ? "Skill / 工具"
+                      : targetName(id === "D1" ? "H1" : (node?.no ?? "H1"))}
+                  </td>
                 </tr>
               );
             })}

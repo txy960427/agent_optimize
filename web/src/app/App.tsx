@@ -11,8 +11,8 @@ import { Course } from '../pages/learn/Course';
 import { Cases } from '../pages/cases/SessionCases';
 import { Workbench } from '../pages/work/PracticeWorkbench';
 import { PracticeHistory } from '../pages/work/PracticeDrawer';
-import { Findings } from '../pages/work/Workbench';
-import { type Investigation, newInvestigation } from '../domain/data';
+import { DecisionBasketProto } from '../pages/proto/DecisionBasketProto';
+import { type Investigation, migrateIssueBrief, newInvestigation } from '../domain/data';
 import { cachedTrace } from '../api/realData';
 import { activeReadingSection, READING_FOLLOW_SLACK, readingSectionMarkers } from './readingFollow';
 import { isReadingRoute, locateReadingRoute, normalizeReadingRoute, readingFollowPaused } from './readingNavigation';
@@ -20,7 +20,7 @@ import { Button, Modal } from '../components/ui';
 
 const STORE_KEY='agent-tuning-real-export-v1';
 interface Stored {investigations:Investigation[];selectedObject:string;returnTo:string|null;positions:Record<string,number>}
-function readStore():Stored{try{const data=JSON.parse(localStorage.getItem(STORE_KEY)??'null');if(data&&Array.isArray(data.investigations))return {positions:{},selectedObject:'system',returnTo:null,...data}}catch{/* Empty storage is a valid first visit. */}return {investigations:[],selectedObject:'system',returnTo:null,positions:{}}}
+function readStore():Stored{try{const data=JSON.parse(localStorage.getItem(STORE_KEY)??'null');if(data&&Array.isArray(data.investigations))return {positions:{},selectedObject:'system',returnTo:null,...data,investigations:data.investigations.map((item:Investigation)=>migrateIssueBrief(item))}}catch{/* Empty storage is a valid first visit. */}return {investigations:[],selectedObject:'system',returnTo:null,positions:{}}}
 const initial=readStore();
 export function App(){
  const [route,setRoute]=useState(normalizeReadingRoute(location.hash.slice(1)||'/'));const [investigations,setInvestigations]=useState(initial.investigations);const [selectedObject,setSelectedObject]=useState(initial.selectedObject);const [returnTo,setReturnTo]=useState(initial.returnTo);const [saved,setSaved]=useState<'saved'|'saving'|'error'>('saved');const [menu,setMenu]=useState(false);const [toast,setToast]=useState('');
@@ -65,7 +65,8 @@ export function App(){
  {page==='learn'&&<Course key={parts[1]} id={parts[1]??'runtime'} sectionId={params.get('section')??undefined} go={go} returnTo={returnTo}/>}
  {page==='cases'&&<Cases go={go} params={params} investigations={investigations} onStart={start} onResume={id=>{setReturnTo(`/work/${id}`);go(`/work/${id}`)}}/>}
  {page==='work'&&inv&&<Workbench key={inv.id} inv={inv} investigations={investigations} update={patch=>update(inv.id,patch)} go={go} onLearn={course=>learn(course,inv)} saved={saved} notify={setToast}/>}
- {page==='findings'&&inv&&<Findings inv={inv} update={patch=>update(inv.id,patch)} go={go} onLearn={course=>learn(course,inv)} saved={saved} notify={setToast}/>}
+ {page==='findings'&&inv&&<Workbench key={inv.id} inv={inv} investigations={investigations} update={patch=>update(inv.id,patch)} go={go} onLearn={course=>learn(course,inv)} saved={saved} notify={setToast} autoSettleOpen/>}
+ {page==='proto'&&parts[1]==='decision-b'&&<DecisionBasketProto go={go}/>}
  {(page==='work'||page==='findings')&&!inv&&<main id="main" className="not-found"><CircleHelp size={32}/><h1>没有找到这份排查记录</h1><p>记录可能来自其他浏览器，或尚未保存在本地。</p><Button onClick={()=>go('/cases')}>查找案例</Button></main>}
  </div></div>
  {toast&&<div className="toast" role="status"><Check size={17}/>{toast}</div>}

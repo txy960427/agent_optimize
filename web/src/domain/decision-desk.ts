@@ -10,15 +10,43 @@ import { promptSections } from "../../../shared/step-reading.mjs";
 import {
   decisionNodes,
   deriveDecision,
+  objectById,
   type Answer,
   type Criterion,
+  type DeriveOptions,
   type Verdict,
 } from "./data";
 
 export const EMPTY_GROUP = "这一类没有对应消息";
 export const EMPTY_INPUT = "这次输入里没有。";
-export const EMPTY_ENVIRONMENT = "当前记录里没有单独的环境或安全监测原文";
+export const EMPTY_ENVIRONMENT =
+  "当前记录里没有单独的环境或安全监测原文；不得因材料缺失默认判定环境正常。";
+export const EMPTY_ASSEMBLY_SPEC =
+  "暂无装配规范文档：本记录未提供必选块/推荐顺序，结构与准确项易证据不足。";
+export const EMPTY_EXPECTED_RETRIEVAL = "尚无问题与预期，无法派生应当取回清单。";
 export const EMPTY_CONTRAST = "这次没有可对照的内容。";
+export const EMPTY_TASK_STATE = "输入中未见单独的任务状态摘要；旁路状态字段本期未接入。";
+
+/** 由问题与预期派生「应当取回」条目。 */
+export function expectedRetrievalLines(brief: string): string[] {
+  const text = brief.replace(/\s+/g, " ").trim();
+  if (!text) return [];
+  const parts = text
+    .split(/[；;。\n]+/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+  return parts.length ? parts : [text];
+}
+
+type DeskSource = {
+  input: unknown;
+  output: unknown;
+  tools: DeskRecord[];
+  environment: DeskRecord[];
+  inputPrefix?: string;
+  outputPrefix?: string;
+  issueBrief?: string;
+};
 
 export type DeskBlock = { heading: string; text: string };
 export type DeskParameter = { name: string; detail: string };
@@ -38,6 +66,13 @@ export type DeskEvidenceItem = {
   sourcePath?: string;
   part?: string;
   kind?: "tool" | "skill";
+  /** 本轮前序步骤里实际调用过的工具/技能 */
+  usedInRound?: boolean;
+  /** 本步决策里实际调用过的工具/技能 */
+  usedInStep?: boolean;
+  /** 任务线里反馈正文的呈现形态 */
+  format?: "text" | "json";
+  data?: unknown;
   blocks?: DeskBlock[];
   parameters?: DeskParameter[];
 };
@@ -66,15 +101,34 @@ function callName(call: unknown): string {
   return typeof record.name === "string" && record.name.trim() ? record.name.trim() : "未命名动作";
 }
 
-function readCalls(message: Record<string, unknown>): string[] {
+function readCallRecords(message: Record<string, unknown>): unknown[] {
   const kwargs = message.kwargs;
   const raw =
     message.tool_calls ??
     (kwargs && typeof kwargs === "object" ? (kwargs as Record<string, unknown>).tool_calls : undefined);
-  return Array.isArray(raw) ? raw.map(callName) : [];
+  return Array.isArray(raw) ? raw : [];
+}
+
+function readCalls(message: Record<string, unknown>): string[] {
+  return readCallRecords(message).map(callName);
+}
+
+function readDecisions(message: Record<string, unknown>): MessageDecision[] {
+  return readCallRecords(message).map((call) => {
+    const record = asRecord(call);
+    const fn = asRecord(record?.function);
+    const args = record?.args ?? record?.arguments ?? fn?.arguments ?? fn?.args;
+    return {
+      name: callName(call),
+      args: parseCallArgs(args),
+      argsText: formatContrastArgs(args),
+    };
+  });
 }
 
 type ToolSpec = { name: string; description: string; parameters: DeskParameter[] };
+
+type MessageDecision = { name: string; args: unknown; argsText: string };
 
 type ReadMessage = {
   index: number;
@@ -84,6 +138,7 @@ type ReadMessage = {
   text: string;
   sourcePath: string;
   calls: string[];
+  decisions: MessageDecision[];
   spec: ToolSpec | null;
 };
 
@@ -118,10 +173,11 @@ function toolSpec(content: unknown): ToolSpec | null {
 }
 
 function ruleBlocks(text: string): DeskBlock[] | undefined {
-  if (!/(^|\n)\s*(#{1,6}\s|【)/.test(text)) return undefined;
+  if (!text.trim()) return undefined;
   const blocks = promptSections(text)
     .map((section) => ({ heading: section.title, text: section.body }))
     .filter((block) => block.heading || block.text);
+  // 无标题时仍给一块，便于左侧按小节折叠，避免整段糊成一团
   return blocks.length ? blocks : undefined;
 }
 
@@ -147,6 +203,7 @@ function readMessages(value: unknown, prefix: string): ReadMessage[] {
       message.content ??
       (kwargs && typeof kwargs === "object" ? (kwargs as Record<string, unknown>).content : undefined);
     const calls = readCalls(message);
+    const decisions = readDecisions(message);
     const prose = contentText(content).trim();
     const named = schemaName(content);
     const dumped = prose.startsWith("{") || prose.startsWith("[");
@@ -159,6 +216,7 @@ function readMessages(value: unknown, prefix: string): ReadMessage[] {
       text,
       sourcePath: `${base}[${index}]`,
       calls,
+      decisions,
       spec: toolSpec(content),
     };
   });
@@ -204,46 +262,68 @@ function records(items: DeskRecord[], emptyLabel: string, emptyText: string): De
   }));
 }
 
-export function deskEvidence(
-  nodeId: string,
-  source: {
-    input: unknown;
-    output: unknown;
-    tools: DeskRecord[];
-    environment: DeskRecord[];
-    inputPrefix?: string;
-    outputPrefix?: string;
-  },
-): DeskEvidenceItem[] {
+export function deskEvidence(nodeId: string, source: DeskSource): DeskEvidenceItem[] {
   const input = readMessages(source.input, source.inputPrefix ?? "input");
   const output = readMessages(source.output, source.outputPrefix ?? "output");
-  if (nodeId === "D1") return inputMaterials(input);
-  if (nodeId === "H1") return grouped(input, ["knowledge", "history"], false);
-  if (nodeId === "H2") return grouped(input, ["rules", "tools"], false);
-  if (nodeId === "H3") {
-    const calls = output.flatMap((message) =>
-      message.calls.map((name, index) => ({ name, sourcePath: message.sourcePath, index })),
-    );
-    if (!calls.length) return [{ key: "calls:empty", label: "动作请求", text: EMPTY_GROUP, empty: true }];
-    return calls.map((call, index) => ({
-      key: `call:${index}`,
-      label: `动作 ${index + 1} · ${call.name}`,
-      text: call.name,
-      empty: false,
-      sourcePath: call.sourcePath,
-    }));
+  const brief = (source.issueBrief ?? "").trim();
+  if (nodeId === "D1") {
+    return flattenBreakdown(deskInputBreakdown(source.input, source.inputPrefix ?? "input"));
   }
-  if (nodeId === "H4") return records(source.tools, "执行记录", EMPTY_GROUP);
+  if (nodeId === "H1") {
+    const breakdown = deskHistoryBreakdown(source.input, source.inputPrefix ?? "input");
+    return [...breakdown.history, ...breakdown.knowledge, ...breakdown.taskState];
+  }
+  if (nodeId === "H2") {
+    // H2 左栏改走 deskInputBreakdown + deskAssemblyStructure；保留空列表兼容旧调用方。
+    return [];
+  }
+  if (nodeId === "H3") {
+    // H3 左栏改走 deskSelectionBreakdown + Tab；保留空列表兼容旧调用方。
+    return [];
+  }
+  if (nodeId === "H4") {
+    // H4 左栏改走 deskExecutionBreakdown；保留空列表兼容旧调用方。
+    return [];
+  }
   if (nodeId === "D2") {
-    const rows = output.filter((message) => message.text || message.calls.length);
-    if (!rows.length) return [{ key: "output:empty", label: "模型输出", text: EMPTY_GROUP, empty: true }];
-    return rows.map((message) => ({
-      key: `output:${message.index}`,
-      label: "模型输出",
-      text: [message.text, ...message.calls.filter((name) => !message.text.includes(name))].filter(Boolean).join("\n"),
-      empty: false,
-      sourcePath: message.sourcePath,
-    }));
+    const breakdown = deskDecisionBreakdown({
+      ...source,
+      stepResults: source.tools,
+    });
+    const callItems = breakdown.calls.flatMap((call) => {
+      const rows: DeskEvidenceItem[] = [
+        {
+          key: `${call.key}:decision`,
+          label: "决策",
+          text: `使用了工具 ${call.name}`,
+          empty: false,
+        },
+        {
+          key: `${call.key}:args`,
+          label: "调用入参",
+          text: call.argsText,
+          empty: false,
+          ...(call.args &&
+          typeof call.args === "object" &&
+          !Array.isArray(call.args) &&
+          Object.keys(call.args as object).length
+            ? { format: "json" as const, data: call.args }
+            : {}),
+        },
+      ];
+      if (call.catalog) {
+        rows.splice(1, 0, {
+          key: `${call.key}:catalog`,
+          label: "工具说明",
+          text: call.catalog.text || call.catalog.label,
+          empty: !call.catalog.text,
+          ...(call.catalog.parameters?.length ? { parameters: call.catalog.parameters } : {}),
+        });
+      }
+      if (call.result) rows.push(call.result);
+      return rows;
+    });
+    return [...breakdown.reply, ...callItems, ...breakdown.tools];
   }
   if (nodeId === "E1") return records(source.environment, "运行环境与安全监测", EMPTY_ENVIRONMENT);
   return [];
@@ -279,9 +359,9 @@ function formatContrastArgs(args: unknown): string {
   return String(args);
 }
 
-function callDetails(output: unknown): { name: string; argsText: string }[] {
+function callDetails(output: unknown): { id: string; name: string; argsText: string; args: unknown }[] {
   const messages = messageList(output);
-  const rows: { name: string; argsText: string }[] = [];
+  const rows: { id: string; name: string; argsText: string; args: unknown }[] = [];
   for (const message of messages) {
     const kwargs = message.kwargs;
     const raw =
@@ -292,7 +372,16 @@ function callDetails(output: unknown): { name: string; argsText: string }[] {
       const record = asRecord(call);
       const fn = asRecord(record?.function);
       const args = record?.args ?? record?.arguments ?? fn?.arguments ?? fn?.args;
-      rows.push({ name: callName(call), argsText: formatContrastArgs(args) });
+      const id =
+        (typeof record?.id === "string" && record.id.trim()) ||
+        (typeof record?.tool_call_id === "string" && record.tool_call_id.trim()) ||
+        "";
+      rows.push({
+        id,
+        name: callName(call),
+        argsText: formatContrastArgs(args),
+        args: parseCallArgs(args),
+      });
     }
   }
   return rows;
@@ -307,55 +396,102 @@ function uniqueNames(names: string[]) {
   });
 }
 
-export function deskContrast(
-  nodeId: string,
-  source: {
-    input: unknown;
-    output: unknown;
-    tools: DeskRecord[];
-    environment: DeskRecord[];
-  },
-): DeskContrast | null {
-  if (nodeId === "D1") {
-    const output = readMessages(source.output, "output");
-    const actions = uniqueNames(output.flatMap((message) => message.calls));
-    const texts = output
-      .map((message) => message.text.trim())
-      .filter((text) => text && text !== actions.join("、"));
-    const lines: DeskContrastLine[] = [];
-    if (actions.length) lines.push({ label: "动作", text: actions.join("、") });
-    if (texts.length) lines.push({ label: "文本", text: texts.join("\n") });
-    const empty = lines.length === 0;
-    const summary = empty
-      ? EMPTY_CONTRAST
-      : [actions.join("、"), texts[0] ? contrastSummary(texts[0]) : ""].filter(Boolean).join("；");
-    return { title: "对照 · 本步模型输出", summary, lines, empty };
-  }
-  if (nodeId === "D2") {
-    const tasks = readMessages(source.input, "input").filter((message) => message.group === "task" && message.text.trim());
-    if (!tasks.length) {
-      return { title: "对照 · 本步任务要求", summary: EMPTY_CONTRAST, lines: [], empty: true };
-    }
+export function deskContrast(nodeId: string, source: DeskSource): DeskContrast | null {
+  const brief = (source.issueBrief ?? "").trim();
+  // 节点 A（D1）只核输入材料；对照基准是顶栏「问题与预期」。
+  // 本步模型输出 ≠ 执行反馈，不应占左栏主视觉。
+  if (nodeId === "D1") return null;
+  // H1 与 D1 一致：左栏用 Tab 摊原文，右上角「问题与预期」作判据，不再单独做应当取回对照。
+  if (nodeId === "H1") return null;
+  // H2 与 D1 一致：左栏用装配结构条 + 同口径 Tab，不再单独做对照条。
+  if (nodeId === "H2") return null;
+  // H3 与 D1 一致：左栏用「本步选用 / 工具目录」Tab，不再单独做对照条。
+  if (nodeId === "H3") return null;
+  // D2 与 D1 一致：左栏摊本步决策原文，右上角「问题与预期」作判据。
+  if (nodeId === "D2") return null;
+  // H4 与 H3 一致：左栏按调用摊入参/说明/返回，不再单独做意图vs执行对照条。
+  if (nodeId === "H4") return null;
+  if (nodeId === "E1") {
     return {
-      title: "对照 · 本步任务要求",
-      summary: contrastSummary(tasks[0].text),
-      lines: tasks.map((task) => ({ label: "任务要求", text: task.text })),
-      empty: false,
-    };
-  }
-  if (nodeId === "H4") {
-    const details = callDetails(source.output);
-    if (!details.length) {
-      return { title: "对照 · 本步调用与参数", summary: EMPTY_CONTRAST, lines: [], empty: true };
-    }
-    return {
-      title: "对照 · 本步调用与参数",
-      summary: details.map((item) => item.name).join("、"),
-      lines: details.map((item) => ({ label: item.name, text: item.argsText })),
-      empty: false,
+      title: "对照 · 环境与安全",
+      summary: source.environment.length
+        ? source.environment.map((item) => item.name).join("、")
+        : EMPTY_ENVIRONMENT,
+      lines: source.environment.map((item) => ({ label: item.name, text: item.text })),
+      empty: !source.environment.length,
     };
   }
   return null;
+}
+
+export type DeskSettlement = {
+  kind: "open" | "candidate" | "pending";
+  candidateId: string | null;
+  stoppedNodeId: string | null;
+  issueBrief: string;
+  missing: string;
+  /** 待补结案不得展示对象名 */
+  objectNameShown: boolean;
+};
+
+export function deskSettlement(input: {
+  submitted: boolean;
+  verdicts: Record<Criterion, Verdict>;
+  answers: Record<string, Answer>;
+  entry?: "D1" | "H4";
+  gate?: Verdict;
+  selectionFault?: DeriveOptions["selectionFault"];
+  issueBrief?: string;
+  pending?: string;
+}): DeskSettlement {
+  const brief = (input.issueBrief ?? "").trim();
+  const missing = (input.pending ?? "").trim();
+  if (!input.submitted) {
+    return {
+      kind: "open",
+      candidateId: null,
+      stoppedNodeId: null,
+      issueBrief: brief,
+      missing,
+      objectNameShown: false,
+    };
+  }
+  const surface = deskSurface({
+    submitted: true,
+    verdicts: input.verdicts,
+    answers: input.answers,
+    entry: input.entry,
+    gate: input.gate,
+    selectionFault: input.selectionFault,
+  });
+  if (surface.candidateId) {
+    return {
+      kind: "candidate",
+      candidateId: surface.candidateId,
+      stoppedNodeId: null,
+      issueBrief: brief,
+      missing: "",
+      objectNameShown: true,
+    };
+  }
+  if (surface.stopped) {
+    return {
+      kind: "pending",
+      candidateId: null,
+      stoppedNodeId: surface.nodeId,
+      issueBrief: brief,
+      missing,
+      objectNameShown: false,
+    };
+  }
+  return {
+    kind: "open",
+    candidateId: null,
+    stoppedNodeId: null,
+    issueBrief: brief,
+    missing,
+    objectNameShown: false,
+  };
 }
 
 const criteria: Criterion[] = ["complete", "precise", "consistent"];
@@ -378,28 +514,676 @@ export type DeskSurface = {
   graphOnWorkingSurface: false;
 };
 
+/**
+ * 节点 A 左侧呈现（问题与预期在右栏）：
+ * 本轮任务 + 本轮前序步骤 | 系统提示词 | 更早轮次 | Skill/工具说明
+ */
 export const inputMaterialParts: [string, string][] = [
-  ["rules", "系统规则"],
-  ["task", "任务要求"],
-  ["tools", "工具与 Skill 说明"],
-  ["history", "历史与状态"],
-  ["knowledge", "记忆与检索"],
-  ["feedback", "执行反馈"],
+  ["taskFeedback", "任务与反馈"],
+  ["rules", "系统提示词"],
+  ["historyRelated", "历史相关"],
+  ["tools", "Skill 与工具说明"],
 ];
 
-function inputMaterials(messages: ReadMessage[]): DeskEvidenceItem[] {
-  const items: DeskEvidenceItem[] = [];
-  for (const [part, label] of inputMaterialParts) {
-    const found = messages.filter((message) => message.group === part && (message.text || message.spec));
-    if (!found.length) {
-      items.push({ key: `${part}:empty`, part, label, text: EMPTY_INPUT, empty: true });
-      continue;
+/**
+ * H2 Prompt 装配：与 D1 同四块口径，按装配阅读顺序排列。
+ * 有/无来自 deskInputBreakdown；箭头顺序为产品固定口径（不强行还原各家打包序）。
+ */
+export const assemblyMaterialParts: [string, string][] = [
+  ["rules", "系统提示词"],
+  ["historyRelated", "历史相关"],
+  ["taskFeedback", "任务与反馈"],
+  ["tools", "Skill 与工具说明"],
+];
+
+export const ASSEMBLY_BOUNDARY =
+  "装配≠源文写差：工具/Skill 源文误导但已按规范原样装入时，本节点记「是」。";
+
+export type DeskAssemblySlot = {
+  id: string;
+  label: string;
+  short: string;
+  filled: boolean;
+};
+
+export type DeskAssemblyStructure = {
+  slots: DeskAssemblySlot[];
+  summary: string;
+  specPending: boolean;
+  specText: string;
+  boundary: string;
+};
+
+const assemblyShortLabels: Record<string, string> = {
+  rules: "系统提示词",
+  historyRelated: "历史相关",
+  taskFeedback: "任务与反馈",
+  tools: "Skill·工具",
+};
+
+export function assemblySlotFilled(breakdown: DeskInputBreakdown, id: string): boolean {
+  if (id === "taskFeedback") return !!(breakdown.task || breakdown.priorSteps.length);
+  if (id === "rules") return breakdown.rules.some((item) => !item.empty);
+  if (id === "historyRelated") return breakdown.earlierTurns.length > 0;
+  if (id === "tools") return breakdown.tools.some((item) => !item.empty);
+  return false;
+}
+
+export function deskAssemblyStructure(breakdown: DeskInputBreakdown): DeskAssemblyStructure {
+  const slots = assemblyMaterialParts.map(([id, label]) => ({
+    id,
+    label,
+    short: assemblyShortLabels[id] ?? label,
+    filled: assemblySlotFilled(breakdown, id),
+  }));
+  return {
+    slots,
+    summary: slots.map((slot) => slot.short).join(" → "),
+    specPending: true,
+    specText: EMPTY_ASSEMBLY_SPEC,
+    boundary: ASSEMBLY_BOUNDARY,
+  };
+}
+
+/**
+ * H1 左侧呈现（问题与预期在右栏）：
+ * 会话历史 | 记忆与外部知识 | 任务状态
+ */
+export const historyMaterialParts: [string, string][] = [
+  ["history", "会话历史"],
+  ["knowledge", "记忆与外部知识"],
+  ["taskState", "任务状态"],
+];
+
+/**
+ * D2 左侧呈现（输入默认足够；问题与预期在右栏）：
+ * 本步决策（发言 / 决策 / 工具说明 / 入参 / 结果）| 工具目录
+ */
+export const decisionMaterialParts: [string, string][] = [
+  ["decision", "本步决策"],
+  ["tools", "工具目录"],
+];
+
+/**
+ * H3 左侧呈现（问题与预期在右栏）：
+ * 本步选用（场景 + 调用顺序）| 工具目录（与 D2 同名对齐）
+ */
+export const selectionMaterialParts: [string, string][] = [
+  ["selection", "本步选用"],
+  ["tools", "工具目录"],
+];
+
+export type DeskSelectionCall = {
+  key: string;
+  name: string;
+  argsText: string;
+  sourcePath?: string;
+};
+
+export type DeskSelectionBreakdown = {
+  scene: string;
+  hasSkill: boolean;
+  calls: DeskSelectionCall[];
+  tools: DeskEvidenceItem[];
+};
+
+/** 按「本步选用 / 工具目录」切分，供 H3 Tab 使用。 */
+export function deskSelectionBreakdown(source: {
+  input: unknown;
+  output: unknown;
+  inputPrefix?: string;
+  outputPrefix?: string;
+}): DeskSelectionBreakdown {
+  const inputBreakdown = deskInputBreakdown(source.input, source.inputPrefix ?? "input");
+  const details = callDetails(source.output);
+  const used = new Set(details.map((item) => item.name).filter(Boolean));
+  const skills = inputBreakdown.tools.filter((item) => !item.empty && item.kind === "skill");
+  const hasSkill = skills.length > 0;
+  const tools = inputBreakdown.tools
+    .filter((item) => !item.empty)
+    .map((item) => ({
+      ...item,
+      usedInStep: used.has(item.label) || !!item.usedInStep,
+    }));
+  const toolItems: DeskEvidenceItem[] = tools.length
+    ? tools
+    : [
+        {
+          key: "tools:empty",
+          part: "tools",
+          label: "工具目录",
+          text: EMPTY_INPUT,
+          empty: true,
+        },
+      ];
+  return {
+    scene: hasSkill
+      ? "存在 Skill 说明，优先按 Skill 约束选用核对"
+      : "未见 Skill 说明，按直连工具选用核对",
+    hasSkill,
+    calls: details.map((item, index) => ({
+      key: `call:${index}:${item.name}`,
+      name: item.name,
+      argsText: item.argsText,
+    })),
+    tools: toolItems,
+  };
+}
+
+export type DeskDecisionCallDetail = {
+  key: string;
+  name: string;
+  args: unknown;
+  argsText: string;
+  catalog: DeskEvidenceItem | null;
+  result: DeskEvidenceItem | null;
+};
+
+export type DeskDecisionBreakdown = {
+  reply: DeskEvidenceItem[];
+  calls: DeskDecisionCallDetail[];
+  tools: DeskEvidenceItem[];
+  stepOutput: DeskStepOutput;
+  stepResults: DeskEvidenceItem[];
+};
+
+type NormalizedStepResult = {
+  id: string;
+  name: string;
+  text: string;
+  callId?: string;
+};
+
+function resultToEvidence(item: NormalizedStepResult, index: number): DeskEvidenceItem {
+  const trimmed = item.text.trim();
+  const parsed = tryParseJson(trimmed);
+  return {
+    key: `result:${item.id || index}:${item.name || "tool"}`,
+    label: `工具结果 · ${item.name || "未命名"}`,
+    text: item.text || "",
+    empty: !item.text.trim(),
+    sourcePath: `observation:${item.id.split(":")[0] || item.id}`,
+    ...(parsed !== undefined ? { format: "json" as const, data: parsed } : { format: "text" as const }),
+  };
+}
+
+/** 把 SPAN/tools 包装的 messages 拆成真正的工具返回，并用 tool_call_id 回填工具名。 */
+export function normalizeStepResults(
+  rawResults: { id: string; name: string; text: string }[],
+  callIdToName: Map<string, string> = new Map(),
+): NormalizedStepResult[] {
+  const out: NormalizedStepResult[] = [];
+  for (const raw of rawResults) {
+    const parsed = tryParseJson(raw.text);
+    const envelope =
+      parsed && typeof parsed === "object" && !Array.isArray(parsed)
+        ? (parsed as Record<string, unknown>)
+        : null;
+    const messages = Array.isArray(envelope?.messages)
+      ? envelope.messages
+      : Array.isArray(parsed)
+        ? parsed
+        : null;
+    if (messages) {
+      let extracted = 0;
+      for (const [index, message] of messages.entries()) {
+        if (!message || typeof message !== "object" || Array.isArray(message)) continue;
+        const row = message as Record<string, unknown>;
+        const type = typeof row.type === "string" ? row.type : "";
+        const callId = typeof row.tool_call_id === "string" ? row.tool_call_id.trim() : "";
+        const named = typeof row.name === "string" ? row.name.trim() : "";
+        const body = contentText(row.content).trim();
+        if (!body && type && type !== "tool") continue;
+        if (!body && !callId && !named) continue;
+        const mapped = callId ? callIdToName.get(callId) || "" : "";
+        const fallback =
+          raw.name && !/^(tools?|actions?|executions?)$/i.test(raw.name) ? raw.name : "";
+        out.push({
+          id: `${raw.id}:${index}`,
+          name: named || mapped || fallback || "未命名",
+          text: body,
+          ...(callId ? { callId } : {}),
+        });
+        extracted += 1;
+      }
+      if (extracted) continue;
     }
-    for (const message of found) {
-      if (part === "tools" && message.spec) {
-        items.push({
-          key: `${part}:${message.index}`,
-          part,
+    out.push({
+      id: raw.id,
+      name: raw.name || "未命名",
+      text: raw.text || "",
+    });
+  }
+  return out;
+}
+
+function takeMatchingResult(
+  unused: { evidence: DeskEvidenceItem; callId?: string; name: string }[],
+  decision: { id?: string; name: string },
+): DeskEvidenceItem | null {
+  const byId = decision.id
+    ? unused.findIndex((item) => item.callId && item.callId === decision.id)
+    : -1;
+  if (byId >= 0) return unused.splice(byId, 1)[0]?.evidence ?? null;
+  const byName = unused.findIndex(
+    (item) => item.name === decision.name || item.evidence.label === `工具结果 · ${decision.name}`,
+  );
+  if (byName >= 0) return unused.splice(byName, 1)[0]?.evidence ?? null;
+  if (unused.length === 1) return unused.splice(0, 1)[0]?.evidence ?? null;
+  return null;
+}
+
+/** 按「本步决策 / 工具目录」切分，供 D2 Tab 使用；决策内展开发言、说明、入参、结果。 */
+export function deskDecisionBreakdown(source: {
+  input: unknown;
+  output: unknown;
+  inputPrefix?: string;
+  outputPrefix?: string;
+  stepResults?: { id: string; name: string; text: string }[];
+}): DeskDecisionBreakdown {
+  const stepOutput = deskStepOutput(source.output);
+  const outputRows = readMessages(source.output, source.outputPrefix ?? "output");
+  const replyPath = outputRows.find((row) => row.text)?.sourcePath;
+  const reply: DeskEvidenceItem[] = stepOutput.text
+    ? [
+        {
+          key: "reply",
+          label: "发言",
+          text: stepOutput.text,
+          empty: false,
+          ...(replyPath ? { sourcePath: replyPath } : {}),
+        },
+      ]
+    : [{ key: "reply:empty", label: "发言", text: EMPTY_GROUP, empty: true }];
+
+  const inputBreakdown = deskInputBreakdown(source.input, source.inputPrefix ?? "input");
+  const used = new Set(stepOutput.decisions.map((item) => item.name).filter(Boolean));
+  const tools = inputBreakdown.tools
+    .filter((item) => !item.empty)
+    .map((item) => ({
+      ...item,
+      usedInStep: used.has(item.label) || !!item.usedInStep,
+    }));
+  const toolItems: DeskEvidenceItem[] = tools.length
+    ? tools
+    : [
+        {
+          key: "tools:empty",
+          part: "tools",
+          label: "工具目录",
+          text: EMPTY_INPUT,
+          empty: true,
+        },
+      ];
+
+  const callIdToName = new Map(
+    stepOutput.decisions
+      .filter((item) => item.id)
+      .map((item) => [item.id as string, item.name] as const),
+  );
+  const rawResults = Array.isArray(source.stepResults) ? source.stepResults : [];
+  const normalized = normalizeStepResults(rawResults, callIdToName);
+  const stepResults = normalized.map(resultToEvidence);
+  const unusedResults = normalized.map((item, index) => ({
+    evidence: stepResults[index],
+    callId: item.callId,
+    name: item.name,
+  }));
+  const calls: DeskDecisionCallDetail[] = stepOutput.decisions.map((decision, index) => {
+    const catalog =
+      tools.find((item) => item.label === decision.name) ||
+      toolItems.find((item) => !item.empty && item.label === decision.name) ||
+      null;
+    const result = takeMatchingResult(unusedResults, decision);
+    return {
+      key: `call:${index}:${decision.name}`,
+      name: decision.name,
+      args: decision.args,
+      argsText: decision.argsText,
+      catalog,
+      result,
+    };
+  });
+
+  return {
+    reply,
+    calls,
+    tools: toolItems,
+    stepOutput,
+    stepResults: unusedResults.map((item) => item.evidence),
+  };
+}
+
+/**
+ * H4 左侧呈现（问题与预期在右栏；单面板，不拆 Tab）：
+ * 短状态条 + 按调用：工具说明 / 参数说明 / 入参 / 返回
+ */
+export type DeskExecutionCall = {
+  key: string;
+  name: string;
+  args: unknown;
+  argsText: string;
+  catalog: DeskEvidenceItem | null;
+  result: DeskEvidenceItem | null;
+  status: "returned" | "missing" | "empty";
+};
+
+export type DeskExecutionBreakdown = {
+  summary: string;
+  calls: DeskExecutionCall[];
+  orphanResults: DeskEvidenceItem[];
+};
+
+function executionStatus(result: DeskEvidenceItem | null): DeskExecutionCall["status"] {
+  if (!result) return "missing";
+  if (result.empty || !String(result.text || "").trim()) return "empty";
+  return "returned";
+}
+
+function executionSummary(calls: DeskExecutionCall[], orphanCount: number): string {
+  if (!calls.length && !orphanCount) return "本步无调用、无执行返回";
+  if (!calls.length) return `未见调用意图 · ${orphanCount} 条未配对返回`;
+  const returned = calls.filter((item) => item.status === "returned").length;
+  const missing = calls.filter((item) => item.status === "missing").length;
+  const empty = calls.filter((item) => item.status === "empty").length;
+  const parts = [`${calls.length} 次调用`];
+  if (returned === calls.length) parts.push("均有返回");
+  else if (missing === calls.length) parts.push("均未见返回");
+  else {
+    if (returned) parts.push(`${returned} 有返回`);
+    if (missing) parts.push(`${missing} 未见返回`);
+    if (empty) parts.push(`${empty} 返回为空`);
+  }
+  if (orphanCount) parts.push(`${orphanCount} 条未配对返回`);
+  return parts.join(" · ");
+}
+
+/** 按调用配对入参、工具说明与执行返回，供 H4 单面板使用。 */
+export function deskExecutionBreakdown(source: {
+  input: unknown;
+  output: unknown;
+  inputPrefix?: string;
+  outputPrefix?: string;
+  stepResults?: { id: string; name: string; text: string }[];
+}): DeskExecutionBreakdown {
+  const decision = deskDecisionBreakdown(source);
+  const calls: DeskExecutionCall[] = decision.calls.map((call) => ({
+    key: call.key,
+    name: call.name,
+    args: call.args,
+    argsText: call.argsText,
+    catalog: call.catalog,
+    result: call.result,
+    status: executionStatus(call.result),
+  }));
+  const orphanResults = decision.stepResults.filter((item) => !item.empty);
+  return {
+    summary: executionSummary(calls, orphanResults.length),
+    calls,
+    orphanResults,
+  };
+}
+
+export type DeskHistoryBreakdown = {
+  history: DeskEvidenceItem[];
+  knowledge: DeskEvidenceItem[];
+  taskState: DeskEvidenceItem[];
+};
+
+function isTaskStateMessage(message: { group: string; name: string; text: string }): boolean {
+  return (
+    message.group === "history" &&
+    /状态|status|workspace|选中/i.test(`${message.name} ${message.text}`)
+  );
+}
+
+function historyGroupItems(
+  messages: ReturnType<typeof readMessages>,
+  group: "history" | "knowledge",
+  emptyLabel: string,
+): DeskEvidenceItem[] {
+  const found = messages.filter((message) => {
+    if (message.group !== group || !message.text) return false;
+    if (group === "history" && isTaskStateMessage(message)) return false;
+    return true;
+  });
+  if (!found.length) {
+    return [{ key: `${group}:empty`, label: emptyLabel, text: EMPTY_GROUP, empty: true }];
+  }
+  return found.map((message) => ({
+    key: `${group}:${message.index}`,
+    label: emptyLabel,
+    text: message.text,
+    empty: false,
+    sourcePath: message.sourcePath,
+  }));
+}
+
+/** 按「会话历史 / 记忆与外部知识 / 任务状态」切分，供 H1 Tab 使用。 */
+export function deskHistoryBreakdown(
+  input: unknown,
+  inputPrefix = "input",
+): DeskHistoryBreakdown {
+  const messages = readMessages(input, inputPrefix);
+  const stateish = messages.filter((message) => message.text && isTaskStateMessage(message));
+  const taskState: DeskEvidenceItem[] = stateish.length
+    ? stateish.map((message) => ({
+        key: `taskState:${message.index}`,
+        label: "任务状态",
+        text: message.text,
+        empty: false,
+        sourcePath: message.sourcePath,
+      }))
+    : [
+        {
+          key: "taskState:empty",
+          label: "任务状态",
+          text: EMPTY_TASK_STATE,
+          empty: true,
+        },
+      ];
+  return {
+    history: historyGroupItems(messages, "history", "会话历史"),
+    knowledge: historyGroupItems(messages, "knowledge", "记忆与外部知识"),
+    taskState,
+  };
+}
+
+export type DeskStepDecision = {
+  name: string;
+  args: unknown;
+  argsText: string;
+  id?: string;
+};
+
+export type DeskStepOutput = {
+  decisions: DeskStepDecision[];
+  text: string;
+  empty: boolean;
+};
+
+export type DeskPriorStep = {
+  key: string;
+  step: number;
+  title: string;
+  agentName: string;
+  reply: DeskEvidenceItem | null;
+  decisions: DeskStepDecision[];
+  results: DeskEvidenceItem[];
+  /** 扁平兼容：回复 + 结果 */
+  entries: DeskEvidenceItem[];
+};
+
+export type DeskEarlierTurn = {
+  key: string;
+  turn: number;
+  title: string;
+  entries: DeskEvidenceItem[];
+};
+
+export type DeskInputBreakdown = {
+  task: DeskEvidenceItem | null;
+  priorSteps: DeskPriorStep[];
+  earlierTurns: DeskEarlierTurn[];
+  rules: DeskEvidenceItem[];
+  tools: DeskEvidenceItem[];
+};
+
+function tryParseJson(text: string): unknown | undefined {
+  const trimmed = text.trim();
+  if (!trimmed || (trimmed[0] !== "{" && trimmed[0] !== "[")) return undefined;
+  try {
+    return JSON.parse(trimmed);
+  } catch {
+    return undefined;
+  }
+}
+
+function parseCallArgs(args: unknown): unknown {
+  if (typeof args === "string") {
+    const trimmed = args.trim();
+    if (!trimmed) return {};
+    try {
+      return JSON.parse(trimmed);
+    } catch {
+      return trimmed;
+    }
+  }
+  return args ?? {};
+}
+
+export function deskStepOutput(output: unknown): DeskStepOutput {
+  const decisions = callDetails(output).map((call) => ({
+    name: call.name,
+    args: call.args,
+    argsText: call.argsText,
+    ...(call.id ? { id: call.id } : {}),
+  }));
+  const rows = readMessages(output, "output");
+  const fromMessages = rows
+    .map((row) => row.text)
+    .filter(Boolean)
+    .join("\n")
+    .trim();
+  let text = fromMessages || contentText(output).trim();
+  const names = decisions.map((item) => item.name);
+  if (text && names.length) {
+    const joined = names.join("、");
+    if (text === joined || names.includes(text)) text = "";
+  }
+  return { decisions, text, empty: !text && !decisions.length };
+}
+
+function isConversationMessage(message: ReadMessage): boolean {
+  return message.group !== "rules" && message.group !== "tools";
+}
+
+function isAssistantLike(message: ReadMessage): boolean {
+  return message.role === "assistant" || message.calls.length > 0;
+}
+
+function evidenceFromMessage(
+  message: ReadMessage,
+  part: string,
+  label: string,
+): DeskEvidenceItem {
+  const json = tryParseJson(message.text);
+  return {
+    key: `${message.group}:${message.index}`,
+    part,
+    label,
+    text: message.text,
+    empty: false,
+    sourcePath: message.sourcePath,
+    ...(json !== undefined ? { format: "json" as const, data: json } : { format: "text" as const }),
+  };
+}
+
+function earlierEntryLabel(message: ReadMessage): string {
+  if (message.group === "knowledge") return message.name || "记忆与检索";
+  if (message.role === "user") return "用户";
+  if (isAssistantLike(message)) {
+    return message.name ? `模型发言 · ${message.name}` : "模型发言";
+  }
+  if (tryParseJson(message.text) !== undefined) {
+    return message.name ? `工具结果 · ${message.name}` : "工具结果";
+  }
+  return message.name ? `返回 · ${message.name}` : "返回";
+}
+
+function resultLabel(message: ReadMessage, toolName = ""): string {
+  const name = message.name || toolName;
+  if (tryParseJson(message.text) !== undefined) {
+    return name ? `工具结果 · ${name}` : "工具结果";
+  }
+  return name ? `工具返回 · ${name}` : "工具返回";
+}
+
+function buildPriorStep(
+  step: number,
+  assistant: ReadMessage | undefined,
+  tools: ReadMessage[],
+): DeskPriorStep {
+  const replyText = assistant?.text?.trim() || "";
+  const reply =
+    assistant && replyText && replyText !== assistant.calls.join("、")
+      ? evidenceFromMessage(assistant, "taskFeedback", "模型发言")
+      : null;
+  const decisions =
+    assistant?.decisions?.length
+      ? assistant.decisions
+      : tools
+          .map((message) => message.name || "")
+          .filter(Boolean)
+          .map((name) => ({
+            name,
+            args: {},
+            argsText: "入参未记在模型消息中",
+          }));
+  const results = tools.map((message, index) =>
+    evidenceFromMessage(
+      message,
+      "taskFeedback",
+      resultLabel(message, decisions[index]?.name || ""),
+    ),
+  );
+  const entries = [...(reply ? [reply] : []), ...results];
+  return {
+    key: `prior:${step}`,
+    step,
+    title: (() => {
+      const tool = decisions[0]?.name;
+      return tool ? `（${step}） · ${tool}` : `（${step}）`;
+    })(),
+    agentName: assistant?.name || "未标注模型",
+    reply,
+    decisions,
+    results,
+    entries,
+  };
+}
+
+/** 按「本轮任务 / 本轮前序步骤 / 更早轮次 / 系统 / 工具说明」切分本步 Generation.input。 */
+export function deskInputBreakdown(input: unknown, inputPrefix = "input"): DeskInputBreakdown {
+  const messages = readMessages(input, inputPrefix);
+  const rules: DeskEvidenceItem[] = [];
+  const tools: DeskEvidenceItem[] = [];
+  for (const message of messages) {
+    if (message.group === "rules" && message.text) {
+      rules.push({
+        key: `rules:${message.index}`,
+        part: "rules",
+        label: "系统提示词",
+        text: message.text,
+        empty: false,
+        sourcePath: message.sourcePath,
+        format: "text",
+      });
+    } else if (message.group === "tools" && (message.text || message.spec)) {
+      if (message.spec) {
+        tools.push({
+          key: `tools:${message.index}`,
+          part: "tools",
           kind: "tool",
           label: message.spec.name || "未命名工具",
           text: message.spec.description,
@@ -407,38 +1191,145 @@ function inputMaterials(messages: ReadMessage[]): DeskEvidenceItem[] {
           sourcePath: message.sourcePath,
           ...(message.spec.parameters.length ? { parameters: message.spec.parameters } : {}),
         });
-        continue;
+      } else {
+        tools.push({
+          key: `skill:${message.index}`,
+          part: "tools",
+          kind: "skill",
+          label: "Skill 说明",
+          text: message.text,
+          empty: false,
+          sourcePath: message.sourcePath,
+          format: "text",
+        });
       }
-      const itemLabel =
-        part === "history"
-          ? message.role === "user"
-            ? "用户"
-            : message.role === "assistant"
-              ? "模型"
-              : label
-          : part === "feedback"
-            ? message.name || "工具返回"
-            : part === "knowledge"
-              ? message.name || label
-              : label;
-      const blocks = part === "rules" ? ruleBlocks(message.text) : undefined;
-      items.push({
-        key: `${part}:${message.index}`,
-        part,
-        ...(part === "tools" ? { kind: "skill" as const } : {}),
-        label: itemLabel,
-        text: message.text,
-        empty: false,
-        sourcePath: message.sourcePath,
-        ...(blocks ? { blocks } : {}),
-      });
     }
   }
+
+  const conversational = messages.filter(isConversationMessage);
+  let lastUserPos = -1;
+  for (let i = conversational.length - 1; i >= 0; i -= 1) {
+    if (conversational[i].role === "user") {
+      lastUserPos = i;
+      break;
+    }
+  }
+
+  const task =
+    lastUserPos >= 0
+      ? evidenceFromMessage(conversational[lastUserPos], "taskFeedback", "本轮任务")
+      : null;
+
+  const priorRaw = lastUserPos >= 0 ? conversational.slice(lastUserPos + 1) : [];
+  const priorSteps: DeskPriorStep[] = [];
+  let bucket: { assistant?: ReadMessage; tools: ReadMessage[] } | null = null;
+  const flush = () => {
+    if (!bucket || (!bucket.assistant && !bucket.tools.length)) {
+      bucket = null;
+      return;
+    }
+    priorSteps.push(buildPriorStep(priorSteps.length + 1, bucket.assistant, bucket.tools));
+    bucket = null;
+  };
+  for (const message of priorRaw) {
+    if (isAssistantLike(message)) {
+      flush();
+      bucket = { assistant: message, tools: [] };
+      continue;
+    }
+    if (!bucket) bucket = { tools: [] };
+    bucket.tools.push(message);
+  }
+  flush();
+
+  const earlierRaw = lastUserPos >= 0 ? conversational.slice(0, lastUserPos) : conversational;
+  const earlierTurns: DeskEarlierTurn[] = [];
+  let turnBucket: DeskEvidenceItem[] | null = null;
+  const flushTurn = () => {
+    if (!turnBucket?.length) {
+      turnBucket = null;
+      return;
+    }
+    const turn = earlierTurns.length + 1;
+    earlierTurns.push({
+      key: `earlier:${turn}`,
+      turn,
+      title: `更早轮次 ${turn}`,
+      entries: turnBucket,
+    });
+    turnBucket = null;
+  };
+  for (const message of earlierRaw) {
+    if (message.role === "user") {
+      flushTurn();
+      turnBucket = [evidenceFromMessage(message, "historyRelated", earlierEntryLabel(message))];
+      continue;
+    }
+    if (!turnBucket) turnBucket = [];
+    turnBucket.push(evidenceFromMessage(message, "historyRelated", earlierEntryLabel(message)));
+  }
+  flushTurn();
+
+  const usedInRound = new Set(
+    priorSteps.flatMap((step) => step.decisions.map((decision) => decision.name)).filter(Boolean),
+  );
+  for (const item of tools) {
+    if (item.kind === "tool" && usedInRound.has(item.label)) item.usedInRound = true;
+  }
+  tools.sort((left, right) => Number(!!right.usedInRound) - Number(!!left.usedInRound));
+
+  return {
+    task,
+    priorSteps,
+    earlierTurns,
+    rules: rules.length
+      ? rules
+      : [{ key: "rules:empty", part: "rules", label: "系统提示词", text: EMPTY_INPUT, empty: true }],
+    tools: tools.length
+      ? tools
+      : [
+          {
+            key: "tools:empty",
+            part: "tools",
+            label: "Skill 与工具说明",
+            text: EMPTY_INPUT,
+            empty: true,
+          },
+        ],
+  };
+}
+
+function flattenBreakdown(breakdown: DeskInputBreakdown): DeskEvidenceItem[] {
+  const items: DeskEvidenceItem[] = [];
+  if (breakdown.task) items.push(breakdown.task);
+  else {
+    items.push({
+      key: "taskFeedback:empty",
+      part: "taskFeedback",
+      label: "本轮任务",
+      text: EMPTY_INPUT,
+      empty: true,
+    });
+  }
+  for (const step of breakdown.priorSteps) items.push(...step.entries);
+  items.push(...breakdown.rules);
+  if (breakdown.earlierTurns.length) {
+    for (const turn of breakdown.earlierTurns) items.push(...turn.entries);
+  } else {
+    items.push({
+      key: "historyRelated:empty",
+      part: "historyRelated",
+      label: "历史相关",
+      text: EMPTY_INPUT,
+      empty: true,
+    });
+  }
+  items.push(...breakdown.tools);
   return items;
 }
 
 export function deskNodeTitle(id: string): string {
-  if (id === "D1") return "节点 1 · 模型输入";
+  if (id === "D1") return "本步模型输入是否齐全、精准、一致？";
   return decisionNodes.find((node) => node.id === id)?.title ?? id;
 }
 
@@ -455,8 +1346,14 @@ export function deskSurface(input: {
   verdicts: Record<Criterion, Verdict>;
   answers: Record<string, Answer>;
   entry?: "D1" | "H4";
+  gate?: Verdict;
+  selectionFault?: DeriveOptions["selectionFault"];
 }): DeskSurface {
   const entry = input.entry ?? "D1";
+  const deriveOptions: DeriveOptions = {
+    ...(input.gate !== undefined ? { gate: input.gate } : {}),
+    ...(input.selectionFault ? { selectionFault: input.selectionFault } : {}),
+  };
   const base = {
     candidateId: null,
     stopped: false,
@@ -465,7 +1362,7 @@ export function deskSurface(input: {
   if (entry === "D1" && !input.submitted) {
     return { ...base, panel: "criteria", nodeId: "D1", trail: [trailItem("D1", "current")] };
   }
-  const result = deriveDecision(input.verdicts, input.answers, entry);
+  const result = deriveDecision(input.verdicts, input.answers, entry, deriveOptions);
   if (result.candidate) {
     return {
       ...base,
@@ -505,13 +1402,24 @@ export function deskSurface(input: {
 }
 
 export function deskSubmitError(input: {
-  kind: "criteria" | "node";
+  kind: "criteria" | "gate" | "node";
   verdicts?: Partial<Record<Criterion, Verdict>>;
   notes?: Partial<Record<Criterion, string>>;
+  gate?: Verdict | "";
   answer?: Answer | "";
   note?: string;
+  selectionFault?: "skill" | "tool" | "";
+  nodeId?: string;
 }): string | null {
+  if (input.kind === "gate") {
+    if (!input.gate) return "先回答：本步模型输入是否齐全、精准、一致？";
+    if ((input.gate === "no" || input.gate === "unknown") && !input.note?.trim()) {
+      return "请补充判断依据，或说明还缺什么材料。";
+    }
+    return null;
+  }
   if (input.kind === "criteria") {
+    // 兼容旧三标准提交；新路径走 gate。
     const verdicts = input.verdicts ?? {};
     const notes = input.notes ?? {};
     if (criteria.some((id) => !verdicts[id])) return "请先完成三个标准的判断。";
@@ -527,6 +1435,217 @@ export function deskSubmitError(input: {
     return null;
   }
   if (!input.answer) return "先选择判断结果。";
+  if (input.nodeId === "H3" && input.answer === "no" && !input.selectionFault) {
+    return "请选择：Skill 约束选用问题，还是直连工具源内容问题。";
+  }
   if (!input.note?.trim()) return "请写下判断依据或需要补充的信息。";
   return null;
+}
+
+const settleAnswerLabels: Record<string, string> = {
+  yes: "是",
+  no: "否",
+  unknown: "不清楚",
+  na: "不适用",
+};
+
+export type DeskSettlePathItem = {
+  id: string;
+  title: string;
+  answerLabel: string;
+  note: string;
+  llmAssisted: boolean;
+};
+
+export type DeskSettleRecord = {
+  badge: string;
+  session: { id: string; traceCount?: number };
+  trace: {
+    id: string;
+    startTime: string;
+    platform: string;
+    inputSummary: string;
+    outputSummary: string;
+    stepCount: number;
+    toolOrder: string[];
+  };
+  locate: { stepLabel: string; modelLabel: string };
+  issueBrief: string;
+  reviewMode: "manual" | "llm";
+  path: DeskSettlePathItem[];
+  outcome: {
+    kind: "candidate" | "pending" | "none";
+    name: string;
+    purpose: string;
+    summary: string;
+    missing: string;
+  };
+};
+
+export type DeskSettleRecordInput = {
+  submitted: boolean;
+  verdicts: Record<Criterion, Verdict>;
+  answers: Record<string, Answer>;
+  entry?: "D1" | "H4";
+  gate?: Verdict;
+  selectionFault?: DeriveOptions["selectionFault"];
+  issueBrief?: string;
+  pending?: string;
+  decisionNotes?: Record<string, string>;
+  reviewMode?: "manual" | "llm";
+  locationLabel?: string;
+  modelLabel?: string;
+  sessionId?: string;
+  sessionTraceCount?: number;
+  traceId: string;
+  traceStartTime?: string;
+  platform?: string;
+  inputSummary?: string;
+  outputSummary?: string;
+  stepCount?: number;
+  toolOrder?: string[];
+};
+
+export function deskSettleRecord(input: DeskSettleRecordInput): DeskSettleRecord {
+  const settlement = deskSettlement({
+    submitted: input.submitted,
+    verdicts: input.verdicts,
+    answers: input.answers,
+    entry: input.entry,
+    gate: input.gate,
+    selectionFault: input.selectionFault,
+    issueBrief: input.issueBrief,
+    pending: input.pending,
+  });
+  const surface = deskSurface({
+    submitted: input.submitted,
+    verdicts: input.verdicts,
+    answers: input.answers,
+    entry: input.entry,
+    gate: input.gate,
+    selectionFault: input.selectionFault,
+  });
+  const reviewMode = input.reviewMode === "llm" ? "llm" : "manual";
+  const notes = input.decisionNotes ?? {};
+  const path: DeskSettlePathItem[] = surface.trail
+    .filter((item) => item.state === "answered" || item.state === "stopped")
+    .map((item) => {
+      const note = (notes[item.id] ?? "").trim();
+      return {
+        id: item.id,
+        title: item.title,
+        answerLabel: item.answer
+          ? settleAnswerLabels[item.answer] ?? item.answer
+          : item.state === "stopped"
+            ? "已停"
+            : "",
+        note,
+        llmAssisted: reviewMode === "llm",
+      };
+    });
+
+  let badge = "排查未结案";
+  let outcome: DeskSettleRecord["outcome"] = {
+    kind: "none",
+    name: "",
+    purpose: "",
+    summary: "",
+    missing: settlement.missing,
+  };
+  if (settlement.kind === "candidate" && settlement.candidateId) {
+    const object = objectById(settlement.candidateId);
+    const last = path.at(-1);
+    badge = `形成候选 · ${object.name}`;
+    outcome = {
+      kind: "candidate",
+      name: object.name,
+      purpose: object.purpose,
+      summary: last
+        ? `${last.title} → ${last.answerLabel} → ${object.name}`
+        : object.name,
+      missing: "",
+    };
+  } else if (settlement.kind === "pending") {
+    badge = "待补材料";
+    outcome = {
+      kind: "pending",
+      name: "",
+      purpose: "",
+      summary: "证据不足，本期不生成优化对象",
+      missing: settlement.missing,
+    };
+  }
+
+  return {
+    badge,
+    session: {
+      id: (input.sessionId ?? "").trim() || "未记录",
+      ...(typeof input.sessionTraceCount === "number"
+        ? { traceCount: input.sessionTraceCount }
+        : {}),
+    },
+    trace: {
+      id: input.traceId,
+      startTime: input.traceStartTime ?? "",
+      platform: input.platform ?? "",
+      inputSummary: (input.inputSummary ?? "").trim(),
+      outputSummary: (input.outputSummary ?? "").trim(),
+      stepCount: input.stepCount ?? 0,
+      toolOrder: input.toolOrder ?? [],
+    },
+    locate: {
+      stepLabel: input.locationLabel ?? "未定位步骤",
+      modelLabel: input.modelLabel ?? "未记录",
+    },
+    issueBrief: settlement.issueBrief,
+    reviewMode,
+    path,
+    outcome,
+  };
+}
+
+export function formatSettleExport(record: DeskSettleRecord): string {
+  const lines = [
+    "# 排查记录",
+    record.badge,
+    "",
+    "## 关键信息",
+    `问题与预期：${record.issueBrief || "未填写"}`,
+    `核对方式：${record.reviewMode === "llm" ? "LLM 辅助" : "人工"}`,
+    record.outcome.kind === "candidate"
+      ? `结案：${record.outcome.name}${record.outcome.purpose ? ` · ${record.outcome.purpose}` : ""}`
+      : record.outcome.kind === "pending"
+        ? `结案：待补材料${record.outcome.missing ? ` · ${record.outcome.missing}` : ""}`
+        : "结案：未结案",
+    "",
+    "## 定位",
+    `Session ${record.session.id}${
+      record.session.traceCount != null
+        ? ` · ${record.session.traceCount} 条 Trace`
+        : ""
+    }`,
+    `Trace ${record.trace.id}`,
+    record.trace.startTime ? `开始：${record.trace.startTime}` : "",
+    record.trace.platform ? `来源：${record.trace.platform}` : "",
+    `步骤：共 ${record.trace.stepCount} 步 · 从 ${record.locate.stepLabel} 起查 · 模型 ${record.locate.modelLabel}`,
+    record.trace.toolOrder.length
+      ? `工具顺序：${record.trace.toolOrder.join(" → ")}`
+      : "工具顺序：无",
+    record.trace.inputSummary ? `输入：${record.trace.inputSummary}` : "",
+    record.trace.outputSummary ? `输出：${record.trace.outputSummary}` : "",
+    "",
+    "## 决策路径",
+    ...record.path.map((item, index) => {
+      const assist =
+        item.llmAssisted && !item.note
+          ? " · LLM 辅助（未留理由）"
+          : item.llmAssisted
+            ? " · LLM 辅助"
+            : "";
+      const note = item.note ? ` · 依据：${item.note}` : "";
+      return `${index + 1}. ${item.title} → ${item.answerLabel}${assist}${note}`;
+    }),
+    record.outcome.summary ? `收敛：${record.outcome.summary}` : "",
+  ];
+  return lines.filter((line, index, all) => !(line === "" && all[index - 1] === "")).join("\n");
 }

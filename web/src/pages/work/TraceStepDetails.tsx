@@ -834,7 +834,7 @@ function FlowStepPhases({
   nodeRecord?: Observation;
   onEnter: (id: string, caller: string) => void;
 }) {
-  const [tab, setTab] = useState<PhaseTab>("decide");
+  const [tab, setTab] = useState<PhaseTab>("seen");
   return (
     <PhaseTabs tab={tab} onChange={setTab}>
       {tab === "seen" && (
@@ -892,7 +892,7 @@ function AgentStepPhases({
   onContext: (model: Observation) => void;
   onEnter: (id: string, caller: string) => void;
 }) {
-  const [tab, setTab] = useState<PhaseTab>("decide");
+  const [tab, setTab] = useState<PhaseTab>("seen");
   return (
     <PhaseTabs
       tab={tab}

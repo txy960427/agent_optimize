@@ -79,7 +79,7 @@ export function PracticeHistory({
               <p>
                 <Badge>
                   {inv.stage >= 4
-                    ? "记录与验证"
+                    ? "已结案 · 可回看记录"
                     : inv.stage >= 2
                       ? "优化方向排查"
                       : "步骤定位"}

@@ -995,6 +995,8 @@
   display: flex;
   justify-content: flex-end;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
   flex-shrink: 0;
   margin: 0;
   padding: 10px 16px;
@@ -1714,24 +1716,10 @@
   border-radius: 6px;
   font-size: 12px;
 }
-.tw-check-hint {
-  margin: 0 0 8px;
-  font-size: 12px;
-  line-height: 1.45;
-  color: #88671e;
-}
 .tw-check label {
   display: block;
   margin: 10px 0;
   color: #775f37;
-}
-.tw-check .text-button {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: #2e65d3;
-  font: inherit;
-  cursor: pointer;
 }
 .tw-check :is(textarea, select) {
   display: block;
@@ -1780,12 +1768,29 @@
   font: inherit;
   cursor: pointer;
 }
-.tw-check > div:last-of-type {
+.tw-check-actions {
   display: flex;
-  justify-content: flex-end;
+  justify-content: space-between;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   margin-top: 12px;
+}
+.tw-check-dismiss {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #8a7a55;
+  font: inherit;
+  cursor: pointer;
+}
+.tw-check-dismiss:hover {
+  color: #5c4e2f;
+}
+.tw-check-actions-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
 }
 .tw-check > p {
   font-size: 12px;
@@ -2012,7 +2017,7 @@
     flex-basis: 100%;
     font-size: 10px;
   }
-  .tw-check > div:last-of-type {
+  .tw-check-actions {
     flex-wrap: wrap;
   }
   .tw-rowline {

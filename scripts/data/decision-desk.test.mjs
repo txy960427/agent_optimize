@@ -20,9 +20,21 @@ try {
     deskSubmitError,
     deskEvidence,
     deskContrast,
+    deskSettlement,
+    deskStepOutput,
+    deskInputBreakdown,
+    deskAssemblyStructure,
+    expectedRetrievalLines,
+    deskHistoryBreakdown,
+    deskDecisionBreakdown,
+    deskExecutionBreakdown,
+    deskSelectionBreakdown,
+    normalizeStepResults,
     EMPTY_GROUP,
     EMPTY_ENVIRONMENT,
+    EMPTY_ASSEMBLY_SPEC,
     EMPTY_CONTRAST,
+    EMPTY_TASK_STATE,
   } = await server.ssrLoadModule("/src/domain/decision-desk.ts");
 
   test("未提交时停在模型输入，轨迹只有这一问，工作区没有分叉图", () => {
@@ -38,7 +50,7 @@ try {
     assert.equal(surface.graphOnWorkingSurface, false);
     assert.deepEqual(
       surface.trail.map((item) => [item.id, item.state, item.title]),
-      [["D1", "current", "节点 1 · 模型输入"]],
+      [["D1", "current", "本步模型输入是否齐全、精准、一致？"]],
     );
   });
 
@@ -209,39 +221,32 @@ try {
     ],
   };
 
-  test("模型输入按六类材料呈现，空的写明没有，工具保留说明和参数", () => {
-    const onlyTask = deskEvidence("D1", {
-      input: { messages: [{ role: "user", content: "只剩任务" }] },
-      output,
-      tools: [{ id: "other-step", name: "别处工具", text: "不应出现" }],
-      environment: [],
-    });
+  test("模型输入：本轮任务 / 前序步骤 / 更早轮次 + 本步输出", () => {
+    const onlyTask = deskInputBreakdown({ messages: [{ role: "user", content: "只剩任务" }] });
+    assert.equal(onlyTask.task?.text, "只剩任务");
+    assert.equal(onlyTask.priorSteps.length, 0);
+    assert.equal(onlyTask.earlierTurns.length, 0);
+    assert.equal(onlyTask.rules[0].empty, true);
+    assert.equal(onlyTask.tools[0].empty, true);
+
+    const stepOut = deskStepOutput(output);
+    assert.equal(stepOut.empty, false);
+    assert.equal(stepOut.text, "模型最终回复");
     assert.deepEqual(
-      onlyTask.map((item) => [item.part, item.label, item.empty, item.text]),
-      [
-        ["rules", "系统规则", true, "这次输入里没有。"],
-        ["task", "任务要求", false, "只剩任务"],
-        ["tools", "工具与 Skill 说明", true, "这次输入里没有。"],
-        ["history", "历史与状态", true, "这次输入里没有。"],
-        ["knowledge", "记忆与检索", true, "这次输入里没有。"],
-        ["feedback", "执行反馈", true, "这次输入里没有。"],
-      ],
+      stepOut.decisions.map((decision) => decision.name),
+      ["lookup", "open_viewer"],
     );
-    const headed = deskEvidence("D1", {
-      input: {
-        messages: [
-          { role: "system", content: "先看登记号。\n## 检索\n多条结果要列出编号。" },
-          { role: "user", content: "打开这条" },
-        ],
-      },
-      output,
-      tools: [],
-      environment: [],
+    assert.deepEqual(stepOut.decisions[0].args, { q: 1 });
+
+    const headed = deskInputBreakdown({
+      messages: [
+        { role: "system", content: "先看登记号。\n## 检索\n多条结果要列出编号。" },
+        { role: "user", content: "打开这条" },
+      ],
     });
-    assert.deepEqual(headed.find((item) => item.part === "rules")?.blocks, [
-      { heading: "上文", text: "先看登记号。" },
-      { heading: "检索", text: "多条结果要列出编号。" },
-    ]);
+    assert.equal(headed.rules[0]?.text, "先看登记号。\n## 检索\n多条结果要列出编号。");
+    assert.equal(headed.task?.text, "打开这条");
+
     const specified = deskEvidence("D1", {
       input: {
         messages: [
@@ -271,74 +276,296 @@ try {
     assert.equal(tool?.kind, "tool");
     assert.equal(tool?.text, "打开指定检查");
     assert.deepEqual(tool?.parameters, [{ name: "study_id", detail: "检查编号" }]);
-    const full = deskEvidence("D1", { input, output, tools: [], environment: [] });
-    assert.deepEqual(
-      full.filter((item) => !item.empty).map((item) => [item.part, item.label, item.text]),
-      [
-        ["rules", "系统规则", "查询前必须带登记号"],
-        ["task", "任务要求", "打开登记号后四位是 6498 的数据"],
-        ["tools", "open_viewer", ""],
-        ["history", "用户", "先看别的会话"],
-        ["history", "模型", "上一轮回复"],
-        ["knowledge", "memory.lookup", "取回的登记号"],
-        ["feedback", "工具返回", "执行反馈正文"],
+
+    const round = deskInputBreakdown({
+      messages: [
+        { role: "user", content: "上一轮用户话" },
+        { role: "assistant", name: "host-agent", content: "上一轮回复" },
+        { role: "user", content: "打开6498" },
+        {
+          role: "assistant",
+          name: "host-agent",
+          content: "我来查询",
+          tool_calls: [{ function: { name: "pa_query_study" } }],
+        },
+        {
+          role: "tool",
+          name: "pa_query_study",
+          content: "{\"total\":1}",
+          tool_call_id: "c1",
+        },
       ],
-    );
-    assert.ok(full.every((item) => item.text !== "不应出现" && item.text !== "模型最终回复"));
-  });
-
-  test("历史取回只留记忆与历史，规则与 Skill 只留说明", () => {
-    const history = deskEvidence("H1", { input, output, tools: [], environment: [] });
-    assert.deepEqual(
-      history.map((item) => item.text),
-      ["取回的登记号", "先看别的会话", "上一轮回复"],
-    );
-    const rules = deskEvidence("H2", { input, output, tools: [], environment: [] });
-    assert.deepEqual(
-      rules.filter((item) => !item.empty).map((item) => item.text),
-      ["查询前必须带登记号", "open_viewer"],
-    );
-    assert.equal(rules.find((item) => item.label === "工具与技能说明")?.empty, false);
-    assert.ok(rules.some((item) => item.empty && item.text === EMPTY_GROUP) === false);
-  });
-
-  test("Skill 选择只取模型返回里的动作顺序", () => {
-    const calls = deskEvidence("H3", { input, output, tools: [], environment: [] });
-    assert.deepEqual(
-      calls.map((item) => item.text),
-      ["lookup", "open_viewer"],
-    );
-    assert.match(calls[0].label, /1/);
-    assert.match(calls[1].label, /2/);
-    const none = deskEvidence("H3", {
-      input,
-      output: { messages: [{ role: "assistant", content: "只有回复" }] },
-      tools: [],
-      environment: [],
     });
-    assert.deepEqual(none.map((item) => [item.empty, item.text]), [[true, EMPTY_GROUP]]);
+    assert.equal(round.task?.label, "本轮任务");
+    assert.equal(round.task?.text, "打开6498");
+    assert.equal(round.priorSteps.length, 1);
+    assert.equal(round.priorSteps[0].title, "（1） · pa_query_study");
+    assert.equal(round.priorSteps[0].agentName, "host-agent");
+    assert.equal(round.priorSteps[0].reply?.text, "我来查询");
+    assert.deepEqual(
+      round.priorSteps[0].decisions.map((decision) => [decision.name, decision.argsText]),
+      [["pa_query_study", "无参数"]],
+    );
+    assert.deepEqual(
+      round.priorSteps[0].results.map((item) => [item.label, item.format, item.data ?? null]),
+      [["工具结果 · pa_query_study", "json", { total: 1 }]],
+    );
+    assert.equal(round.earlierTurns.length, 1);
+    assert.equal(round.earlierTurns[0].entries[0].text, "上一轮用户话");
+    assert.equal(round.earlierTurns[0].entries[1].label, "模型发言 · host-agent");
+
+    const withCatalog = deskInputBreakdown({
+      messages: [
+        { role: "user", content: "打开6498" },
+        {
+          role: "assistant",
+          name: "host-agent",
+          content: "查询",
+          tool_calls: [{ function: { name: "pa_query_study", arguments: "{\"q\":1}" } }],
+        },
+        {
+          role: "tool",
+          name: "pa_query_study",
+          content: "{\"total\":1}",
+          tool_call_id: "c1",
+        },
+        {
+          role: "tool",
+          content: {
+            type: "function",
+            function: {
+              name: "pa_query_study",
+              description: "查检查",
+              parameters: { type: "object", properties: {} },
+            },
+          },
+        },
+        {
+          role: "tool",
+          content: {
+            type: "function",
+            function: {
+              name: "open_app",
+              description: "打开应用",
+              parameters: { type: "object", properties: {} },
+            },
+          },
+        },
+      ],
+    });
+    assert.equal(withCatalog.tools[0]?.label, "pa_query_study");
+    assert.equal(withCatalog.tools[0]?.usedInRound, true);
+    assert.equal(withCatalog.tools[1]?.label, "open_app");
+    assert.equal(withCatalog.tools[1]?.usedInRound, undefined);
   });
 
-  test("工具执行只用传入的当前步骤记录", () => {
-    const rows = deskEvidence("H4", {
+  test("H1 左栏：会话历史 / 记忆 / 任务状态 Tab，不再贴应当取回", () => {
+    assert.deepEqual(expectedRetrievalLines("应看见选中状态；应带回登记号"), [
+      "应看见选中状态",
+      "应带回登记号",
+    ]);
+    const blank = deskHistoryBreakdown({});
+    assert.ok(blank.history.every((item) => item.empty));
+    assert.ok(blank.knowledge.every((item) => item.empty));
+    assert.ok(blank.taskState.some((item) => item.empty && item.text === EMPTY_TASK_STATE));
+
+    const history = deskEvidence("H1", {
       input,
       output,
-      tools: [{ id: "step-tool", name: "lookup", text: "本步返回" }],
-      environment: [{ id: "env", name: "沙箱", text: "环境记录" }],
+      tools: [],
+      environment: [],
+      issueBrief: "应看见选中状态；应带回登记号",
     });
-    assert.deepEqual(
-      rows.map((item) => [item.label, item.text, item.empty]),
-      [["lookup", "本步返回", false]],
-    );
-    const empty = deskEvidence("H4", { input, output, tools: [], environment: [] });
-    assert.deepEqual(empty.map((item) => item.text), [EMPTY_GROUP]);
+    assert.ok(history.every((item) => item.label !== "应当取回" && item.label !== "应当取回清单"));
+    assert.ok(history.some((item) => item.text === "取回的登记号"));
+    assert.ok(history.some((item) => item.text === "先看别的会话"));
+    assert.ok(history.some((item) => item.label === "任务状态"));
+    assert.ok(history.every((item) => item.text !== "查询前必须带登记号"));
+
+    const tabs = deskHistoryBreakdown(input);
+    assert.ok(tabs.history.some((item) => !item.empty && item.text === "先看别的会话"));
+    assert.ok(tabs.knowledge.some((item) => !item.empty && item.text === "取回的登记号"));
+    assert.ok(tabs.taskState.some((item) => item.empty));
   });
 
-  test("模型判断展示本次输出，环境没有原文时给出明确空状态", () => {
-    const model = deskEvidence("D2", { input, output, tools: [], environment: [] });
-    assert.ok(model.some((item) => item.text.includes("模型最终回复")));
-    assert.ok(model.every((item) => !item.text.includes("只是输入")));
-    assert.ok(model.every((item) => item.text !== "查询前必须带登记号"));
+  test("H2 左栏：与 D1 同口径四块 + 固定装配顺序 + 规范待补", () => {
+    const breakdown = deskInputBreakdown(input);
+    const structure = deskAssemblyStructure(breakdown);
+    assert.deepEqual(
+      structure.slots.map((slot) => slot.id),
+      ["rules", "historyRelated", "taskFeedback", "tools"],
+    );
+    assert.equal(structure.summary, "系统提示词 → 历史相关 → 任务与反馈 → Skill·工具");
+    assert.equal(structure.specPending, true);
+    assert.equal(structure.specText, EMPTY_ASSEMBLY_SPEC);
+    assert.match(structure.specText, /暂无装配规范/);
+    assert.match(structure.boundary, /装配≠源文/);
+    assert.equal(structure.slots.find((slot) => slot.id === "rules")?.filled, true);
+    assert.equal(structure.slots.find((slot) => slot.id === "taskFeedback")?.filled, true);
+    assert.equal(structure.slots.find((slot) => slot.id === "tools")?.filled, true);
+    assert.deepEqual(deskEvidence("H2", { input, output, tools: [], environment: [] }), []);
+  });
+
+  test("H3 左栏：本步选用 / 工具目录；deskEvidence 空列表", () => {
+    const selected = deskSelectionBreakdown({ input, output });
+    assert.match(selected.scene, /直连工具|Skill/);
+    assert.deepEqual(
+      selected.calls.map((item) => item.name),
+      ["lookup", "open_viewer"],
+    );
+    assert.ok(selected.tools.some((item) => !item.empty || item.label === "工具目录"));
+    assert.deepEqual(deskEvidence("H3", { input, output, tools: [], environment: [] }), []);
+    const none = deskSelectionBreakdown({
+      input,
+      output: { messages: [{ role: "assistant", content: "只有回复" }] },
+    });
+    assert.equal(none.calls.length, 0);
+  });
+
+  test("H4 左栏：按调用配对说明/入参/返回；deskEvidence 空列表", () => {
+    const withCatalog = {
+      messages: [
+        { role: "user", content: "打开6498" },
+        {
+          role: "tool",
+          content: {
+            type: "function",
+            function: {
+              name: "lookup",
+              description: "按登记号查询检查",
+              parameters: {
+                type: "object",
+                properties: { q: { type: "number", description: "查询条件" } },
+              },
+            },
+          },
+        },
+        {
+          role: "tool",
+          content: {
+            type: "function",
+            function: {
+              name: "open_viewer",
+              description: "打开指定检查",
+            },
+          },
+        },
+      ],
+    };
+    const rows = deskExecutionBreakdown({
+      input: withCatalog,
+      output,
+      stepResults: [{ id: "step-tool", name: "lookup", text: "本步返回" }],
+    });
+    assert.match(rows.summary, /2 次调用/);
+    assert.equal(rows.calls[0]?.name, "lookup");
+    assert.equal(rows.calls[0]?.status, "returned");
+    assert.equal(rows.calls[0]?.catalog?.text, "按登记号查询检查");
+    assert.deepEqual(rows.calls[0]?.catalog?.parameters, [{ name: "q", detail: "查询条件" }]);
+    assert.ok(rows.calls[0]?.result);
+    assert.equal(rows.calls[1]?.name, "open_viewer");
+    assert.equal(rows.calls[1]?.status, "missing");
+    assert.equal(rows.calls[1]?.catalog?.text, "打开指定检查");
+    assert.deepEqual(deskEvidence("H4", { input: withCatalog, output, tools: [], environment: [] }), []);
+    const empty = deskExecutionBreakdown({
+      input: withCatalog,
+      output: { messages: [] },
+      stepResults: [],
+    });
+    assert.match(empty.summary, /无调用/);
+    assert.equal(empty.calls.length, 0);
+  });
+
+  test("D2 左栏：本步决策展开说明/入参/结果 + 工具目录；E1 空态不得默认通过", () => {
+    const model = deskEvidence("D2", {
+      input,
+      output,
+      tools: [{ id: "step-tool", name: "lookup", text: "{\"ok\":1}" }],
+      environment: [],
+      issueBrief: "应打开 6498",
+    });
+    assert.ok(model.every((item) => item.label !== "合格输入摘要"));
+    assert.ok(model.every((item) => item.label !== "与问题与预期对照"));
+    assert.ok(model.some((item) => item.label === "发言" && item.text.includes("模型最终回复")));
+    assert.ok(model.some((item) => item.label === "决策" && /lookup/.test(item.text)));
+    assert.ok(model.some((item) => item.label === "调用入参"));
+    assert.ok(model.some((item) => item.label.startsWith("工具结果")));
+    assert.ok(model.some((item) => item.label === "open_viewer" || item.text === "open_viewer"));
+    assert.ok(model.every((item) => item.text !== "应打开 6498"));
+
+    const tabs = deskDecisionBreakdown({
+      input,
+      output,
+      stepResults: [{ id: "step-tool", name: "lookup", text: "{\"ok\":1}" }],
+    });
+    assert.equal(tabs.stepOutput.decisions.map((item) => item.name).join(","), "lookup,open_viewer");
+    assert.match(tabs.reply[0]?.text || "", /模型最终回复/);
+    assert.equal(tabs.calls[0]?.name, "lookup");
+    assert.ok(tabs.calls[0]?.result);
+    assert.ok(tabs.tools.some((item) => !item.empty));
+
+    const wrapped = normalizeStepResults(
+      [
+        {
+          id: "tools-span",
+          name: "tools",
+          text: JSON.stringify({
+            messages: [
+              {
+                content: "{\"message\":\"已后台加载 Viewer\"}",
+                type: "tool",
+                name: null,
+                tool_call_id: "call_abc",
+              },
+            ],
+          }),
+        },
+      ],
+      new Map([["call_abc", "open_viewer_background"]]),
+    );
+    assert.equal(wrapped.length, 1);
+    assert.equal(wrapped[0].name, "open_viewer_background");
+    assert.match(wrapped[0].text, /已后台加载 Viewer/);
+
+    const paired = deskDecisionBreakdown({
+      input,
+      output: {
+        messages: [
+          {
+            role: "assistant",
+            content: "",
+            tool_calls: [
+              {
+                id: "call_abc",
+                function: { name: "open_viewer_background", arguments: "{\"uid\":1}" },
+              },
+            ],
+          },
+        ],
+      },
+      stepResults: [
+        {
+          id: "tools-span",
+          name: "tools",
+          text: JSON.stringify({
+            messages: [
+              {
+                content: "{\"message\":\"已后台加载 Viewer\"}",
+                type: "tool",
+                name: null,
+                tool_call_id: "call_abc",
+              },
+            ],
+          }),
+        },
+      ],
+    });
+    assert.equal(paired.calls[0]?.name, "open_viewer_background");
+    assert.ok(paired.calls[0]?.result);
+    assert.match(paired.calls[0]?.result?.text || "", /已后台加载 Viewer/);
+    assert.equal(paired.stepResults.length, 0);
+
+    assert.match(EMPTY_ENVIRONMENT, /不得.*默认/);
     const missing = deskEvidence("E1", { input, output, tools: [], environment: [] });
     assert.deepEqual(
       missing.map((item) => [item.empty, item.text]),
@@ -356,88 +583,50 @@ try {
     );
   });
 
-  test("对照条：D1 看本步动作与文本，D2 看任务要求，H4 看调用参数，其余节点不挂", () => {
-    const source = { input, output, tools: [{ id: "step-tool", name: "lookup", text: "本步返回" }], environment: [] };
-    const d1 = deskContrast("D1", source);
-    assert.equal(d1?.title, "对照 · 本步模型输出");
-    assert.equal(d1?.empty, false);
-    assert.match(d1?.summary ?? "", /lookup/);
-    assert.match(d1?.summary ?? "", /open_viewer|模型最终回复/);
-    assert.deepEqual(
-      d1?.lines.map((line) => [line.label, line.text]),
-      [
-        ["动作", "lookup、open_viewer"],
-        ["文本", "模型最终回复"],
-      ],
-    );
-    assert.ok(!(d1?.summary ?? "").includes("查询前必须带登记号"));
-
-    const blankD1 = deskContrast("D1", {
+  test("对照条：D1/H1/H2/H3/H4/D2 无对照条；E1 保留环境对照", () => {
+    const source = {
       input,
-      output: { messages: [{ role: "assistant", content: "" }] },
-      tools: [],
-      environment: [],
-    });
-    assert.equal(blankD1?.empty, true);
-    assert.equal(blankD1?.summary, EMPTY_CONTRAST);
-    assert.deepEqual(blankD1?.lines, []);
-
-    const d2 = deskContrast("D2", source);
-    assert.equal(d2?.title, "对照 · 本步任务要求");
-    assert.equal(d2?.empty, false);
-    assert.match(d2?.summary ?? "", /6498/);
-    assert.deepEqual(
-      d2?.lines.map((line) => [line.label, line.text]),
-      [["任务要求", "打开登记号后四位是 6498 的数据"]],
-    );
-    assert.ok(!(d2?.summary ?? "").includes("模型最终回复"));
-
-    const blankD2 = deskContrast("D2", {
-      input: { messages: [{ role: "system", content: "只有规则" }] },
       output,
-      tools: [],
+      tools: [{ id: "step-tool", name: "lookup", text: "本步返回" }],
       environment: [],
-    });
-    assert.equal(blankD2?.empty, true);
-    assert.equal(blankD2?.summary, EMPTY_CONTRAST);
-
-    const h4 = deskContrast("H4", source);
-    assert.equal(h4?.title, "对照 · 本步调用与参数");
-    assert.equal(h4?.empty, false);
-    assert.match(h4?.summary ?? "", /lookup/);
-    assert.deepEqual(
-      h4?.lines.map((line) => line.label),
-      ["lookup", "open_viewer"],
-    );
-    assert.match(h4?.lines[0].text ?? "", /q/);
-    assert.ok(!(h4?.summary ?? "").includes("本步返回"));
-
+      issueBrief: "应看见选中状态；应带回登记号",
+    };
+    assert.equal(deskContrast("D1", source), null);
     assert.equal(deskContrast("H1", source), null);
+    assert.equal(deskContrast("D2", source), null);
     assert.equal(deskContrast("H2", source), null);
     assert.equal(deskContrast("H3", source), null);
-    assert.equal(deskContrast("E1", source), null);
+    assert.equal(deskContrast("H4", source), null);
+    assert.equal(deskContrast("E1", source)?.empty, true);
+  });
 
-    const single = deskContrast("D1", {
-      input,
-      output: {
-        type: "ai",
-        kwargs: {
-          content: "我先查工作区状态。",
-          tool_calls: [{ function: { name: "get_workspace_status", arguments: "{}" } }],
-        },
-      },
-      tools: [],
-      environment: [],
+  test("结案：单对象带 brief；待补无对象名且保留缺项", () => {
+    const candidate = deskSettlement({
+      submitted: true,
+      verdicts: no,
+      answers: { H1: "no" },
+      issueBrief: "应看见选中状态",
+      pending: "",
     });
-    assert.equal(single?.empty, false);
-    assert.match(single?.summary ?? "", /get_workspace_status/);
-    assert.deepEqual(
-      single?.lines.map((line) => [line.label, line.text]),
-      [
-        ["动作", "get_workspace_status"],
-        ["文本", "我先查工作区状态。"],
-      ],
-    );
+    assert.equal(candidate.kind, "candidate");
+    assert.equal(candidate.candidateId, "memory");
+    assert.equal(candidate.issueBrief, "应看见选中状态");
+    assert.equal(candidate.objectNameShown, true);
+
+    const pending = deskSettlement({
+      submitted: true,
+      verdicts: { complete: "unknown", precise: "unknown", consistent: "unknown" },
+      answers: {},
+      gate: "unknown",
+      issueBrief: "缺选中状态材料",
+      pending: "还缺状态字段原文",
+    });
+    assert.equal(pending.kind, "pending");
+    assert.equal(pending.candidateId, null);
+    assert.equal(pending.objectNameShown, false);
+    assert.equal(pending.issueBrief, "缺选中状态材料");
+    assert.equal(pending.missing, "还缺状态字段原文");
+    assert.equal(pending.stoppedNodeId, "D1");
   });
 } finally {
   await server.close();

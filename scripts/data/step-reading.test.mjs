@@ -28,6 +28,14 @@ test("系统提示词按标题和括号条目拆开，没有标题时保留第�
     { title: "只有一行说明", body: "只有一行说明" },
   ]);
   assert.equal(promptSections("第一行\n后面还有正文")[1].title, "其余原文");
+  assert.deepEqual(
+    promptSections("You are an assistant.\n\n**Retrieval Guidelines**\nUse pagination.\n\nTool Selection\nPrefer open_viewer."),
+    [
+      { title: "上文", body: "You are an assistant." },
+      { title: "Retrieval Guidelines", body: "Use pagination." },
+      { title: "Tool Selection", body: "Prefer open_viewer." },
+    ],
+  );
 });
 
 test("工具说明按名称从输入定义里取，历史消息不重复任务原文", () => {

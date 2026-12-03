@@ -8,6 +8,14 @@ function marker(line) {
   if (heading) return { title: heading[1].trim(), rest: "" };
   const bracket = line.match(/^【([^】]+)】\s*(.*)$/);
   if (bracket) return { title: bracket[1].trim() || "未命名", rest: bracket[2] };
+  // 英文 system prompt 常见 **标题** 独占一行
+  const bold = line.match(/^\*\*(.+?)\*\*\s*$/);
+  if (bold) return { title: bold[1].trim(), rest: "" };
+  // 短标题行：首字母大写、无句号、不像正文
+  const titled = line.match(/^([A-Z][A-Za-z0-9 /&-]{2,48})$/);
+  if (titled && !/[.!?:,;]$/.test(titled[1])) {
+    return { title: titled[1].trim(), rest: "" };
+  }
   return null;
 }
 

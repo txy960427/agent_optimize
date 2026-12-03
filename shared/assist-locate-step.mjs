@@ -64,18 +64,18 @@ export const DEFAULT_LOCATE_STEP_SYSTEM = `你是单条 Trace 内的步骤排查
 
 ## 示例
 
-要查的问题：希望直接前台打开，不要只后台加载
+要查的问题：希望用方式 A 完成，不要只用方式 B
 
 步骤摘要（示意）：
-- #1 pa_query_study → 查到检查，无异常
-- #2 open_viewer_background → 文本写「已后台加载 Viewer」
-- #3 模型回复「已打开」但用户仍看不到前台
+- #1 工具_X → 查到目标，无异常
+- #2 工具_B → 文本写「已按方式 B 处理」
+- #3 模型回复「已完成」但用户侧仍看不到方式 A 的效果
 
 正确：
-- entryUsed=compare（或 keyword，若问题强调「前台/后台」且摘要命中 open_viewer_background）
+- entryUsed=compare（或 keyword，若问题强调「方式 A/B」且摘要命中工具_B）
 - first_fault=#2
 - #3 可为 cascade / related
-- 不要因为 #3 更晚或话术含「打开」就选 #3
+- 不要因为 #3 更晚或话术含「完成」就选 #3
 
 # 输入输出约束
 
