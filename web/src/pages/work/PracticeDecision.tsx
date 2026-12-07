@@ -48,7 +48,11 @@ import {
   type DeskStepOutput,
   type DeskTrailItem,
 } from "../../domain/decision-desk";
-import { practiceState, keepAnswersBefore, stepToolEvidence } from "../../domain/practice";
+import { practiceState, keepAnswersBefore, stepToolEvidence, stepsFor } from "../../domain/practice";
+import {
+  buildSessionNeighborsJson,
+  buildTraceStepsJson,
+} from "../../../../shared/assist-verdict.mjs";
 import { contentText, recordText, type RealTrace } from "../../api/realData";
 import { Button, Modal, Notice } from "../../components/ui";
 import { DecisionDiagram } from "../learn/DecisionExplorer";
@@ -1203,10 +1207,15 @@ export function PracticeDecision({
       !(practice.rootSubmitted ?? inv.stage >= 3) &&
       !inv.gateAnswer &&
       !!(practice.gateDraft || practice.gateNote || practice.gateHint);
+    const clearE1 = !inv.answers.E1 && !!(practice.drafts?.E1 || practice.draftNotes?.E1);
     const clearD2 = !inv.answers.D2 && !!(practice.drafts?.D2 || practice.draftNotes?.D2);
-    if (!clearGate && !clearD2) return;
+    if (!clearGate && !clearE1 && !clearD2) return;
     const nextDrafts = { ...(practice.drafts ?? {}) };
     const nextNotes = { ...(practice.draftNotes ?? {}) };
+    if (clearE1) {
+      delete nextDrafts.E1;
+      delete nextNotes.E1;
+    }
     if (clearD2) {
       delete nextDrafts.D2;
       delete nextNotes.D2;
@@ -1401,6 +1410,32 @@ export function PracticeDecision({
   );
   const stepLabel = inv.location?.label ?? `步骤 ${inv.loop}`;
   const modelLabel = model?.name || model?.model || "未记录";
+  const assistContext = {
+    traceStepsJson: buildTraceStepsJson(
+      stepsFor(trace, inv).map((step) => ({
+        index: step.index,
+        label: step.title,
+        agentName: step.owner,
+      })),
+      inv.loop,
+    ),
+    sessionNeighborsJson: buildSessionNeighborsJson(
+      [
+        {
+          id: trace.id,
+          time: trace.startTime || "",
+          stepCount: trace.loopCount || trace.generationCount || 0,
+        },
+        ...(trace.related || []).map((item) => ({
+          id: item.id,
+          time: item.startTime || "",
+          stepCount: item.loopCount || item.generationCount || 0,
+        })),
+      ].sort((a, b) => String(a.time).localeCompare(String(b.time))),
+      trace.id,
+    ),
+    cascadePriorJson: [],
+  };
   const titleText = isRoot
     ? "本步模型输入是否齐全、精准、一致？"
     : outcome
@@ -1865,8 +1900,7 @@ export function PracticeDecision({
                   stepIndex={inv.loop}
                   stepCount={trace.loopCount || trace.generationCount || ""}
                   observationName={modelLabel}
-                  traceRequestPreview={trace.input}
-                  traceOutputPreview={trace.output}
+                  {...assistContext}
                   breakdown={inputBreakdown}
                   stepOutput={stepOutput}
                   stepResults={evidenceSource.tools}
@@ -1894,6 +1928,7 @@ export function PracticeDecision({
                   stepIndex={inv.loop}
                   stepCount={trace.loopCount || trace.generationCount || ""}
                   observationName={modelLabel}
+                  {...assistContext}
                   selectionBreakdown={selectionBreakdown}
                   autoStart={practice.reviewMode === "llm"}
                   onApply={({ draft: nextDraft, note: nextNote, selectionFault: nextFault }) => {
@@ -1922,6 +1957,7 @@ export function PracticeDecision({
                   stepIndex={inv.loop}
                   stepCount={trace.loopCount || trace.generationCount || ""}
                   observationName={modelLabel}
+                  {...assistContext}
                   decisionBreakdown={decisionBreakdown}
                   autoStart={practice.reviewMode === "llm"}
                   onApply={({ draft: nextDraft, note: nextNote }) => {
@@ -1946,6 +1982,7 @@ export function PracticeDecision({
                   stepIndex={inv.loop}
                   stepCount={trace.loopCount || trace.generationCount || ""}
                   observationName={modelLabel}
+                  {...assistContext}
                   breakdown={inputBreakdown}
                   structure={assemblyStructure}
                   autoStart={practice.reviewMode === "llm"}
@@ -1974,6 +2011,7 @@ export function PracticeDecision({
                   stepIndex={inv.loop}
                   stepCount={trace.loopCount || trace.generationCount || ""}
                   observationName={modelLabel}
+                  {...assistContext}
                   executionBreakdown={executionBreakdown}
                   autoStart={practice.reviewMode === "llm"}
                   onApply={({ draft: nextDraft, note: nextNote }) => {
@@ -2001,6 +2039,7 @@ export function PracticeDecision({
                   stepIndex={inv.loop}
                   stepCount={trace.loopCount || trace.generationCount || ""}
                   observationName={modelLabel}
+                  {...assistContext}
                   historyBreakdown={historyBreakdown}
                   autoStart={practice.reviewMode === "llm"}
                   onApply={({ draft: nextDraft, note: nextNote }) => {
@@ -2028,6 +2067,7 @@ export function PracticeDecision({
                   stepIndex={inv.loop}
                   stepCount={trace.loopCount || trace.generationCount || ""}
                   observationName={modelLabel}
+                  {...assistContext}
                   environmentRecords={evidenceSource.environment}
                   autoStart={practice.reviewMode === "llm"}
                   onApply={({ draft: nextDraft, note: nextNote }) => {

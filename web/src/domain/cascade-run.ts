@@ -109,11 +109,19 @@ export function createCascadeRun(input?: {
   };
 }
 
+export type CascadePriorItem = {
+  nodeId: string;
+  label: string;
+  decision: Answer;
+  reason: string;
+  selectionFault?: "skill" | "tool";
+};
+
 export function cascadePriorReasons(
   run: CascadeRun,
   threadId: string,
   limit = 6,
-): { nodeId: string; decision: Answer; reason: string }[] {
+): CascadePriorItem[] {
   return run.steps
     .filter(
       (step) =>
@@ -123,11 +131,21 @@ export function cascadePriorReasons(
         step.reason,
     )
     .slice(-limit)
-    .map((step) => ({
-      nodeId: step.nodeId,
-      decision: step.decision!,
-      reason: String(step.reason || "").slice(0, 220),
-    }));
+    .map((step) => {
+      const item: CascadePriorItem = {
+        nodeId: step.nodeId,
+        label: decisionQuestionShortLabel(step.nodeId),
+        decision: step.decision!,
+        reason: String(step.reason || "").slice(0, 160),
+      };
+      if (
+        step.nodeId === "H3" &&
+        (step.selectionFault === "skill" || step.selectionFault === "tool")
+      ) {
+        item.selectionFault = step.selectionFault;
+      }
+      return item;
+    });
 }
 
 export function cascadeRunningNode(run: CascadeRun): string | undefined {

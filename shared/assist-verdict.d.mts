@@ -1,0 +1,110 @@
+export const ASSIST_VERDICT_SCHEMA_VERSION: number;
+
+export type AssistDecision = "yes" | "no" | "unknown" | "na";
+
+export type AssistVerdict = {
+  version: number;
+  decision: AssistDecision;
+  reason: string;
+  selectionFault: "skill" | "tool" | null;
+  askUser: string | null;
+};
+
+export type AssistVerdictParseOk = { ok: true; value: AssistVerdict };
+export type AssistVerdictParseFail = { ok: false; error: string };
+export type AssistVerdictParseResult = AssistVerdictParseOk | AssistVerdictParseFail;
+
+export function parseAssistVerdict(
+  raw: unknown,
+  options?: {
+    nodeId?: string;
+    allowNa?: boolean;
+    requireSelectionFault?: boolean;
+    schemaVersion?: number;
+  },
+): AssistVerdictParseResult;
+
+export function buildTraceStepsJson(
+  steps?: Array<{
+    index?: number;
+    loop?: number;
+    label?: string;
+    title?: string;
+    agentName?: string;
+    owner?: string;
+  }>,
+  currentIndex?: number | string,
+): Array<{
+  index: number;
+  label: string;
+  agentName?: string;
+  isCurrent: boolean;
+}>;
+
+export function buildSessionNeighborsJson(
+  sessionTraces?: Array<{
+    id?: string;
+    traceId?: string;
+    time?: string;
+    timestamp?: string;
+    createdAt?: string;
+    stepCount?: number;
+    loopCount?: number;
+    generationCount?: number;
+  }>,
+  currentTraceId?: string,
+  opts?: { before?: number; after?: number },
+): Array<{
+  traceId: string;
+  time: string;
+  relative: "before" | "after";
+  stepCount: number;
+}>;
+
+export function formatCascadePriorJson(
+  items?: Array<{
+    nodeId: string;
+    label?: string;
+    decision: string;
+    reason: string;
+    selectionFault?: string;
+  }>,
+): Array<{
+  nodeId: string;
+  label?: string;
+  decision: string;
+  reason: string;
+  selectionFault?: string;
+}>;
+
+export function buildContextVars(input?: {
+  sessionId?: string;
+  traceId?: string;
+  stepLabel?: string;
+  stepIndex?: string | number;
+  stepCount?: string | number;
+  observationName?: string;
+  traceStepsJson?: unknown;
+  sessionNeighborsJson?: unknown;
+  cascadePriorJson?: unknown;
+  criteriaText?: string;
+}): Record<string, string>;
+
+export function fillTemplate(
+  template: string,
+  vars: Record<string, string | number | null | undefined>,
+): string;
+
+export function readVersionedPromptConfig(
+  storage: {
+    getItem(key: string): string | null;
+  } | null | undefined,
+  key: string,
+  defaults: { system: string; userTemplate: string; schemaVersion: number },
+): { system: string; userTemplate: string; source: "default" | "local" };
+
+export function writeVersionedPromptConfig(
+  storage: { setItem(key: string, value: string): void },
+  key: string,
+  input: { system: string; userTemplate: string; schemaVersion: number },
+): void;

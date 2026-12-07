@@ -1,0 +1,15 @@
+{
+  "name": "AIC Agent Lab · 智能体架构教学演示",
+  "short_name": "AIC Agent Lab",
+  "description": "交互式智能体架构教学演示：可视化数据流向，对比不同架构与组件配置下的 Agent 行为。",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#050810",
+  "theme_color": "#050810",
+  "lang": "zh-CN",
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

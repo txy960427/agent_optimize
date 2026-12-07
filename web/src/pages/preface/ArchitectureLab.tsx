@@ -41,7 +41,10 @@ type LabData = {
   muted: boolean;
   support: boolean;
   tone: string;
+  done: boolean;
+  error: boolean;
 };
+type RightTab = "trace" | "node";
 type LabNode = Node<LabData>;
 const scenarios: {
   id: ScenarioId;
@@ -74,6 +77,8 @@ const nodeDefinitions: Record<
     label: string;
     caption: string;
     definition: string;
+    io: string;
+    failure: string;
     icon: typeof BrainCircuit;
     tone: string;
   }
@@ -83,6 +88,8 @@ const nodeDefinitions: Record<
     caption: "本轮任务",
     definition:
       "接收用户这次提出的要求。省略的信息可能需要从历史补充，或向用户追问。",
+    io: "用户消息 → 结构化请求",
+    failure: "输入模糊、含歧义，或省略了后续步骤必需的关键字段。",
     icon: MessageSquareText,
     tone: "blue",
   },
@@ -91,6 +98,8 @@ const nodeDefinitions: Record<
     caption: "校验与约束",
     definition:
       "按系统约定检查输入及访问边界。护栏可以有不同实现，并非每个系统都有相同流程。",
+    io: "原始请求 → 放行 / 改写 / 拦截",
+    failure: "规则过严误伤正常请求；变形注入绕过检测。",
     icon: ShieldCheck,
     tone: "teal",
   },
@@ -98,6 +107,8 @@ const nodeDefinitions: Record<
     label: "上下文组装",
     caption: "实际送入模型的信息",
     definition: "把本次需要的任务、规则、历史和反馈组织成模型实际收到的输入。",
+    io: "请求 + 历史 + 规则 / 反馈 → Prompt",
+    failure: "上下文超长被截断；无关历史污染推理；该取回的信息未进入本次输入。",
     icon: FileText,
     tone: "blue",
   },
@@ -106,6 +117,8 @@ const nodeDefinitions: Record<
     caption: "回答或提出动作",
     definition:
       "模型根据本次输入生成回答、追问或动作建议；它看不到没有进入本次输入的信息。",
+    io: "Prompt → 回答 / 追问 / 工具建议",
+    failure: "幻觉、格式不符合协议、缺少必填参数仍强行行动。",
     icon: BrainCircuit,
     tone: "violet",
   },
@@ -114,6 +127,8 @@ const nodeDefinitions: Record<
     caption: "继续执行或交付",
     definition:
       "执行机制解释模型返回，决定调度动作、继续循环，还是整理并交付输出。",
+    io: "模型输出 → 工具调用 / 交付 / 继续循环",
+    failure: "解析失败导致空转；误判“已完成”提前收尾。",
     icon: GitBranch,
     tone: "violet",
   },
@@ -122,6 +137,8 @@ const nodeDefinitions: Record<
     caption: "调用外部能力",
     definition:
       "校验并执行具体动作。结果可能是业务数据，也可能是超时等运行反馈。",
+    io: "工具名 + 参数 → 原始执行结果 / 错误",
+    failure: "超时、参数错误、返回脏数据或权限失败。",
     icon: Wrench,
     tone: "amber",
   },
@@ -130,6 +147,8 @@ const nodeDefinitions: Record<
     caption: "处理结果，维护状态",
     definition:
       "保留执行结果或错误，更新任务状态，再把相关反馈交给下一次上下文准备。",
+    io: "原始结果 → 结构化观察 + 状态更新",
+    failure: "结果过长撑爆上下文；误读报错并当作成功继续。",
     icon: RefreshCw,
     tone: "teal",
   },
@@ -137,6 +156,8 @@ const nodeDefinitions: Record<
     label: "输出护栏",
     caption: "交付前检查",
     definition: "按实际系统约定核对输出格式、权限与其他约束，再决定是否交付。",
+    io: "候选输出 → 放行 / 拦截改写",
+    failure: "漏检敏感信息；把未完成任务写成已成功。",
     icon: ShieldCheck,
     tone: "teal",
   },
@@ -145,6 +166,8 @@ const nodeDefinitions: Record<
     caption: "向用户交付",
     definition:
       "把这次任务的回答或需要用户补充的问题交付出去，不把缺失结果编造成成功。",
+    io: "校验后的内容 → 用户",
+    failure: "答非所问却不自知；用追问掩盖本可完成的任务。",
     icon: Send,
     tone: "blue",
   },
@@ -153,6 +176,8 @@ const nodeDefinitions: Record<
     caption: "跨轮次的信息",
     definition:
       "为后续交互保存和取回历史信息。存在于存储中的内容，还需要实际取回并进入本次输入。",
+    io: "写入摘要 / 事实；读取相关历史",
+    failure: "记忆过期或错误写入，污染后续推理。",
     icon: Database,
     tone: "teal",
   },
@@ -161,10 +186,29 @@ const nodeDefinitions: Record<
     caption: "任务方法与工具说明",
     definition:
       "提供当前任务需要的规则、操作方法或工具约定，按需组装进模型输入。",
+    io: "任务特征 → 命中的技能说明（按需注入）",
+    failure: "索引描述不准导致漏命中；一次注入过多稀释注意力。",
     icon: FileText,
     tone: "violet",
   },
 };
+
+function outcomeFor(id: ScenarioId): { status: string; summary: string } {
+  if (id === "missing")
+    return {
+      status: "需要追问",
+      summary: "设备号未进入本次输入，系统选择先向用户补齐信息，而不是猜测查询参数。",
+    };
+  if (id === "timeout")
+    return {
+      status: "部分完成",
+      summary: "工具超时被保留为反馈；模型据此说明未完成，而不是编造排班结果。",
+    };
+  return {
+    status: "任务成功",
+    summary: "一次工具调用与两次模型判断共同完成了本轮交互；排班结果来自工具返回。",
+  };
+}
 const positions: { id: string; x: number; y: number; support?: boolean }[] = [
   { id: "user", x: 0, y: 180 },
   { id: "inputGuard", x: 166, y: 24 },
@@ -295,7 +339,7 @@ function ArchitectureNode({ data }: NodeProps<LabNode>) {
   const Icon = nodeDefinitions[data.caption]?.icon ?? BrainCircuit;
   return (
     <div
-      className={`lab-node lab-tone-${data.tone} ${data.active ? "lab-node-active" : ""} ${data.muted ? "lab-node-muted" : ""} ${data.support ? "lab-node-support" : ""}`}
+      className={`lab-node lab-tone-${data.tone} ${data.active ? "lab-node-active" : ""} ${data.muted ? "lab-node-muted" : ""} ${data.support ? "lab-node-support" : ""} ${data.done ? "lab-node-done" : ""} ${data.error ? "lab-node-error" : ""}`}
     >
       <Icon size={19} />
       <strong>{data.label}</strong>
@@ -378,19 +422,29 @@ const links = [
   ["skill", "context", "t", "b", "说明"],
 ];
 
-export function ArchitectureLab() {
+type LabVariant = "embedded" | "full";
+
+export function ArchitectureLab({
+  variant = "embedded",
+}: {
+  variant?: LabVariant;
+}) {
+  const full = variant === "full";
   const [scenarioId, setScenarioId] = useState<ScenarioId>("complete");
   const [step, setStep] = useState(0);
   const [playing, setPlaying] = useState(false);
+  const [speed, setSpeed] = useState(1);
   const [showSources, setShowSources] = useState(true);
   const [inspected, setInspected] = useState<string | null>(null);
+  const [rightTab, setRightTab] = useState<RightTab>("trace");
   const reduced = useReducedMotion();
   const flowRef = useRef<ReactFlowInstance<LabNode>>(null);
   const frameRef = useRef<HTMLDivElement>(null);
+  const traceRef = useRef<HTMLDivElement>(null);
   function fitDiagram() {
     void flowRef.current?.fitBounds(
-      { x: -40, y: -64, width: 1052, height: 575 },
-      { padding: 0.06, duration: 0 },
+      { x: -40, y: -64, width: full ? 1180 : 1052, height: full ? 620 : 575 },
+      { padding: full ? 0.1 : 0.06, duration: 0 },
     );
   }
   useEffect(() => {
@@ -399,29 +453,47 @@ export function ArchitectureLab() {
     const observer = new ResizeObserver(() => fitDiagram());
     observer.observe(frame);
     return () => observer.disconnect();
-  }, []);
+  }, [full]);
   const frames = useMemo(() => framesFor(scenarioId), [scenarioId]);
   const frame = frames[step];
   const scenario = scenarios.find((s) => s.id === scenarioId)!;
   const selected = inspected ?? frame.node;
   const finished = step === frames.length - 1;
+  const outcome = finished ? outcomeFor(scenarioId) : null;
+  const doneIds = useMemo(
+    () => new Set(frames.slice(0, step).map((item) => item.node)),
+    [frames, step],
+  );
+  const errorIds = useMemo(() => {
+    if (scenarioId !== "timeout" || step < 5) return new Set<string>();
+    return new Set(["tool"]);
+  }, [scenarioId, step]);
   useEffect(() => {
     if (!playing) return;
     const timer = setTimeout(() => {
       if (step >= frames.length - 1) setPlaying(false);
       else setStep((value) => value + 1);
-    }, 1550);
+    }, 1550 / speed);
     return () => clearTimeout(timer);
-  }, [playing, step, frames.length]);
+  }, [playing, step, frames.length, speed]);
+  useEffect(() => {
+    if (!full || rightTab !== "trace") return;
+    traceRef.current?.scrollTo({
+      top: traceRef.current.scrollHeight,
+      behavior: "smooth",
+    });
+  }, [step, full, rightTab]);
   function choose(id: ScenarioId) {
     setScenarioId(id);
     setStep(0);
     setPlaying(false);
     setInspected(null);
+    setRightTab("trace");
   }
   function inspect(id: string) {
     setInspected(id);
     setPlaying(false);
+    if (full) setRightTab("node");
   }
   const nodes: LabNode[] = useMemo(
     () =>
@@ -430,8 +502,13 @@ export function ArchitectureLab() {
         .map((p) => ({
           id: p.id,
           type: "architecture",
-          position: { x: p.x, y: p.y },
-          style: { width: 142, height: 82 },
+          position: {
+            x: full ? p.x * 1.18 : p.x,
+            y: full ? p.y * 1.12 : p.y,
+          },
+          style: full
+            ? { width: 176, height: 102 }
+            : { width: 142, height: 82 },
           data: {
             label: nodeDefinitions[p.id].label,
             caption: p.id,
@@ -439,12 +516,14 @@ export function ArchitectureLab() {
             muted: scenarioId === "missing" && p.id === "memory",
             support: !!p.support,
             tone: nodeDefinitions[p.id].tone,
+            done: doneIds.has(p.id) && p.id !== selected,
+            error: errorIds.has(p.id),
           },
           draggable: false,
           connectable: false,
           ariaLabel: `${nodeDefinitions[p.id].label}，查看作用`,
         })),
-    [selected, scenarioId, showSources],
+    [selected, scenarioId, showSources, full, doneIds, errorIds],
   );
   const edges: Edge[] = useMemo(
     () =>
@@ -457,6 +536,8 @@ export function ArchitectureLab() {
             step > 0 &&
             frames[step - 1].node === source &&
             frame.node === target;
+          const traversed =
+            doneIds.has(source) && (doneIds.has(target) || target === frame.node);
           return {
             id: source + "-" + target,
             type: "architecture",
@@ -467,7 +548,7 @@ export function ArchitectureLab() {
             label,
             data: { moving: playing && active && !reduced },
             style: {
-              stroke: active ? "#6de0c8" : "#4a617c",
+              stroke: active ? "#6de0c8" : traversed ? "#3d5a78" : "#4a617c",
               strokeWidth: active ? 2.4 : 1.3,
               strokeDasharray: ["memory", "skill"].includes(source)
                 ? "5 5"
@@ -477,14 +558,15 @@ export function ArchitectureLab() {
               type: MarkerType.ArrowClosed,
               color: active ? "#6de0c8" : "#6a819b",
             },
-            labelStyle: { fill: "#acc0d8", fontSize: 12 },
+            labelStyle: { fill: "#acc0d8", fontSize: full ? 12 : 11 },
             labelBgStyle: { fill: "#111e31" },
           };
         }),
-    [step, frame.node, frames, showSources, playing, reduced],
+    [step, frame.node, frames, showSources, playing, reduced, doneIds, full],
   );
+  const selectedDef = nodeDefinitions[selected];
   return (
-    <figure className="architecture-lab">
+    <figure className={full ? "architecture-lab is-full" : "architecture-lab"}>
       <header className="lab-heading">
         <div>
           <span className="lab-heading-indicator" />
@@ -492,7 +574,7 @@ export function ArchitectureLab() {
         </div>
         <span>教学情境 · 示例数据</span>
       </header>
-      <div className="lab-layout">
+      <div className={full ? "lab-layout is-observatory" : "lab-layout"}>
         <aside className="lab-scenarios">
           <h3>选择一个情境</h3>
           <div className="lab-scenario-list">
@@ -521,11 +603,27 @@ export function ArchitectureLab() {
             />
             显示记忆与 Skills
           </label>
+          {full ? (
+            <div className="lab-speed" role="group" aria-label="播放速度">
+              <span>速度</span>
+              {[0.75, 1, 1.5].map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={speed === value}
+                  onClick={() => setSpeed(value)}
+                >
+                  {value}×
+                </button>
+              ))}
+            </div>
+          ) : null}
           <div className="lab-controls">
             <button
               className="lab-play"
               onClick={() => {
                 setInspected(null);
+                if (full) setRightTab("trace");
                 if (finished) setStep(0);
                 setPlaying(!playing);
               }}
@@ -540,6 +638,7 @@ export function ArchitectureLab() {
                 onClick={() => {
                   setPlaying(false);
                   setInspected(null);
+                  if (full) setRightTab("trace");
                   setStep((n) => Math.min(n + 1, frames.length - 1));
                 }}
               >
@@ -552,6 +651,7 @@ export function ArchitectureLab() {
                   setStep(0);
                   setPlaying(false);
                   setInspected(null);
+                  if (full) setRightTab("trace");
                 }}
               >
                 <RotateCcw size={15} />
@@ -610,26 +710,171 @@ export function ArchitectureLab() {
               </button>
             </div>
           </div>
-          <div className="lab-current-step">
-            <span>
-              {inspected ? "查看组件" : `第 ${step + 1} / ${frames.length} 步`}
-            </span>
-            <strong>{nodeDefinitions[selected].label}</strong>
-            {inspected && (
-              <button onClick={() => setInspected(null)}>返回当前步骤</button>
+          {full ? (
+            <ol className="lab-step-rail" aria-label="运行步骤">
+              {frames.map((item, index) => (
+                <li key={`${item.node}-${index}`}>
+                  <button
+                    type="button"
+                    aria-current={index === step && !inspected ? "step" : undefined}
+                    onClick={() => {
+                      setPlaying(false);
+                      setInspected(null);
+                      setRightTab("trace");
+                      setStep(index);
+                    }}
+                  >
+                    <em>{index + 1}</em>
+                    <strong>{nodeDefinitions[item.node].label}</strong>
+                  </button>
+                </li>
+              ))}
+            </ol>
+          ) : null}
+          <div className="lab-outcome-strip">
+            {outcome ? (
+              <>
+                <span className={`lab-outcome-tag is-${scenarioId}`}>{outcome.status}</span>
+                <p>{outcome.summary}</p>
+              </>
+            ) : (
+              <p>
+                {playing
+                  ? "数据包沿链路流动：高亮为当前步，绿色边缘表示已走过的节点。"
+                  : "播放或逐步查看。左侧换情境，点击节点可看职责、数据流与典型失败。"}
+              </p>
             )}
-            <p>
-              {inspected
-                ? nodeDefinitions[selected].definition
-                : frame.explanation}
-            </p>
           </div>
+          {!full ? (
+            <div className="lab-current-step">
+              <span>
+                {inspected ? "查看组件" : `第 ${step + 1} / ${frames.length} 步`}
+              </span>
+              <strong>{selectedDef.label}</strong>
+              {inspected && (
+                <button onClick={() => setInspected(null)}>返回当前步骤</button>
+              )}
+              <p>{inspected ? selectedDef.definition : frame.explanation}</p>
+            </div>
+          ) : null}
         </div>
+        {full ? (
+          <aside className="lab-sidepanel" aria-label="运行观察">
+            <div className="lab-sidepanel-tabs" role="tablist">
+              {(
+                [
+                  ["trace", "运行轨迹"],
+                  ["node", "节点详情"],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={rightTab === id}
+                  onClick={() => setRightTab(id)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div className="lab-metrics" aria-label="本轮指标">
+              <div>
+                <span>步骤</span>
+                <strong>
+                  {step + 1}/{frames.length}
+                </strong>
+              </div>
+              <div>
+                <span>工具</span>
+                <strong>
+                  {frames
+                    .slice(0, step + 1)
+                    .filter((item) => item.node === "tool").length}
+                </strong>
+              </div>
+              <div>
+                <span>模型</span>
+                <strong>
+                  {frames
+                    .slice(0, step + 1)
+                    .filter((item) => item.node === "model").length}
+                </strong>
+              </div>
+              <div>
+                <span>状态</span>
+                <strong>{outcome ? outcome.status : playing ? "运行中" : "待命"}</strong>
+              </div>
+            </div>
+            {rightTab === "trace" ? (
+              <div ref={traceRef} className="lab-trace">
+                {frames.slice(0, step + 1).map((item, index) => (
+                  <button
+                    key={`${item.node}-${index}`}
+                    type="button"
+                    className={index === step ? "is-current" : undefined}
+                    onClick={() => {
+                      setPlaying(false);
+                      setInspected(null);
+                      setStep(index);
+                    }}
+                  >
+                    <em>{nodeDefinitions[item.node].label}</em>
+                    <span>{item.explanation}</span>
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <div className="lab-node-inspector">
+                <header>
+                  <h4>{selectedDef.label}</h4>
+                  <span>{selectedDef.caption}</span>
+                </header>
+                <dl>
+                  <div>
+                    <dt>职责</dt>
+                    <dd>{selectedDef.definition}</dd>
+                  </div>
+                  <div>
+                    <dt>数据流</dt>
+                    <dd>{selectedDef.io}</dd>
+                  </div>
+                  <div>
+                    <dt>典型失败</dt>
+                    <dd>{selectedDef.failure}</dd>
+                  </div>
+                </dl>
+                {!inspected ? (
+                  <p className="lab-inspector-hint">也可点击画布中的节点切换详情。</p>
+                ) : (
+                  <button type="button" onClick={() => setInspected(null)}>
+                    返回当前步骤
+                  </button>
+                )}
+              </div>
+            )}
+          </aside>
+        ) : null}
       </div>
-      <figcaption className="lab-record">
-        <span>{inspected ? "组件作用" : "当前示例记录"}</span>
-        <p>{inspected ? nodeDefinitions[selected].definition : frame.record}</p>
-        <span className="lab-mobile-hint">可在图内左右滑动</span>
+      <figcaption className={full ? "lab-record is-split" : "lab-record"}>
+        {full ? (
+          <>
+            <div>
+              <span>{inspected ? "组件作用" : "当前步骤说明"}</span>
+              <p>{inspected ? selectedDef.definition : frame.explanation}</p>
+            </div>
+            <div>
+              <span>{inspected ? "数据流" : "当前示例记录"}</span>
+              <p>{inspected ? selectedDef.io : frame.record}</p>
+            </div>
+          </>
+        ) : (
+          <>
+            <span>{inspected ? "组件作用" : "当前示例记录"}</span>
+            <p>{inspected ? selectedDef.definition : frame.record}</p>
+            <span className="lab-mobile-hint">可在图内左右滑动</span>
+          </>
+        )}
       </figcaption>
     </figure>
   );

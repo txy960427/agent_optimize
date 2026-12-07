@@ -4,22 +4,12 @@ export const DEFAULT_ASSEMBLY_CRITERIA_TEXT: string;
 export const DEFAULT_ASSEMBLY_SYSTEM: string;
 export const DEFAULT_ASSEMBLY_USER_TEMPLATE: string;
 
-export type AssemblyCheck = { ok: boolean | null; note: string };
-export type AssemblyEvidence = { part: string; ref: string; point: string };
-
 export type AssemblyAssistResult = {
   version: number;
-  assembly: "yes" | "no" | "na" | "unknown";
-  confidence: "high" | "medium" | "low";
-  checks: {
-    complete: AssemblyCheck;
-    accurate: AssemblyCheck;
-    structure: AssemblyCheck;
-  };
-  evidence: AssemblyEvidence[];
+  decision: "yes" | "no" | "unknown" | "na";
   reason: string;
+  assembly?: "yes" | "no" | "unknown" | "na";
   askUser: string | null;
-  notes: string;
 };
 
 export type AssemblyAssistParseOk = { ok: true; value: AssemblyAssistResult };
@@ -81,52 +71,10 @@ export {
   requireLocateIssue,
 } from "./assist-locate-trace.mjs";
 
-export function summarizeAssemblyMaterials(
-  breakdown?: Record<string, unknown>,
-  options?: {
-    structure?: {
-      summary?: string;
-      slots?: Array<{
-        id?: string;
-        label?: string;
-        short?: string;
-        filled?: boolean;
-      }>;
-      specPending?: boolean;
-      specText?: string;
-      boundary?: string;
-    } | null;
-    limit?: number;
-  },
-): AssemblyMaterialsSummary;
-
-export function buildAssemblyPrompt(input?: {
-  issueBrief?: string;
-  sessionId?: string;
-  traceId?: string;
-  stepLabel?: string;
-  stepIndex?: string | number;
-  stepCount?: string | number;
-  observationName?: string;
-  criteriaText?: string;
-  materials?: AssemblyMaterialsSummary;
-  breakdown?: Record<string, unknown>;
-  structure?: AssemblyMaterialsSummary["assembly"] | null;
-  system?: string;
-  userTemplate?: string;
-}): { system: string; user: string };
-
+export function summarizeAssemblyMaterials(...args: unknown[]): AssemblyMaterialsSummary;
+export function buildAssemblyPrompt(input?: Record<string, unknown>): { system: string; user: string };
 export function parseAssemblyResult(raw: unknown): AssemblyAssistParseResult;
-
-export function applyAssemblyAssistToForm(result: AssemblyAssistResult | null | undefined): {
-  draft: string;
-  note: string;
-  applied: boolean;
-};
-
-export function readAssemblyPromptConfig(storage: PromptStorage | null | undefined): AssemblyPromptConfig;
-export function writeAssemblyPromptConfig(
-  storage: PromptStorage,
-  input: { system: string; userTemplate: string },
-): void;
+export function applyAssemblyAssistToForm(result: AssemblyAssistResult | null | undefined): Record<string, unknown>;
+export function readAssemblyPromptConfig(storage?: PromptStorage | null): AssemblyPromptConfig;
+export function writeAssemblyPromptConfig(storage: PromptStorage, input: { system: string; userTemplate: string }): void;
 export function restoreAssemblyPromptConfig(storage: PromptStorage): AssemblyPromptConfig;

@@ -82,8 +82,17 @@ try {
     );
   });
 
-  test("D2 否落 model；显式继续扫时可开次要到 E1", () => {
-    let run = createCascadeRun({ continueAfterFinding: true });
+  test("D1 是后先进 E1；E1 否落 environment，显式继续扫时可开次要到 D2", () => {
+    let run = createCascadeRun();
+    run = applyCascadeVerdict(run, {
+      threadId: "main",
+      nodeId: "D1",
+      decision: "yes",
+      reason: "输入够",
+    });
+    assert.equal(cascadeActiveWork(run)?.nodeId, "E1");
+
+    run = createCascadeRun({ continueAfterFinding: true });
     run = applyCascadeVerdict(run, {
       threadId: "main",
       nodeId: "D1",
@@ -92,13 +101,13 @@ try {
     });
     run = applyCascadeVerdict(run, {
       threadId: "main",
-      nodeId: "D2",
+      nodeId: "E1",
       decision: "no",
-      reason: "决策错",
+      reason: "环境不可用",
     });
-    assert.equal(run.findings[0].objectId, "model");
+    assert.equal(run.findings[0].objectId, "environment");
     assert.ok(
-      run.threads.some((t) => t.id === "main-cont" && t.currentNodeId === "E1"),
+      run.threads.some((t) => t.id === "main-cont" && t.currentNodeId === "D2"),
     );
   });
 } finally {

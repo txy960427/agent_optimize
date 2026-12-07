@@ -1,5 +1,4 @@
-import { ArrowRight, BrainCircuit, Layers3, Wrench } from "lucide-react";
-import { ArchitectureLab } from "./ArchitectureLab";
+import { ArrowRight } from "lucide-react";
 import { Button } from "../../components/ui";
 import { CollaborationFlow } from "./CollaborationFlow";
 import { ReadingHeader } from "../../components/ReadingHeader";
@@ -453,71 +452,20 @@ export function Preface({ go }: { go: (path: string) => void }) {
       </section>
 
       <section className="preface-section preface-supplement" id="supplement">
-        <h2>补充：Agent 怎样运行</h2>
+        <h2>接下来可以先弄清 Agent 怎样运行</h2>
         <p>
-          以下保留原有的运行原理说明与交互演示，帮助理解模型、Harness和执行环境的分工。
+          三层职责、情境演示与运行循环已独立成与「调优定位实操」同级的章节，便于完整查看架构演示。
         </p>
-        <section className="preface-subsection" id="basics">
-          <h3>三层运行职责</h3>
-          <p>
-            模型提出回答或动作建议，周围的执行机制把建议组织成可控的过程，工具与环境承载具体行动。
-          </p>
-          <dl className="preface-concepts">
-            <div>
-              <dt>
-                <BrainCircuit size={18} />
-                模型
-              </dt>
-              <dd>根据实际收到的上下文，生成回答、追问或动作建议。</dd>
-            </div>
-            <div>
-              <dt>
-                <Layers3 size={18} />
-                Harness
-              </dt>
-              <dd>组织输入、调度执行、处理反馈，并维护任务的状态与边界。</dd>
-            </div>
-            <div>
-              <dt>
-                <Wrench size={18} />
-                工具与环境
-              </dt>
-              <dd>提供外部信息和行动能力，返回结果、错误或其他运行反馈。</dd>
-            </div>
-          </dl>
-        </section>
-        <section
-          className="preface-subsection preface-architecture"
-          id="architecture"
-        >
-          <div className="preface-section-heading">
-            <div>
-              <h3>跟着一个任务，看它怎样运行。</h3>
-              <p>
-                切换情境，再播放或逐步查看。观察模型看到了什么，为什么会调用工具，结果又怎样进入下一次判断。
-              </p>
-            </div>
-          </div>
-          <ArchitectureLab />
-        </section>
-        <section className="preface-subsection preface-loop-reading" id="loop">
-          <h3>为什么一次回答，会调用多次模型？</h3>
-          <p>
-            模型提出动作后，执行机制会调用工具、处理返回内容，再把新结果组织进下一次模型输入。任务没有结束时，这个过程会继续；信息不足时，也可以先追问用户。
-          </p>
-          <div className="preface-loop-sequence">
-            <span>准备上下文</span>
+        <div className="agent-runtime-teaser">
+          <Button onClick={() => go("/agent-runtime")}>
+            打开「Agent 怎样运行」
             <ArrowRight size={16} />
-            <span>模型判断</span>
+          </Button>
+          <Button variant="secondary" onClick={() => go("/guide")}>
+            直接进入第 1 章
             <ArrowRight size={16} />
-            <span>按需执行</span>
-            <ArrowRight size={16} />
-            <span>处理与更新</span>
-          </div>
-          <p>
-            历史记录、记忆和Skills都可能影响本次输入；护栏负责相应的校验与约束。具体系统可以采用不同架构，上面的图用于理解这些职责，不代表所有Agent都必须包含相同模块。
-          </p>
-        </section>
+          </Button>
+        </div>
       </section>
 
       <footer className="preface-next">

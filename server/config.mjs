@@ -74,7 +74,7 @@ function readAssist(env) {
     baseUrl,
     apiKey,
     model,
-    timeoutMs: positiveInt(env, 'ASSIST_LLM_TIMEOUT_MS', 60000),
+    timeoutMs: positiveInt(env, 'ASSIST_LLM_TIMEOUT_MS', 300000),
   };
 }
 

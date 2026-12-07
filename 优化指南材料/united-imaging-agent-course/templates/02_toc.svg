@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg"
+  width="1280" height="720" viewBox="0 0 1280 720"
+  font-family="&quot;Microsoft YaHei&quot;, &quot;微软雅黑&quot;, sans-serif"
+  data-pptx-master="ui_course_master" data-pptx-master-name="United Imaging Course"
+  data-pptx-layout="toc" data-pptx-layout-name="Contents">
+  <rect id="master-background" x="0" y="0" width="1280" height="720" fill="#FFFFFF"
+    data-pptx-layer="master" data-pptx-editable="false"/>
+  <image id="master-logo" x="1077.6" y="665.2" width="150.8" height="29.3"
+    href="../images/ui_logo_dark.png" preserveAspectRatio="xMidYMid meet"
+    data-pptx-layer="master" data-pptx-editable="false"/>
+  <rect id="toc-title-field" x="59" y="236.6" width="185" height="91" fill="#07565A"
+    data-pptx-layer="layout" data-pptx-editable="false"/>
+  <text id="toc-en-label" x="58" y="378" fill="#07565A" font-size="45.33" font-weight="bold"
+    data-pptx-layer="layout" data-pptx-editable="false">CONTENTS</text>
+  <rect id="course-footer-rule" x="264" y="675.2" width="805.2" height="0.8" fill="#07565A"
+    data-pptx-layer="layout" data-pptx-editable="false"/>
+  <g id="toc-title-slot" data-pptx-placeholder="title"
+    data-pptx-bounds="59 236.6 185 91">
+    <text id="toc-title-carrier" data-pptx-carrier="true"
+      x="151.5" y="305" text-anchor="middle" fill="#FFFFFF" font-size="60" font-weight="bold">目录</text>
+  </g>
+  <!-- TOC rows: slide-local; one row per chapter, pitch 100.67px -->
+  <text id="toc-num-1" x="471" y="155.0" fill="#07565A" font-size="40" font-weight="bold">01</text>
+  <text id="toc-title-1" x="576" y="151.0" fill="#07565A" font-size="36.67" font-weight="bold">{{TOC_ITEM_1_TITLE}}</text>
+  <text id="toc-range-1" x="1218.7" y="137.0" text-anchor="end" fill="#07545B" font-size="16">{{TOC_ITEM_1_DESC}}</text>
+  <rect id="toc-sep-1" x="469" y="173.3" width="754" height="0.8" fill="#BEDBD3"/>
+  <text id="toc-num-2" x="471" y="255.67" fill="#07565A" font-size="40" font-weight="bold">02</text>
+  <text id="toc-title-2" x="576" y="251.67" fill="#07565A" font-size="36.67" font-weight="bold">{{TOC_ITEM_2_TITLE}}</text>
+  <text id="toc-range-2" x="1218.7" y="237.67" text-anchor="end" fill="#07545B" font-size="16">{{TOC_ITEM_2_DESC}}</text>
+  <rect id="toc-sep-2" x="469" y="273.97" width="754" height="0.8" fill="#BEDBD3"/>
+  <text id="toc-num-3" x="471" y="356.34" fill="#07565A" font-size="40" font-weight="bold">03</text>
+  <text id="toc-title-3" x="576" y="352.34" fill="#07565A" font-size="36.67" font-weight="bold">{{TOC_ITEM_3_TITLE}}</text>
+  <text id="toc-range-3" x="1218.7" y="338.34" text-anchor="end" fill="#07545B" font-size="16">{{TOC_ITEM_3_DESC}}</text>
+  <rect id="toc-sep-3" x="469" y="374.64" width="754" height="0.8" fill="#BEDBD3"/>
+  <text id="toc-num-4" x="471" y="457.01" fill="#07565A" font-size="40" font-weight="bold">04</text>
+  <text id="toc-title-4" x="576" y="453.01" fill="#07565A" font-size="36.67" font-weight="bold">{{TOC_ITEM_4_TITLE}}</text>
+  <text id="toc-range-4" x="1218.7" y="439.01" text-anchor="end" fill="#07545B" font-size="16">{{TOC_ITEM_4_DESC}}</text>
+  <rect id="toc-sep-4" x="469" y="475.31" width="754" height="0.8" fill="#BEDBD3"/>
+  <text id="toc-num-5" x="471" y="557.68" fill="#07565A" font-size="40" font-weight="bold">05</text>
+  <text id="toc-title-5" x="576" y="553.68" fill="#07565A" font-size="36.67" font-weight="bold">{{TOC_ITEM_5_TITLE}}</text>
+  <text id="toc-range-5" x="1218.7" y="539.68" text-anchor="end" fill="#07545B" font-size="16">{{TOC_ITEM_5_DESC}}</text>
+  <!-- chapter navigation: slide-local, keep one item per chapter; highlight the current chapter -->
+  <text id="nav-num-1" x="69.0" y="592" text-anchor="middle" fill="#07565A" font-size="16" font-weight="bold">01</text>
+  <rect id="nav-bar-1" x="58" y="603" width="22" height="4.5" fill="#DCEAE5"/>
+  <text id="nav-num-2" x="108.0" y="592" text-anchor="middle" fill="#07565A" font-size="16" font-weight="bold">02</text>
+  <rect id="nav-bar-2" x="97" y="603" width="22" height="4.5" fill="#DCEAE5"/>
+  <text id="nav-num-3" x="147.0" y="592" text-anchor="middle" fill="#07565A" font-size="16" font-weight="bold">03</text>
+  <rect id="nav-bar-3" x="136" y="603" width="22" height="4.5" fill="#DCEAE5"/>
+  <text id="nav-num-4" x="186.0" y="592" text-anchor="middle" fill="#07565A" font-size="16" font-weight="bold">04</text>
+  <rect id="nav-bar-4" x="175" y="603" width="22" height="4.5" fill="#DCEAE5"/>
+  <text id="nav-num-5" x="225.0" y="592" text-anchor="middle" fill="#07565A" font-size="16" font-weight="bold">05</text>
+  <rect id="nav-bar-5" x="214" y="603" width="22" height="4.5" fill="#DCEAE5"/>
+  <g id="course-footer-slot" data-pptx-placeholder="footer" data-pptx-idx="10"
+    data-pptx-bounds="41 657 223 34">
+    <text id="course-footer-carrier" data-pptx-carrier="true"
+      x="41" y="683" fill="#07565A" font-size="21.33" font-weight="bold">{{COURSE_NAME}}</text>
+  </g>
+</svg>

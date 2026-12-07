@@ -36,8 +36,9 @@ type Props = {
   stepIndex?: string | number;
   stepCount?: string | number;
   observationName?: string;
-  traceRequestPreview?: string;
-  traceOutputPreview?: string;
+  traceStepsJson?: unknown;
+  sessionNeighborsJson?: unknown;
+  cascadePriorJson?: unknown;
   breakdown: DeskInputBreakdown;
   stepOutput: DeskStepOutput;
   stepResults: { id: string; name: string; text: string }[];
@@ -57,8 +58,9 @@ export function GateAssist({
   stepIndex = "",
   stepCount = "",
   observationName = "",
-  traceRequestPreview = "",
-  traceOutputPreview = "",
+  traceStepsJson = [],
+  sessionNeighborsJson = [],
+  cascadePriorJson = [],
   breakdown,
   stepOutput,
   stepResults,
@@ -122,8 +124,9 @@ export function GateAssist({
         stepIndex,
         stepCount,
         observationName,
-        traceRequestPreview,
-        traceOutputPreview,
+        traceStepsJson,
+        sessionNeighborsJson,
+        cascadePriorJson,
         criteriaText: DEFAULT_GATE_CRITERIA_TEXT,
         materials,
         promptOverride:

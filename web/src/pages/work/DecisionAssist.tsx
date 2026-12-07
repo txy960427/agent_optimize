@@ -36,6 +36,9 @@ type Props = {
   stepIndex?: string | number;
   stepCount?: string | number;
   observationName?: string;
+  traceStepsJson?: unknown;
+  sessionNeighborsJson?: unknown;
+  cascadePriorJson?: unknown;
   decisionBreakdown: DeskDecisionBreakdown;
   autoStart?: boolean;
   onApply: (next: { draft: "yes" | "no" | "unknown"; note: string }) => void;
@@ -50,6 +53,9 @@ export function DecisionAssist({
   stepIndex = "",
   stepCount = "",
   observationName = "",
+  traceStepsJson = [],
+  sessionNeighborsJson = [],
+  cascadePriorJson = [],
   decisionBreakdown,
   autoStart = false,
   onApply,
@@ -111,6 +117,9 @@ export function DecisionAssist({
         stepIndex,
         stepCount,
         observationName,
+        traceStepsJson,
+        sessionNeighborsJson,
+        cascadePriorJson,
         criteriaText: DEFAULT_DECISION_CRITERIA_TEXT,
         materials,
         promptOverride:

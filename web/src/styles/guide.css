@@ -24,3 +24,5 @@
 .course-main .loop-boundaries>span{color:#547298}.course-main .loop-step .phase-number{color:#627eaa}.course-main .loop-controls>button:hover{background:#dce7f9;color:#34598d}
 
 .lab-fit-button{display:flex;align-items:center;gap:6px;position:absolute;right:13px;bottom:25px;z-index:5;border:1px solid #4b6482;border-radius:5px;background:#192c45;color:#bdd3ef;font-size:10px;padding:7px 9px}.lab-fit-button:hover{background:#2b4666;color:#e1efff}
+
+.agent-runtime-teaser{display:flex;flex-wrap:wrap;gap:10px;margin-top:8px}

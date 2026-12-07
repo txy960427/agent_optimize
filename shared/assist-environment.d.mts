@@ -4,22 +4,12 @@ export const DEFAULT_ENVIRONMENT_CRITERIA_TEXT: string;
 export const DEFAULT_ENVIRONMENT_SYSTEM: string;
 export const DEFAULT_ENVIRONMENT_USER_TEMPLATE: string;
 
-export type EnvironmentCheck = { ok: boolean | null; note: string };
-export type EnvironmentEvidence = { part: string; ref: string; point: string };
-
 export type EnvironmentAssistResult = {
   version: number;
   decision: "yes" | "no" | "unknown" | "na";
-  confidence: "high" | "medium" | "low";
-  checks: {
-    condition: EnvironmentCheck;
-    observation: EnvironmentCheck;
-    boundary: EnvironmentCheck;
-  };
-  evidence: EnvironmentEvidence[];
   reason: string;
+  selectionFault: "skill" | "tool" | null;
   askUser: string | null;
-  notes: string;
 };
 
 export type EnvironmentAssistParseOk = { ok: true; value: EnvironmentAssistResult };
@@ -49,39 +39,10 @@ export {
   requireLocateIssue,
 } from "./assist-locate-trace.mjs";
 
-export function summarizeEnvironmentMaterials(
-  records?: Array<Record<string, unknown>>,
-  options?: { limit?: number },
-): EnvironmentMaterialsSummary;
-
-export function buildEnvironmentPrompt(input?: {
-  issueBrief?: string;
-  sessionId?: string;
-  traceId?: string;
-  stepLabel?: string;
-  stepIndex?: string | number;
-  stepCount?: string | number;
-  observationName?: string;
-  criteriaText?: string;
-  materials?: EnvironmentMaterialsSummary;
-  environmentRecords?: Array<Record<string, unknown>>;
-  system?: string;
-  userTemplate?: string;
-}): { system: string; user: string };
-
+export function summarizeEnvironmentMaterials(...args: unknown[]): EnvironmentMaterialsSummary;
+export function buildEnvironmentPrompt(input?: Record<string, unknown>): { system: string; user: string };
 export function parseEnvironmentResult(raw: unknown): EnvironmentAssistParseResult;
-
-export function applyEnvironmentAssistToForm(
-  result: EnvironmentAssistResult | null | undefined,
-): {
-  draft: "" | "yes" | "no" | "unknown" | "na";
-  note: string;
-  applied: boolean;
-};
-
+export function applyEnvironmentAssistToForm(result: EnvironmentAssistResult | null | undefined): Record<string, unknown>;
 export function readEnvironmentPromptConfig(storage?: PromptStorage | null): EnvironmentPromptConfig;
-export function writeEnvironmentPromptConfig(
-  storage: PromptStorage,
-  input: { system: string; userTemplate: string },
-): void;
+export function writeEnvironmentPromptConfig(storage: PromptStorage, input: { system: string; userTemplate: string }): void;
 export function restoreEnvironmentPromptConfig(storage: PromptStorage): EnvironmentPromptConfig;

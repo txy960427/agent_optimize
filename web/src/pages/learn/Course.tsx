@@ -6,7 +6,6 @@ import {
   ArrowRight,
   ChevronDown,
   FlaskConical,
-  CornerUpLeft,
   CheckCircle2,
 } from "lucide-react";
 import { DecisionExplorer } from "./DecisionExplorer";
@@ -56,13 +55,12 @@ function MethodFigure() {
 export function Course({
   id,
   go,
-  returnTo,
   sectionId,
 }: {
   sectionId?: string;
   id: string;
   go: (path: string) => void;
-  returnTo: string | null;
+  returnTo?: string | null;
 }) {
   const lesson = lessons.find((l) => l.id === id) ?? lessons[0];
   const index = lessons.indexOf(lesson);
@@ -77,18 +75,6 @@ export function Course({
           chapter={id === "model" ? "第 3 章 · 模型调优" : "第 1 章 · 调优总纲"}
           title={lesson.title}
           intro={lesson.intro}
-          actions={
-            returnTo && (
-              <Button
-                variant="ghost"
-                className="course-return"
-                onClick={() => go(returnTo)}
-              >
-                <CornerUpLeft size={14} />
-                返回当前排查
-              </Button>
-            )
-          }
         />
         {lesson.sections.map((section) => (
           <section className="article-section" id={section.id} key={section.id}>
@@ -222,10 +208,10 @@ export function Course({
           </div>
           <Button
             onClick={() =>
-              go(index < lessons.length - 2 ? `/learn/${lessons[index + 1].id}` : returnTo ?? "/cases")
+              go(index < lessons.length - 2 ? `/learn/${lessons[index + 1].id}` : "/cases")
             }
           >
-            {index < lessons.length - 2 ? `下一节：${lessons[index + 1].title}` : returnTo ? "返回当前排查" : "进入案例练习"}
+            {index < lessons.length - 2 ? `下一节：${lessons[index + 1].title}` : "进入案例练习"}
             <ArrowRight size={16} />
           </Button>
         </footer>

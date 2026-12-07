@@ -211,13 +211,13 @@
 .reading-header .reading-lead { color: var(--muted); }
 .reading-page .simple-table { width: 100%; }
 .reading-page .simple-table thead th { background: var(--table-heading); color: var(--table-heading-ink); }
-/* The directory and the section rail stay where they are. The article is 68 CJK
-   characters (1088px). The 192px given up from the 80-character line is split
-   evenly: 96px more before the text, 96px more before the rail. */
+/* The directory and the section rail stay where they are. The article is ~68 CJK
+   characters (1088px at 16px). Keep a modest gap before the section rail so the
+   TOC reads as beside the article, not across a wide empty band. */
 .reading-layout.course-layout {
   --measure: 1088px;
   --toc-col: 224px;
-  --toc-gap: 168px;
+  --toc-gap: 56px;
   --read-lead: 152px;
   --read-pad: 56px;
   --cluster: calc(var(--measure) + var(--toc-gap) + var(--toc-col));
@@ -231,12 +231,22 @@
 }
 .reading-layout > .reading-page,
 .reading-layout > .preface-page.reading-page { width: 100%; max-width: none; margin: 0; padding: 0; grid-column: 1; grid-row: 1; }
-/* The guide overview is not inside the chapter cluster, but its title must sit on
-   the same left edge and baseline as the chapter openings. */
+/* Overview is not a reading-layout grid, but it must share the same chapter
+   cluster: same left edge, same ~68 CJK measure, and the same reserved width
+   for a right section rail (even though overview has no 本节内容). Content —
+   title, copy, and the map — stays inside --measure; the toc column is empty
+   gutter so it lines up with article pages. */
 .app-content > .outline-overview.reading-page {
   --measure: 1088px;
+  --toc-col: 224px;
+  --toc-gap: 56px;
+  --read-lead: 152px;
+  --read-pad: 56px;
+  --cluster: calc(var(--measure) + var(--toc-gap) + var(--toc-col));
+  width: min(100%, calc(var(--read-lead) + var(--cluster) + var(--read-pad)));
+  max-width: none;
   margin-left: 0;
-  padding: 28px 56px 64px 152px;
+  padding: 28px calc(var(--read-pad) + var(--toc-col) + var(--toc-gap)) 64px var(--read-lead);
 }
 /* Decision chapters give the interactive graph the frame width; no section rail. */
 .reading-layout.course-layout.decision-course-layout {
@@ -325,12 +335,14 @@ input[type=radio],input[type=checkbox] { accent-color: var(--primary); }
    keeps the chapter and its pages. Narrow screens still list those headings,
    because the rail is no longer beside the article. */
 @media (min-width: 1280px) {
+  /* Hide nested section lists + their expanders; keep chapter-level chevrons
+     (including model) so every chapter row stays visually consistent. Model's
+     direct section links are the chapter's pages — same role as preface
+     section rows — so they stay visible in the left directory. */
   .app-sidebar .preface-directory-children,
   .app-sidebar .preface-directory-row > button,
   .app-sidebar .sidebar-lesson > .sidebar-children,
-  .app-sidebar .sidebar-lesson-row > button,
-  .app-sidebar .sidebar-chapter[data-chapter="model"] .chapter-direct-children,
-  .app-sidebar .sidebar-chapter[data-chapter="model"] > .sidebar-chapter-row > button {
+  .app-sidebar .sidebar-lesson-row > button {
     display: none;
   }
   .app-sidebar .preface-directory-row:has(> button) { padding-left: 22px; }

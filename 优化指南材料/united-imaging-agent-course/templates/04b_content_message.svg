@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg"
+  width="1280" height="720" viewBox="0 0 1280 720"
+  font-family="&quot;Microsoft YaHei&quot;, &quot;微软雅黑&quot;, sans-serif"
+  data-pptx-master="ui_course_master" data-pptx-master-name="United Imaging Course"
+  data-pptx-layout="content_message" data-pptx-layout-name="Title, Message and Content">
+  <rect id="master-background" x="0" y="0" width="1280" height="720" fill="#FFFFFF"
+    data-pptx-layer="master" data-pptx-editable="false"/>
+  <image id="master-logo" x="1077.6" y="665.2" width="150.8" height="29.3"
+    href="../images/ui_logo_dark.png" preserveAspectRatio="xMidYMid meet"
+    data-pptx-layer="master" data-pptx-editable="false"/>
+  <rect id="content-header-rule" x="54.9" y="89" width="1159.9" height="4.8" fill="#00485E"
+    data-pptx-layer="layout" data-pptx-editable="false"/>
+  <g id="content-title-slot" data-pptx-placeholder="title"
+    data-pptx-bounds="70 28 1140 58">
+    <text id="content-title-carrier" data-pptx-carrier="true"
+      x="70" y="70" fill="#00485E" font-size="32" font-weight="bold">{{PAGE_TITLE}}</text>
+  </g>
+  <g id="content-message-slot" data-pptx-placeholder="subtitle" data-pptx-idx="1"
+    data-pptx-bounds="64 108 1150 38">
+    <text id="content-message-carrier" data-pptx-carrier="true"
+      x="64" y="138" fill="#536E76" font-size="19.33">{{KEY_MESSAGE}}</text>
+  </g>
+  <g id="content-area-slot" data-pptx-placeholder="object" data-pptx-idx="2"
+    data-pptx-bounds="64 160 1150 480">
+    <text id="content-area-carrier" data-pptx-carrier="true"
+      x="70" y="190" fill="#223B44" font-size="19.2">{{CONTENT_AREA}}</text>
+  </g>
+</svg>

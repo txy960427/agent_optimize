@@ -34,9 +34,9 @@ test("执行材料摘要含配对调用", () => {
 });
 
 test("提示词含执行边界与 H3 区分", () => {
-  assert.match(DEFAULT_EXECUTION_SYSTEM, /不复审该不该选|留给 H3/);
-  assert.match(DEFAULT_EXECUTION_SYSTEM, /H3：调用意图/);
-  assert.match(DEFAULT_EXECUTION_SYSTEM, /execution \/ catalog \/ issueBrief/);
+  assert.match(DEFAULT_EXECUTION_SYSTEM, /留给 H3|该不该选/);
+  assert.match(DEFAULT_EXECUTION_SYSTEM, /选用归 H3|选错能力/);
+  assert.match(DEFAULT_EXECUTION_SYSTEM, /## 输出约束/);
   const prompt = buildExecutionPrompt({
     issueBrief: "应成功返回影像",
     traceId: "t1",

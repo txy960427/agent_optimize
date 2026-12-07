@@ -63,13 +63,13 @@ test("材料摘要带装配结构与四块材料", () => {
 });
 
 test("提示词含装配边界、规范状态与材料占位", () => {
-  assert.match(DEFAULT_ASSEMBLY_SYSTEM, /装配≠源文写差/);
+  assert.match(DEFAULT_ASSEMBLY_SYSTEM, /源文写差但已装入|装配≠源文写差/);
   assert.match(DEFAULT_ASSEMBLY_SYSTEM, /不属于本节点/);
-  assert.match(DEFAULT_ASSEMBLY_SYSTEM, /assembly=unknown/);
-  assert.match(DEFAULT_ASSEMBLY_SYSTEM, /yes \/ no \/ na \/ unknown/);
+  assert.match(DEFAULT_ASSEMBLY_SYSTEM, /decision/);
+  assert.match(DEFAULT_ASSEMBLY_SYSTEM, /yes \/ no \/ unknown \/ na/);
   assert.match(DEFAULT_ASSEMBLY_USER_TEMPLATE, /\{\{assemblyStructureJson\}\}/);
   assert.match(DEFAULT_ASSEMBLY_USER_TEMPLATE, /\{\{specStatus\}\}/);
-  assert.match(DEFAULT_ASSEMBLY_USER_TEMPLATE, /\{\{rulesSummary\}\}/);
+  assert.match(DEFAULT_ASSEMBLY_USER_TEMPLATE, /\{\{rulesText\}\}/);
   const prompt = buildAssemblyPrompt({
     issueBrief: "系统提示词缺失导致角色错乱",
     traceId: "tr-1",

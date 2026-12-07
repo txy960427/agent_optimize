@@ -36,6 +36,7 @@ import {
 import {
   decisionNodes,
   decisionBranches,
+  decisionQuestionIndex,
   decisionQuestionLabel,
   decisionQuestionLabelWrapped,
   decisionTarget,
@@ -68,20 +69,20 @@ const positions: Record<
   string,
   { x: number; y: number; w: number; h: number }
 > = {
-  D1: { x: 350, y: 20, w: 255, h: 78 },
-  H1: { x: 28, y: 155, w: 230, h: 72 },
-  H2: { x: 28, y: 275, w: 230, h: 72 },
-  H3: { x: 28, y: 395, w: 230, h: 72 },
-  H4: { x: 28, y: 515, w: 230, h: 72 },
-  memory: { x: 285, y: 167, w: 152, h: 52 },
-  prompt: { x: 285, y: 287, w: 152, h: 52 },
-  skill: { x: 285, y: 407, w: 152, h: 52 },
-  tool: { x: 285, y: 527, w: 152, h: 52 },
-  D2: { x: 500, y: 155, w: 238, h: 72 },
-  model: { x: 500, y: 287, w: 225, h: 62 },
-  E1: { x: 755, y: 287, w: 225, h: 72 },
-  environment: { x: 755, y: 435, w: 225, h: 62 },
-  architecture: { x: 490, y: 610, w: 260, h: 58 },
+  D1: { x: 250, y: 8, w: 250, h: 78 },
+  H1: { x: 12, y: 148, w: 228, h: 72 },
+  H2: { x: 12, y: 272, w: 228, h: 72 },
+  H3: { x: 12, y: 396, w: 228, h: 72 },
+  H4: { x: 12, y: 520, w: 228, h: 72 },
+  memory: { x: 372, y: 158, w: 148, h: 52 },
+  prompt: { x: 372, y: 282, w: 148, h: 52 },
+  skill: { x: 372, y: 406, w: 148, h: 52 },
+  tool: { x: 372, y: 530, w: 148, h: 52 },
+  E1: { x: 590, y: 148, w: 230, h: 72 },
+  D2: { x: 590, y: 272, w: 230, h: 72 },
+  model: { x: 600, y: 400, w: 210, h: 58 },
+  environment: { x: 900, y: 448, w: 220, h: 58 },
+  architecture: { x: 520, y: 668, w: 250, h: 58 },
 };
 // Conditions come from the same domain rules as the real workbench.
 // Only connection ports belong to this diagram's presentation.
@@ -94,9 +95,9 @@ const pairs: [string, string, string, string, string][] = [
       const sourceHandle =
         node.id === "D1"
           ? answer
-          : answer === "yes" && node.id === "D2"
-            ? "r"
-            : answer === "yes" && node.id === "E1"
+          : answer === "yes" && node.id === "E1"
+            ? "b"
+            : answer === "yes" && node.id === "D2"
               ? "l"
               : harnessResult
                 ? "r"
@@ -118,7 +119,7 @@ const pairs: [string, string, string, string, string][] = [
       ];
     }),
   ),
-  ["H3", "tool", "否·工具", "r", "l"],
+  ["H3", "tool", "否·工具", "br", "tr"],
 ];
 const evidence: Record<string, string[]> = {
   D1: [
@@ -141,13 +142,13 @@ const evidence: Record<string, string[]> = {
     "核对工具请求参数、执行过程、返回结果和异常反馈。",
     "检查约定是否清楚，以及反馈是否正确进入后续处理。",
   ],
-  D2: [
-    "在输入已核对的条件下，对照模型输出、动作选择与业务标准。",
-    "观察可重复表现、时延和资源要求；一次失败不足以决定训练或换模型。",
-  ],
   E1: [
-    "检查环境配置、资源监控、运行日志与告警。",
-    "资源是否可用、状态是否可见、安全约束是否按要求执行；没有记录不等于正常。",
+    "列执行所需权限、服务、配置与资源；对照请求、返回与报错。",
+    "核可用、看影响；状态/错误是否表明条件问题影响了本步执行。",
+  ],
+  D2: [
+    "在运行条件已核对的条件下，对照实际输入、模型回答、选用与调用参数。",
+    "观察可重复表现；一次失败不足以决定训练或换模型。",
   ],
 };
 const names: Record<Answer, string> = {
@@ -194,11 +195,13 @@ function DiagramNodeView({ id, data }: NodeProps<DiagramNode>) {
       )}
       {data.finding ? <em className="decision-finding-badge">1</em> : null}
       <Handle type="target" position={Position.Top} id="t" />
+      <Handle type="target" position={Position.Top} id="tr" style={{ left: "78%" }} />
       <Handle type="target" position={Position.Left} id="l" />
       {!data.outcome && (
         <>
           <Handle type="source" position={Position.Bottom} id="b" />
           <Handle type="source" position={Position.Right} id="r" />
+          <Handle type="source" position={Position.Bottom} id="br" style={{ left: "100%" }} />
           <Handle type="source" position={Position.Left} id="l" />
           <Handle
             type="source"
@@ -243,7 +246,36 @@ function ArchitectureReturnEdge(props: EdgeProps) {
     </>
   );
 }
-const edgeTypes = { architectureReturn: ArchitectureReturnEdge };
+/** H3「否·工具」从判断框右下角出发，走 Skill 下方的空档，再从工具右上进入。不与「否·Skill」或 H4「否」共线。 */
+function SelectionToolEdge(props: EdgeProps) {
+  const laneY = props.sourceY + 18;
+  const path = `M ${props.sourceX} ${props.sourceY} V ${laneY} H ${props.targetX} V ${props.targetY}`;
+  const labelX = (props.sourceX + props.targetX) / 2;
+  return (
+    <>
+      <BaseEdge
+        id={props.id}
+        path={path}
+        style={props.style}
+        markerEnd={props.markerEnd}
+      />
+      <EdgeLabelRenderer>
+        <span
+          className="decision-return-label"
+          style={{
+            transform: `translate(-50%,-100%) translate(${labelX}px,${laneY - 2}px)`,
+          }}
+        >
+          {props.label}
+        </span>
+      </EdgeLabelRenderer>
+    </>
+  );
+}
+const edgeTypes = {
+  architectureReturn: ArchitectureReturnEdge,
+  selectionTool: SelectionToolEdge,
+};
 type DiagramProps = {
   current?: string;
   selected?: string[];
@@ -281,19 +313,30 @@ export function DecisionDiagram({
   const flowRef = useRef<ReactFlowInstance<DiagramNode> | null>(null);
   const fitDiagram = () => {
     const instance = flowRef.current;
-    if (!instance) return;
-    void instance.fitView({ padding: 0.06, minZoom: 0.15, maxZoom: 1 }).then(() => {
+    const host = canvasRef.current;
+    if (!instance || !host) return;
+    // 先整图适配进视口；start 仅在有富余边距时左上轻推，绝不裁掉右侧/底部
+    void instance.fitView({
+      padding: compact ? 0.2 : 0.1,
+      minZoom: 0.1,
+      maxZoom: compact ? 0.78 : 1,
+    }).then(() => {
       if (align !== "start") return;
       const currentNodes = instance.getNodes();
       if (!currentNodes.length) return;
       const bounds = getNodesBounds(currentNodes);
       const zoom = instance.getZoom();
-      const pad = 20;
-      instance.setViewport({
-        x: pad - bounds.x * zoom,
-        y: pad - bounds.y * zoom,
-        zoom,
-      });
+      const pad = compact ? 36 : 16;
+      const contentW = bounds.width * zoom;
+      const contentH = bounds.height * zoom;
+      const view = instance.getViewport();
+      const x =
+        contentW + pad * 2 < host.clientWidth ? pad - bounds.x * zoom : view.x;
+      const y =
+        contentH + pad * 2 < host.clientHeight ? pad - bounds.y * zoom : view.y;
+      if (x !== view.x || y !== view.y) {
+        instance.setViewport({ x, y, zoom });
+      }
     });
   };
   useEffect(() => {
@@ -310,9 +353,13 @@ export function DecisionDiagram({
   const nodes: DiagramNode[] = useMemo(
     () =>
       Object.entries(positions).map(([id, s]) => {
-        const label = outcomeIds.includes(id)
+        const index =
+          compact && !outcomeIds.includes(id) ? decisionQuestionIndex(id) : null;
+        const baseLabel = outcomeIds.includes(id)
           ? objectById(id).name
           : decisionQuestionLabelWrapped(id);
+        const label =
+          index != null ? `${index}. ${baseLabel}` : baseLabel;
         return {
           id,
           type: "decision",
@@ -338,7 +385,7 @@ export function DecisionDiagram({
           ariaLabel: `${outcomeIds.includes(id) ? "候选对象" : "判断问题"}：${label.replace(/\n/g, "")}，查看说明`,
         };
       }),
-    [current, selected.join("|"), candidate, inspected, running, findingSet],
+    [compact, current, selected.join("|"), candidate, inspected, running, findingSet],
   );
   const edges: Edge[] = useMemo(
     () =>
@@ -372,9 +419,11 @@ export function DecisionDiagram({
           targetHandle,
           label: answer === "na" && edgeActive ? "不适用" : label,
           type:
-            source === "E1" && target === "architecture"
+            (source === "E1" || source === "D2") && target === "architecture"
               ? "architectureReturn"
-              : "smoothstep",
+              : source === "H3" && target === "tool"
+                ? "selectionTool"
+                : "smoothstep",
           animated: edgeActive && animate && !reduced,
           markerEnd: {
             type: MarkerType.ArrowClosed,
@@ -383,9 +432,9 @@ export function DecisionDiagram({
             height: 16,
           },
           style: {
-            stroke: edgeActive ? "#526ec0" : "#acb9cc",
-            strokeWidth: edgeActive ? 2.6 : 1.4,
-            opacity: edgeActive ? 1 : 0.8,
+            stroke: edgeActive ? "#526ec0" : "#7b90ad",
+            strokeWidth: edgeActive ? 2.6 : 2,
+            opacity: 1,
           },
           labelStyle: {
             fontSize: 13,
@@ -432,7 +481,11 @@ export function DecisionDiagram({
           onInit={(instance) => { flowRef.current = instance; }}
           onNodeClick={(_, node) => onPick?.(node.id)}
           fitView
-          fitViewOptions={{ padding: 0.04, maxZoom: 1, minZoom: compact ? 0.15 : 0.88 }}
+          fitViewOptions={{
+            padding: compact ? 0.2 : 0.08,
+            maxZoom: compact ? 0.78 : 1,
+            minZoom: compact ? 0.1 : 0.88,
+          }}
           minZoom={compact ? 0.15 : 0.6}
           maxZoom={1.7}
           autoPanOnNodeFocus={false}
@@ -814,7 +867,7 @@ export function DecisionExplorer({
                   <th>{decisionQuestionLabel(id)}</th>
                   <td>
                     {targetName(
-                      id === "D1" ? "D2" : (node?.yes ?? "D2"),
+                      decisionTarget(id, "yes") ?? (node?.yes ?? "E1"),
                     )}
                   </td>
                   <td>

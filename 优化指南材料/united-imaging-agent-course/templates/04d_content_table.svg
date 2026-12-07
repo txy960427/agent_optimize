@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg"
+  width="1280" height="720" viewBox="0 0 1280 720"
+  font-family="&quot;Microsoft YaHei&quot;, &quot;微软雅黑&quot;, sans-serif"
+  data-pptx-master="ui_course_master" data-pptx-master-name="United Imaging Course"
+  data-pptx-layout="content_table" data-pptx-layout-name="Title and Table">
+  <rect id="master-background" x="0" y="0" width="1280" height="720" fill="#FFFFFF"
+    data-pptx-layer="master" data-pptx-editable="false"/>
+  <image id="master-logo" x="1077.6" y="665.2" width="150.8" height="29.3"
+    href="../images/ui_logo_dark.png" preserveAspectRatio="xMidYMid meet"
+    data-pptx-layer="master" data-pptx-editable="false"/>
+  <rect id="content-header-rule" x="54.9" y="89" width="1159.9" height="4.8" fill="#00485E"
+    data-pptx-layer="layout" data-pptx-editable="false"/>
+  <g id="content-title-slot" data-pptx-placeholder="title"
+    data-pptx-bounds="70 28 1140 58">
+    <text id="content-title-carrier" data-pptx-carrier="true"
+      x="70" y="70" fill="#00485E" font-size="32" font-weight="bold">{{PAGE_TITLE}}<tspan fill="#536E76" font-size="19.33" font-weight="normal">  {{KEY_MESSAGE}}</tspan></text>
+  </g>
+  <g id="content-table-slot" data-pptx-placeholder="table" data-pptx-idx="1"
+    data-pptx-bounds="70.4 124 1139.2 504">
+    <g id="content-table-carrier" data-pptx-carrier="true" data-pptx-replace-with="table" data-pptx-fallback-sha256="b844e840b407d75fcb99960b75efeafa1e2b43910ceeec89f0c498c4cfd4cbd7">
+      <metadata type="application/json">{"schema": "ppt-master.semantic-table.v2", "name": "content-table-carrier", "x": 70.4, "y": 124.0, "width": 1139.2, "height": 288.0, "column_widths": [1, 1, 1], "row_heights": [72.0, 72.0, 72.0, 72.0], "defaults": {"cell": {"padding": 11.2}}, "columns": [{"text": "列标题 1", "fill": "#00485E", "color": "#FFFFFF", "bold": true, "font_size": 17.6, "align": "l", "valign": "middle", "borders": {"left": {"style": "solid", "color": "#B8CCD4", "width": 1}, "right": {"style": "solid", "color": "#B8CCD4", "width": 1}, "top": {"style": "solid", "color": "#B8CCD4", "width": 1}, "bottom": {"style": "solid", "color": "#B8CCD4", "width": 1}}}, {"text": "列标题 2", "fill": "#00485E", "color": "#FFFFFF", "bold": true, "font_size": 17.6, "align": "l", "valign": "middle", "borders": {"left": {"style": "solid", "color": "#B8CCD4", "width": 1}, "right": {"style": "solid", "color": "#B8CCD4", "width": 1}, "top": {"style": "solid", "color": "#B8CCD4", "width": 1}, "bottom": {"style": "solid", "color": "#B8CCD4", "width": 1}}}, {"text": "列标题 3", "fill": "#00485E", "color": "#FFFFFF", "bold": true, "font_size": 17.6, "align": "l", "valign": "middle", "borders": {"left": {"style": "solid", "color": "#B8CCD4", "width": 1}, "right": {"style": "solid", "color": "#B8CCD4", "width": 1}, "top": {"style": "solid", "color": "#B8CCD4", "width": 1}, "bottom": {"style": "solid", "color": "#B8CCD4", "width": 1}}}], "rows": [[{"text": "行 1", "fill": "#FFFFFF", "color": "#00485E", "bold": true, "font_size": 17.6, "align": "l", "valign": "middle", "borders": {"left": {"style": "solid", "color": "#B8CCD4", "width": 1}, "right": {"style": "solid", "color": "#B8CCD4", "width": 1}, "top": {"style": "solid", "color": "#B8CCD4", "width": 1}, "bottom": {"style": "solid", "color": "#B8CCD4", "width": 1}}}, {"text": "…", "fill": "#FFFFFF", "color": "#223B44", "bold": false, "font_size": 17.6, "align": "l", "valign": "middle", "borders": {"left": {"style": "solid", "color": "#B8CCD4", "width": 1}, "right": {"style": "solid", "color": "#B8CCD4", "width": 1}, "top": {"style": "solid", "color": "#B8CCD4", "width": 1}, "bottom": {"style": "solid", "color": "#B8CCD4", "width": 1}}}, {"text": "…", "fill": "#FFFFFF", "color": "#223B44", "bold": false, "font_size": 17.6, "align": "l", "valign": "middle", "borders": {"left": {"style": "solid", "color": "#B8CCD4", "width": 1}, "right": {"style": "solid", "color": "#B8CCD4", "width": 1}, "top": {"style": "solid", "color": "#B8CCD4", "width": 1}, "bottom": {"style": "solid", "color": "#B8CCD4", "width": 1}}}], [{"text": "行 2", "fill": "#FFFFFF", "color": "#00485E", "bold": true, "font_size": 17.6, "align": "l", "valign": "middle", "borders": {"left": {"style": "solid", "color": "#B8CCD4", "width": 1}, "right": {"style": "solid", "color": "#B8CCD4", "width": 1}, "top": {"style": "solid", "color": "#B8CCD4", "width": 1}, "bottom": {"style": "solid", "color": "#B8CCD4", "width": 1}}}, {"text": "…", "fill": "#FFFFFF", "color": "#223B44", "bold": false, "font_size": 17.6, "align": "l", "valign": "middle", "borders": {"left": {"style": "solid", "color": "#B8CCD4", "width": 1}, "right": {"style": "solid", "color": "#B8CCD4", "width": 1}, "top": {"style": "solid", "color": "#B8CCD4", "width": 1}, "bottom": {"style": "solid", "color": "#B8CCD4", "width": 1}}}, {"text": "…", "fill": "#FFFFFF", "color": "#223B44", "bold": false, "font_size": 17.6, "align": "l", "valign": "middle", "borders": {"left": {"style": "solid", "color": "#B8CCD4", "width": 1}, "right": {"style": "solid", "color": "#B8CCD4", "width": 1}, "top": {"style": "solid", "color": "#B8CCD4", "width": 1}, "bottom": {"style": "solid", "color": "#B8CCD4", "width": 1}}}], [{"text": "行 3", "fill": "#FFFFFF", "color": "#00485E", "bold": true, "font_size": 17.6, "align": "l", "valign": "middle", "borders": {"left": {"style": "solid", "color": "#B8CCD4", "width": 1}, "right": {"style": "solid", "color": "#B8CCD4", "width": 1}, "top": {"style": "solid", "color": "#B8CCD4", "width": 1}, "bottom": {"style": "solid", "color": "#B8CCD4", "width": 1}}}, {"text": "…", "fill": "#FFFFFF", "color": "#223B44", "bold": false, "font_size": 17.6, "align": "l", "valign": "middle", "borders": {"left": {"style": "solid", "color": "#B8CCD4", "width": 1}, "right": {"style": "solid", "color": "#B8CCD4", "width": 1}, "top": {"style": "solid", "color": "#B8CCD4", "width": 1}, "bottom": {"style": "solid", "color": "#B8CCD4", "width": 1}}}, {"text": "…", "fill": "#FFFFFF", "color": "#223B44", "bold": false, "font_size": 17.6, "align": "l", "valign": "middle", "borders": {"left": {"style": "solid", "color": "#B8CCD4", "width": 1}, "right": {"style": "solid", "color": "#B8CCD4", "width": 1}, "top": {"style": "solid", "color": "#B8CCD4", "width": 1}, "bottom": {"style": "solid", "color": "#B8CCD4", "width": 1}}}]]}</metadata>
+      <rect x="70.4" y="124.0" width="1139.2" height="72" fill="#00485E"/>
+      <text x="81.6" y="166.4" fill="#FFFFFF" font-size="17.6" font-weight="bold">列标题 1</text>
+      <text x="461.34" y="166.4" fill="#FFFFFF" font-size="17.6" font-weight="bold">列标题 2</text>
+      <text x="841.06" y="166.4" fill="#FFFFFF" font-size="17.6" font-weight="bold">列标题 3</text>
+      <rect x="70.4" y="196.0" width="1139.2" height="72" fill="#FFFFFF"/>
+      <text x="81.6" y="238.4" fill="#00485E" font-size="17.6" font-weight="bold">行 1</text>
+      <text x="461.34" y="238.4" fill="#223B44" font-size="17.6">…</text>
+      <text x="841.06" y="238.4" fill="#223B44" font-size="17.6">…</text>
+      <rect x="70.4" y="268.0" width="1139.2" height="72" fill="#FFFFFF"/>
+      <text x="81.6" y="310.4" fill="#00485E" font-size="17.6" font-weight="bold">行 2</text>
+      <text x="461.34" y="310.4" fill="#223B44" font-size="17.6">…</text>
+      <text x="841.06" y="310.4" fill="#223B44" font-size="17.6">…</text>
+      <rect x="70.4" y="340.0" width="1139.2" height="72" fill="#FFFFFF"/>
+      <text x="81.6" y="382.4" fill="#00485E" font-size="17.6" font-weight="bold">行 3</text>
+      <text x="461.34" y="382.4" fill="#223B44" font-size="17.6">…</text>
+      <text x="841.06" y="382.4" fill="#223B44" font-size="17.6">…</text>
+      <line x1="70.4" y1="124.0" x2="1209.6" y2="124.0" stroke="#B8CCD4" stroke-width="0.8"/>
+      <line x1="70.4" y1="196.0" x2="1209.6" y2="196.0" stroke="#B8CCD4" stroke-width="0.8"/>
+      <line x1="70.4" y1="268.0" x2="1209.6" y2="268.0" stroke="#B8CCD4" stroke-width="0.8"/>
+      <line x1="70.4" y1="340.0" x2="1209.6" y2="340.0" stroke="#B8CCD4" stroke-width="0.8"/>
+      <line x1="70.4" y1="412.0" x2="1209.6" y2="412.0" stroke="#B8CCD4" stroke-width="0.8"/>
+      <line x1="70.4" y1="124.0" x2="70.4" y2="412.0" stroke="#B8CCD4" stroke-width="0.8"/>
+      <line x1="450.14" y1="124.0" x2="450.14" y2="412.0" stroke="#B8CCD4" stroke-width="0.8"/>
+      <line x1="829.86" y1="124.0" x2="829.86" y2="412.0" stroke="#B8CCD4" stroke-width="0.8"/>
+      <line x1="1209.6" y1="124.0" x2="1209.6" y2="412.0" stroke="#B8CCD4" stroke-width="0.8"/>
+    </g>
+  </g>
+</svg>

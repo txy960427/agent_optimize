@@ -148,9 +148,9 @@ export async function judgeGateInput(input: {
   stepIndex?: string | number;
   stepCount?: string | number;
   observationName?: string;
-  traceRequestPreview?: string;
-  traceOutputPreview?: string;
-  sessionNeighborsSummary?: string;
+  traceStepsJson?: unknown;
+  sessionNeighborsJson?: unknown;
+  cascadePriorJson?: unknown;
   criteriaText?: string;
   materials: GateMaterialsSummary;
   promptOverride?: { system: string; userTemplate: string };
@@ -167,9 +167,9 @@ export async function judgeGateInput(input: {
       stepIndex: input.stepIndex,
       stepCount: input.stepCount,
       observationName: input.observationName,
-      traceRequestPreview: input.traceRequestPreview,
-      traceOutputPreview: input.traceOutputPreview,
-      sessionNeighborsSummary: input.sessionNeighborsSummary,
+      traceStepsJson: input.traceStepsJson,
+      sessionNeighborsJson: input.sessionNeighborsJson,
+      cascadePriorJson: input.cascadePriorJson,
       criteriaText: input.criteriaText,
       materials: input.materials,
       promptOverride: input.promptOverride,
@@ -203,6 +203,9 @@ export async function judgeDecisionInput(input: {
   stepIndex?: string | number;
   stepCount?: string | number;
   observationName?: string;
+  traceStepsJson?: unknown;
+  sessionNeighborsJson?: unknown;
+  cascadePriorJson?: unknown;
   criteriaText?: string;
   materials: DecisionMaterialsSummary;
   promptOverride?: { system: string; userTemplate: string };
@@ -219,6 +222,9 @@ export async function judgeDecisionInput(input: {
       stepIndex: input.stepIndex,
       stepCount: input.stepCount,
       observationName: input.observationName,
+      traceStepsJson: input.traceStepsJson,
+      sessionNeighborsJson: input.sessionNeighborsJson,
+      cascadePriorJson: input.cascadePriorJson,
       criteriaText: input.criteriaText,
       materials: input.materials,
       promptOverride: input.promptOverride,
@@ -260,6 +266,9 @@ export async function judgeAssemblyInput(input: {
   stepIndex?: string | number;
   stepCount?: string | number;
   observationName?: string;
+  traceStepsJson?: unknown;
+  sessionNeighborsJson?: unknown;
+  cascadePriorJson?: unknown;
   criteriaText?: string;
   materials: AssemblyMaterialsSummary;
   promptOverride?: { system: string; userTemplate: string };
@@ -276,6 +285,9 @@ export async function judgeAssemblyInput(input: {
       stepIndex: input.stepIndex,
       stepCount: input.stepCount,
       observationName: input.observationName,
+      traceStepsJson: input.traceStepsJson,
+      sessionNeighborsJson: input.sessionNeighborsJson,
+      cascadePriorJson: input.cascadePriorJson,
       criteriaText: input.criteriaText,
       materials: input.materials,
       promptOverride: input.promptOverride,
@@ -313,6 +325,9 @@ export async function judgeSelectionInput(input: {
   stepIndex?: string | number;
   stepCount?: string | number;
   observationName?: string;
+  traceStepsJson?: unknown;
+  sessionNeighborsJson?: unknown;
+  cascadePriorJson?: unknown;
   criteriaText?: string;
   materials: SelectionMaterialsSummary;
   promptOverride?: { system: string; userTemplate: string };
@@ -329,6 +344,9 @@ export async function judgeSelectionInput(input: {
       stepIndex: input.stepIndex,
       stepCount: input.stepCount,
       observationName: input.observationName,
+      traceStepsJson: input.traceStepsJson,
+      sessionNeighborsJson: input.sessionNeighborsJson,
+      cascadePriorJson: input.cascadePriorJson,
       criteriaText: input.criteriaText,
       materials: input.materials,
       promptOverride: input.promptOverride,
@@ -366,6 +384,9 @@ export async function judgeExecutionInput(input: {
   stepIndex?: string | number;
   stepCount?: string | number;
   observationName?: string;
+  traceStepsJson?: unknown;
+  sessionNeighborsJson?: unknown;
+  cascadePriorJson?: unknown;
   criteriaText?: string;
   materials: ExecutionMaterialsSummary;
   promptOverride?: { system: string; userTemplate: string };
@@ -382,6 +403,9 @@ export async function judgeExecutionInput(input: {
       stepIndex: input.stepIndex,
       stepCount: input.stepCount,
       observationName: input.observationName,
+      traceStepsJson: input.traceStepsJson,
+      sessionNeighborsJson: input.sessionNeighborsJson,
+      cascadePriorJson: input.cascadePriorJson,
       criteriaText: input.criteriaText,
       materials: input.materials,
       promptOverride: input.promptOverride,
@@ -419,6 +443,9 @@ export async function judgeHistoryInput(input: {
   stepIndex?: string | number;
   stepCount?: string | number;
   observationName?: string;
+  traceStepsJson?: unknown;
+  sessionNeighborsJson?: unknown;
+  cascadePriorJson?: unknown;
   criteriaText?: string;
   materials: HistoryMaterialsSummary;
   promptOverride?: { system: string; userTemplate: string };
@@ -435,6 +462,9 @@ export async function judgeHistoryInput(input: {
       stepIndex: input.stepIndex,
       stepCount: input.stepCount,
       observationName: input.observationName,
+      traceStepsJson: input.traceStepsJson,
+      sessionNeighborsJson: input.sessionNeighborsJson,
+      cascadePriorJson: input.cascadePriorJson,
       criteriaText: input.criteriaText,
       materials: input.materials,
       promptOverride: input.promptOverride,
@@ -472,6 +502,9 @@ export async function judgeEnvironmentInput(input: {
   stepIndex?: string | number;
   stepCount?: string | number;
   observationName?: string;
+  traceStepsJson?: unknown;
+  sessionNeighborsJson?: unknown;
+  cascadePriorJson?: unknown;
   criteriaText?: string;
   materials: EnvironmentMaterialsSummary;
   promptOverride?: { system: string; userTemplate: string };
@@ -488,6 +521,9 @@ export async function judgeEnvironmentInput(input: {
       stepIndex: input.stepIndex,
       stepCount: input.stepCount,
       observationName: input.observationName,
+      traceStepsJson: input.traceStepsJson,
+      sessionNeighborsJson: input.sessionNeighborsJson,
+      cascadePriorJson: input.cascadePriorJson,
       criteriaText: input.criteriaText,
       materials: input.materials,
       promptOverride: input.promptOverride,

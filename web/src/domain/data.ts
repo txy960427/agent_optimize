@@ -41,11 +41,11 @@ export const decisionNodes:DecisionNode[]=[
  {id:'H2',title:'Prompt 装配是否按规范？',description:'角色与规则、任务约束及 Skill/工具说明是否按规范装入（装配≠源文写得好不好）。',yes:'H3',no:'@prompt',na:'H3'},
  {id:'H3',title:'能力选用及顺序是否合理？',description:'调用意图是否合理。否时区分 Skill 约束选用与直连工具源内容问题；不落模型。',yes:'H4',no:'@skill',na:'H4'},
  {id:'H4',title:'工具是否按约定完成执行并返回？',description:'在调用意图已确认的前提下，核对入参、返回与报错；不复审该不该选。',yes:'@architecture',no:'@tool',na:'@architecture'},
- {id:'D2',title:'本步模型做出的决策是否正确？',description:'总问已「是」、输入默认足够。只看本步发言与调用对不对；否 → 模型，是 → 再查环境。不因工具执行失败判否。',yes:'E1',no:'@model'},
- {id:'E1',title:'环境是否正常？',description:'执行条件、观测与安全监督。无材料不得默认通过。',yes:'@architecture',no:'@environment'},
+ {id:'D2',title:'本步模型做出的决策是否正确？',description:'运行条件已过关、输入默认足够。只看本步发言与选用及参数对不对；否 → 模型，是 → 再查架构衔接。不因工具执行失败判否。',yes:'@architecture',no:'@model'},
+ {id:'E1',title:'运行条件能否支撑本步执行？',description:'执行请求与返回/报错、相关运行状态。列条件、核可用、看影响；无材料不得默认通过。',yes:'D2',no:'@environment'},
 ];
 export const decisionBranches: Pick<DecisionNode, 'id' | 'yes' | 'no' | 'na'>[] = [
-  { id: 'D1', yes: 'D2', no: 'H1' },
+  { id: 'D1', yes: 'E1', no: 'H1' },
   ...decisionNodes,
 ];
 
@@ -61,16 +61,30 @@ export function decisionQuestionLabel(id: string): string {
 export function decisionQuestionShortLabel(id: string): string {
   const shorts: Record<string, string> = {
     D1: '模型输入',
-    H1: '历史取回',
+    H1: '历史相关',
     H2: 'Prompt 装配',
     H3: '能力选用',
     H4: '工具执行',
-    D2: '模型决策',
+    D2: '模型判断',
     E1: '环境',
   };
   if (shorts[id]) return shorts[id];
   const full = decisionQuestionLabel(id);
   return full.endsWith('？') ? full.slice(0, -1) : full;
+}
+
+/** 路线图与右侧列表共用序号，便于左右对齐。 */
+export function decisionQuestionIndex(id: string): number | null {
+  const order: Record<string, number> = {
+    D1: 1,
+    H1: 2,
+    H2: 3,
+    H3: 4,
+    H4: 5,
+    E1: 6,
+    D2: 7,
+  };
+  return order[id] ?? null;
 }
 
 /** 图上换行：在顿号/逗号/问号前适度断开。 */

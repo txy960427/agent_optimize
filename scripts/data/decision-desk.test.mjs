@@ -71,16 +71,16 @@ try {
     assert.equal(surface.graphOnWorkingSurface, false);
   });
 
-  test("三项都满足后只走到模型判断，不出现历史取回", () => {
+  test("三项都满足后先走到运行条件，不出现历史取回", () => {
     const surface = deskSurface({ submitted: true, verdicts: yes, answers: {} });
     assert.equal(surface.panel, "node");
-    assert.equal(surface.nodeId, "D2");
+    assert.equal(surface.nodeId, "E1");
     assert.equal(surface.stopped, false);
     assert.deepEqual(
       surface.trail.map((item) => [item.id, item.state, item.answer ?? ""]),
       [
         ["D1", "answered", "yes"],
-        ["D2", "current", ""],
+        ["E1", "current", ""],
       ],
     );
   });
@@ -118,7 +118,7 @@ try {
     const surface = deskSurface({
       submitted: true,
       verdicts: yes,
-      answers: { D2: "unknown", E1: "yes", H1: "no" },
+      answers: { E1: "yes", D2: "unknown", H1: "no" },
     });
     assert.equal(surface.stopped, true);
     assert.equal(surface.nodeId, "D2");
@@ -127,6 +127,7 @@ try {
       surface.trail.map((item) => [item.id, item.state]),
       [
         ["D1", "answered"],
+        ["E1", "answered"],
         ["D2", "stopped"],
       ],
     );
@@ -139,9 +140,9 @@ try {
       [no, { H1: "yes", H2: "yes", H3: "no" }, "skill", ["D1", "H1", "H2", "H3"]],
       [no, { H1: "yes", H2: "yes", H3: "yes", H4: "no" }, "tool", ["D1", "H1", "H2", "H3", "H4"]],
       [no, { H1: "yes", H2: "yes", H3: "yes", H4: "yes" }, "architecture", ["D1", "H1", "H2", "H3", "H4"]],
-      [yes, { D2: "no" }, "model", ["D1", "D2"]],
-      [yes, { D2: "yes", E1: "no" }, "environment", ["D1", "D2", "E1"]],
-      [yes, { D2: "yes", E1: "yes" }, "architecture", ["D1", "D2", "E1"]],
+      [yes, { E1: "yes", D2: "no" }, "model", ["D1", "E1", "D2"]],
+      [yes, { E1: "no" }, "environment", ["D1", "E1"]],
+      [yes, { E1: "yes", D2: "yes" }, "architecture", ["D1", "E1", "D2"]],
     ];
     for (const [verdicts, answers, candidate, ids] of cases) {
       const surface = deskSurface({ submitted: true, verdicts, answers });
@@ -167,7 +168,7 @@ try {
     });
     assert.deepEqual(
       surface.trail.map((item) => item.id),
-      ["D1", "D2"],
+      ["D1", "E1"],
     );
   });
 

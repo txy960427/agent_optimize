@@ -19,7 +19,7 @@ test("gateFromVerdicts：任一否→不能；全是→能；其余→证据不�
 });
 
 test("总问直接传 gate：能进模型支路，不能进历史相关，不足则待补", () => {
-  assert.equal(deriveDecision({}, {}, "D1", { gate: "yes" }).current, "D2");
+  assert.equal(deriveDecision({}, {}, "D1", { gate: "yes" }).current, "E1");
   assert.equal(deriveDecision({}, {}, "D1", { gate: "no" }).current, "H1");
   const pending = deriveDecision({}, {}, "D1", { gate: "unknown" });
   assert.equal(pending.pending, true);
@@ -46,7 +46,7 @@ test("节点标题对齐口径用词", () => {
   assert.match(byId.H3, /选用|能力/);
   assert.match(byId.H4, /执行/);
   assert.match(byId.D2, /模型/);
-  assert.match(byId.E1, /环境/);
+  assert.match(byId.E1, /运行条件|环境/);
 });
 
 const deskServer = await (await import("../../web/node_modules/vite/dist/node/index.js")).createServer({

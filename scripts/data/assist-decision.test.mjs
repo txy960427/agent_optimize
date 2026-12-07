@@ -65,7 +65,7 @@ test("提示词含边界与决策口径，不含具体 case 工具硬编码到 s
   assert.match(DEFAULT_DECISION_SYSTEM, /不属于本节点/);
   assert.match(DEFAULT_DECISION_SYSTEM, /decision→是\/否\/不清楚/);
   assert.equal(DEFAULT_DECISION_SYSTEM.includes("open-app"), false);
-  assert.match(DEFAULT_DECISION_USER_TEMPLATE, /\{\{decisionSummaryJson\}\}/);
+  assert.match(DEFAULT_DECISION_USER_TEMPLATE, /\{\{decisionJson\}\}/);
   const prompt = buildDecisionPrompt({
     issueBrief: "应前台打开，不要只后台加载",
     traceId: "tr-1",

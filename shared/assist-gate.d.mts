@@ -4,23 +4,13 @@ export const DEFAULT_GATE_CRITERIA_TEXT: string;
 export const DEFAULT_GATE_SYSTEM: string;
 export const DEFAULT_GATE_USER_TEMPLATE: string;
 
-export type GateCheck = { ok: boolean | null; note: string };
-export type GateEvidence = { part: string; ref: string; point: string };
-
 export type GateAssistResult = {
   version: number;
-  gate: "yes" | "no" | "unknown";
-  hint: "missing" | "incorrect" | null;
-  confidence: "high" | "medium" | "low";
-  checks: {
-    complete: GateCheck;
-    precise: GateCheck;
-    consistent: GateCheck;
-  };
-  evidence: GateEvidence[];
+  decision: "yes" | "no" | "unknown" | "na";
+  gate?: "yes" | "no" | "unknown" | "na";
   reason: string;
+  selectionFault: "skill" | "tool" | null;
   askUser: string | null;
-  notes: string;
 };
 
 export type GateAssistParseOk = { ok: true; value: GateAssistResult };
@@ -56,7 +46,7 @@ export type GateMaterialsSummary = {
     turn: number;
     title: string;
     entryCount: number;
-    preview: Array<{ label: string; text: string }>;
+    entries: Array<{ label: string; text: string }>;
   }>;
   tools: Array<{
     kind: "tool" | "skill";
@@ -82,46 +72,19 @@ export {
 } from "./assist-locate-trace.mjs";
 
 export function summarizeGateMaterials(
-  breakdown?: Record<string, unknown>,
-  options?: {
-    stepOutput?: {
-      text?: string;
-      decisions?: Array<{ name?: string; argsText?: string }>;
-      empty?: boolean;
-    } | null;
-    stepResults?: Array<{ id?: string; name?: string; text?: string }>;
-    limit?: number;
-  },
+  breakdown?: unknown,
+  options?: { stepOutput?: unknown; stepResults?: unknown[] },
 ): GateMaterialsSummary;
 
-export function buildGatePrompt(input?: {
-  issueBrief?: string;
-  sessionId?: string;
-  traceId?: string;
-  stepLabel?: string;
-  stepIndex?: string | number;
-  stepCount?: string | number;
-  observationName?: string;
-  traceRequestPreview?: string;
-  traceOutputPreview?: string;
-  sessionNeighborsSummary?: string;
-  criteriaText?: string;
-  materials?: GateMaterialsSummary;
-  breakdown?: Record<string, unknown>;
-  stepOutput?: {
-    text?: string;
-    decisions?: Array<{ name?: string; argsText?: string }>;
-    empty?: boolean;
-  } | null;
-  stepResults?: Array<{ id?: string; name?: string; text?: string }>;
-  system?: string;
-  userTemplate?: string;
-}): { system: string; user: string };
+export function buildGatePrompt(input?: Record<string, unknown>): {
+  system: string;
+  user: string;
+};
 
 export function parseGateResult(raw: unknown): GateAssistParseResult;
 
 export function applyGateAssistToForm(result: GateAssistResult | null | undefined): {
-  gateDraft: "" | "yes" | "no" | "unknown";
+  gateDraft: string;
   gateNote: string;
   applied: boolean;
 };

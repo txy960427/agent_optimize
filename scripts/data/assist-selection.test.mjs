@@ -53,7 +53,7 @@ test("提示词含选用边界与 selectionFault 约束", () => {
   assert.match(DEFAULT_SELECTION_SYSTEM, /selectionFault/);
   assert.match(DEFAULT_SELECTION_SYSTEM, /不属于本节点/);
   assert.doesNotMatch(DEFAULT_SELECTION_SYSTEM, /open_viewer_background|pa_query_study|open_app/);
-  assert.match(DEFAULT_SELECTION_USER_TEMPLATE, /\{\{selectionSummaryJson\}\}/);
+  assert.match(DEFAULT_SELECTION_USER_TEMPLATE, /\{\{selectionJson\}\}/);
   const prompt = buildSelectionPrompt({
     issueBrief: "应前台打开",
     traceId: "tr-1",

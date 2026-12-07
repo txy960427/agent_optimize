@@ -39,11 +39,6 @@ export const prefaceSections:PrefaceSection[] = [
   ]},
   {id:'maintenance',title:'编写、评审与维护机制'},
   {id:'references',title:'引用'},
-  {id:'supplement',title:'补充：Agent 怎样运行',children:[
-    {id:'basics',title:'三层运行职责'},
-    {id:'architecture',title:'架构教学演示'},
-    {id:'loop',title:'理解运行循环'},
-  ]},
 ];
 
 export function chapterForPath(pathname:string){

@@ -1,0 +1,151 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 222 47% 4%;
+    --foreground: 216 60% 96%;
+    --card: 221 45% 9%;
+    --card-foreground: 216 60% 96%;
+    --popover: 221 45% 9%;
+    --popover-foreground: 216 60% 96%;
+    --primary: 187 85% 53%;
+    --primary-foreground: 222 47% 4%;
+    --secondary: 220 39% 11%;
+    --secondary-foreground: 216 30% 80%;
+    --muted: 220 39% 11%;
+    --muted-foreground: 224 20% 45%;
+    --accent: 220 39% 11%;
+    --accent-foreground: 216 60% 96%;
+    --destructive: 0 84% 65%;
+    --destructive-foreground: 216 60% 96%;
+    --border: 220 42% 18%;
+    --input: 220 42% 18%;
+    --ring: 187 85% 53%;
+    --radius: 0.5rem;
+  }
+
+  html {
+    color-scheme: dark;
+  }
+
+  body {
+    @apply bg-[#050810] text-[#eaf2ff] antialiased;
+    font-family: 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', sans-serif;
+    font-size: 14px;
+    line-height: 1.6;
+  }
+
+  .font-mono, code, kbd {
+    font-family: 'JetBrains Mono', 'SFMono-Regular', Consolas, 'PingFang SC', 'Microsoft YaHei', monospace;
+  }
+
+  ::selection {
+    background: #22d3ee33;
+  }
+
+  *::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  *::-webkit-scrollbar-thumb {
+    background: #1a2540;
+    border-radius: 3px;
+  }
+  *::-webkit-scrollbar-thumb:hover {
+    background: #2a3a5e;
+  }
+}
+
+@layer components {
+  /* 扫描线纹理 */
+  .scanlines::after {
+    content: '';
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    background: repeating-linear-gradient(0deg, transparent 0 2px, #ffffff06 2px 3px);
+    z-index: 40;
+  }
+
+  /* range 滑杆 */
+  .kimi-range {
+    -webkit-appearance: none;
+    appearance: none;
+    height: 3px;
+    border-radius: 2px;
+    background: #1a2540;
+    outline-offset: 4px;
+  }
+  .kimi-range::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: #22d3ee;
+    border: 2px solid #050810;
+    box-shadow: 0 0 8px #22d3ee66;
+    cursor: pointer;
+  }
+  .kimi-range::-moz-range-thumb {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: #22d3ee;
+    border: 2px solid #050810;
+    box-shadow: 0 0 8px #22d3ee66;
+    cursor: pointer;
+  }
+  .kimi-range:focus-visible {
+    outline: 1px solid #22d3ee;
+  }
+}
+
+/* 边上的数据流虚线滚动 */
+.edge-flow {
+  animation: dashflow 0.9s linear infinite;
+}
+@keyframes dashflow {
+  to { stroke-dashoffset: -14; }
+}
+
+/* 活跃节点外圈脉冲 */
+.node-pulse {
+  animation: nodepulse 1.4s ease-in-out infinite;
+}
+@keyframes nodepulse {
+  0%, 100% { opacity: 0.75; }
+  50% { opacity: 0.25; }
+}
+
+/* LED 闪烁 */
+.led-blink {
+  animation: ledblink 1.2s ease-in-out infinite;
+}
+@keyframes ledblink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
+/* 日志行入场 */
+.trace-in {
+  animation: tracein 0.22s ease-out both;
+}
+@keyframes tracein {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .edge-flow, .node-pulse, .led-blink, .trace-in {
+    animation: none;
+  }
+  * {
+    transition-duration: 0.01ms !important;
+  }
+}

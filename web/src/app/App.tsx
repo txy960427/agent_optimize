@@ -5,6 +5,7 @@ import { GuideTools } from './GuideTools';
 import { HomeAtlas } from '../pages/home/HomeAtlas';
 import { OutlineOverview } from '../pages/guide/OutlineOverview';
 import { Preface } from '../pages/preface/Preface';
+import { AgentRuntimePage } from '../pages/runtime/AgentRuntimePage';
 import { Sidebar } from './Sidebar';
 import { DataSourceSwitch } from './DataSourceSwitch';
 import { Course } from '../pages/learn/Course';
@@ -54,13 +55,15 @@ export function App(){
  function learn(course:string,inv?:Investigation){if(inv)setReturnTo(`/work/${inv.id}`);go(`/learn/${course}`)}
  const [pathname,query='']=route.split('?');const params=new URLSearchParams(query);const parts=pathname.split('/').filter(Boolean);const page=parts[0]??'home';const active=page==='cases'||page==='work'||page==='findings'?'cases':parts[1]==='model'?'model':'guide';const inv=investigations.find(i=>i.id===parts[1]);
  const isPractice=active==='cases';
+ const isDesk=isPractice||page==='agent-runtime';
  return <><a className="skip-link" href="#main" onClick={e=>{e.preventDefault();document.getElementById('main')?.focus()}}>跳到正文</a><header className={`site-header ${overlayNavigation?'navigation-overlay':''}`} inert={menu}><a href="#/" className="brand" aria-label="AIC智能体优化技术指南首页"><span className="brand-mark"><GuideMark/></span><span>AIC智能体优化技术指南</span></a><div className="header-right"><GuideTools go={go}/><Modal title="数据来源说明" description="实操操作区可切换：实时数据=内网Langfuse只读查询，多个项目用旁边的下拉框一次切换一个；本地导出=data目录离线JSON。" trigger={<button className="prototype-tag"><span/>数据说明</button>}><div className="dialog-body"><p>实时数据通过服务端只读接口查询内网Langfuse，保留原始ID、输入输出和父子关系；凭据只保存在服务端。本地导出读取 data 目录的离线JSON。实时、本地和各个 Langfuse 项目都可以在实操操作区切换，一次只看一个来源，无需重启。循环与六环节是本站生成的阅读映射草稿，需要人工核对。</p><p>判断与笔记保存在当前浏览器。课程原理图仍是教学演示。LLM辅助尚未配置，不展示预设建议。</p><div className="source-links"><a href="https://langfuse.com/docs/observability/data-model" target="_blank" rel="noreferrer">Langfuse 数据模型 <ArrowUpRight size={14}/></a><a href="https://langfuse.com/docs/observability/features/observation-types" target="_blank" rel="noreferrer">Observation 类型 <ArrowUpRight size={14}/></a></div></div></Modal><button ref={mobileTrigger} className="mobile-menu icon-btn" aria-controls="guide-sidebar" aria-expanded={menu} aria-label={menu?'关闭导航':'打开导航'} onClick={()=>setMenu(!menu)}>{menu?<X size={20}/>:<Menu size={20}/>}</button></div></header>
- <div onClick={repeatNavigation} className={`app-shell ${overlayNavigation?'navigation-overlay':''} ${isPractice?'practice-shell':''} ${menu?'nav-open':''}`}>
+ <div onClick={repeatNavigation} className={`app-shell ${overlayNavigation?'navigation-overlay':''} ${isDesk?'practice-shell':''} ${menu?'nav-open':''}`}>
  {overlayNavigation&&<button ref={edgeTrigger} className="navigation-peek" hidden={menu} aria-label="展开全书目录" aria-controls="guide-sidebar" aria-expanded={menu} title="展开全书目录" onClick={()=>setMenu(true)}><ChevronRight size={17}/></button>}
- <Sidebar triggerRef={overlayNavigation?edgeTrigger:mobileTrigger} route={route} open={menu} onClose={()=>setMenu(false)} returnTo={returnTo}/><div className="app-content" inert={menu}>
+ <Sidebar triggerRef={overlayNavigation?edgeTrigger:mobileTrigger} route={route} open={menu} onClose={()=>setMenu(false)}/><div className="app-content" inert={menu}>
  {page==='findings'&&isPractice&&<nav className="practice-tools" aria-label="实操工具"><DataSourceSwitch/><PracticeHistory initialOpen={params.get('view')==='saved'} investigations={investigations} onResume={id=>{setReturnTo(`/work/${id}`);go(`/work/${id}`)}}/></nav>}
  {page==='home'&&<HomeAtlas go={go}/>}
  {page==='preface'&&<Preface go={go}/>}
+ {page==='agent-runtime'&&<AgentRuntimePage/>}
  {page==='guide'&&<OutlineOverview selectedObject={selectedObject} setSelectedObject={setSelectedObject} go={go} onLearn={learn}/>}
  {page==='learn'&&<Course key={parts[1]} id={parts[1]??'runtime'} sectionId={params.get('section')??undefined} go={go} returnTo={returnTo}/>}
  {page==='cases'&&<Cases go={go} params={params} investigations={investigations} onStart={start} onResume={id=>{setReturnTo(`/work/${id}`);go(`/work/${id}`)}}/>}

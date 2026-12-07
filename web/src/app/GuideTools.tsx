@@ -14,6 +14,7 @@ const entries:Entry[]=[
   ...lessons.flatMap(lesson=>[{id:'lesson-'+lesson.id,title:lesson.title,location:lesson.id==='model'?'模型调优':'调优总纲',terms:lesson.intro+' '+(lessonAliases[lesson.id]??''),href:'/learn/'+lesson.id},...lesson.sections.map(section=>({id:lesson.id+'-'+section.id,title:section.title,location:lesson.title,terms:section.paragraphs.join(' ')+' '+(lessonAliases[lesson.id]??''),href:'/learn/'+lesson.id+'?section='+section.id}))]),
   {id:'practice',title:'调优定位实操—langfuse',location:'实际案例',terms:'Langfuse Session Trace 真实排查 工作台',href:'/cases'},
   {id:'saved',title:'历史记录',location:'实际案例',terms:'保存 继续 笔记',href:'/cases?view=saved'},
+  {id:'agent-runtime',title:'Agent 怎样运行',location:'运行原理',terms:'架构演示 Harness 模型 工具 情境 循环 三层职责',href:'/agent-runtime'},
 ];
 
 export function GuideTools({go}:{go:(path:string)=>void}){

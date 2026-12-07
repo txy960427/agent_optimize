@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
-import { ChevronRight, FileSearch, House, X } from 'lucide-react';
+import { ChevronRight, FileSearch, House, Network, X } from 'lucide-react';
 import { lessons } from '../domain/lessons';
 import { chapters, chapterForPath, prefaceSections } from '../domain/curriculum';
 
 const names:Record<string,string>={runtime:'看懂一次运行',locate:'定位异常',context:'核对模型输入',decisions:'判断优化方向',verify:'验证与建设',case:'完整案例'};
-export function Sidebar({route,open,onClose,returnTo,triggerRef}:{route:string;open:boolean;onClose:()=>void;returnTo:string|null;triggerRef:RefObject<HTMLButtonElement|null>}){
+export function Sidebar({route,open,onClose,triggerRef}:{route:string;open:boolean;onClose:()=>void;triggerRef:RefObject<HTMLButtonElement|null>}){
  const [expanded,setExpanded]=useState<Record<string,boolean>>({});const pathname=route.split('?')[0];const selectedSection=new URLSearchParams(route.split('?')[1]??'').get('section');const activeLesson=pathname==='/guide'?'overview':pathname.split('/')[2];const activeChapter=chapterForPath(pathname);
  const isExpanded=(id:string)=>expanded[id]??(activeChapter===id||activeLesson===id);
  const toggle=(id:string)=>setExpanded(previous=>({...previous,[id]:!isExpanded(id)}));
@@ -39,6 +39,6 @@ export function Sidebar({route,open,onClose,returnTo,triggerRef}:{route:string;o
  {chapter.id==='outline'&&[{id:'overview',title:'总览',href:'/guide',sections:[{id:'map',title:'优化对象与关系'},{id:'start',title:'阅读与实操'}]},...lessons.filter(lesson=>lesson.id!=='model').map(lesson=>({id:lesson.id,title:names[lesson.id],href:`/learn/${lesson.id}`,sections:lesson.sections}))].map(lesson=>{const isActive=pathname===lesson.href;const lessonOpen=isExpanded(lesson.id);return <div className="sidebar-lesson" key={lesson.id}><div className={`sidebar-lesson-row ${isActive?'active':''}`}><a href={`#${lesson.href}`} title={lesson.title} aria-current={isActive&&!selectedSection?'page':undefined}>{lesson.title}</a><button aria-label={`${lessonOpen?'收起':'展开'}${lesson.title}`} aria-expanded={lessonOpen} onClick={()=>toggle(lesson.id)}><ChevronRight size={12}/></button></div><div className="sidebar-children" hidden={!lessonOpen}>{lesson.sections.map(section=><a href={`#${lesson.href}?section=${section.id}`} key={section.id} title={section.title} aria-current={isActive&&selectedSection===section.id?'location':undefined} className={isActive&&selectedSection===section.id?'selected':''}>{section.title}</a>)}</div></div>})}
  {chapter.id==='model'&&<div className="sidebar-children chapter-direct-children">{lessons.find(l=>l.id==='model')!.sections.map(s=><a key={s.id} title={s.title} href={`#/learn/model?section=${s.id}`} aria-current={pathname==='/learn/model'&&selectedSection===s.id?'location':undefined} className={pathname==='/learn/model'&&selectedSection===s.id?'selected':''}>{s.title}</a>)}</div>}
  {chapter.status==='planned'&&<div className="sidebar-planned-topics">{chapter.topics.map(topic=><span key={topic}>{topic}</span>)}<small>章节内容待补充</small></div>}
- </div></div>)}<div className="sidebar-section-divider"/><a href="#/cases" className={`sidebar-link practice-link ${practice?'active':''}`} aria-current={practice?'page':undefined}><FileSearch size={15}/><span>调优定位实操—langfuse</span></a>{returnTo&&!practice&&<a href={`#${returnTo}`} className="sidebar-resume">继续当前排查<ChevronRight size={13}/></a>}</nav></aside></>;
+ </div></div>)}<div className="sidebar-section-divider"/><a href="#/cases" className={`sidebar-link practice-link ${practice?'active':''}`} aria-current={practice?'page':undefined}><FileSearch size={15}/><span>调优定位实操—langfuse</span></a><a href="#/agent-runtime" className={`sidebar-link practice-link ${pathname==='/agent-runtime'?'active':''}`} aria-current={pathname==='/agent-runtime'?'page':undefined}><Network size={15}/><span>Agent 怎样运行</span></a></nav></aside></>;
 }
 

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Sparkles, StopCircle } from "lucide-react";
+import { ArrowLeft, ChevronDown, Sparkles, StopCircle } from "lucide-react";
 import {
   DEFAULT_ASSEMBLY_CRITERIA_TEXT,
   summarizeAssemblyMaterials,
@@ -29,6 +29,12 @@ import {
   summarizeSelectionMaterials,
 } from "../../../../shared/assist-selection.mjs";
 import {
+  buildSessionNeighborsJson,
+  buildTraceStepsJson,
+  formatCascadePriorJson,
+} from "../../../../shared/assist-verdict.mjs";
+import {
+  decisionQuestionIndex,
   decisionQuestionLabel,
   decisionQuestionShortLabel,
   issueBriefOf,
@@ -45,7 +51,6 @@ import {
   cascadeRunningNode,
   cascadeVisitedIds,
   createCascadeRun,
-  formatCascadeContext,
   type CascadeRun,
   type CascadeStepDetail,
   type CascadeStepRecord,
@@ -59,8 +64,15 @@ import {
   deskSelectionBreakdown,
   deskSettleRecord,
   deskStepOutput,
+  type DeskEvidenceItem,
+  type DeskExecutionBreakdown,
+  type DeskHistoryBreakdown,
+  type DeskInputBreakdown,
+  type DeskSelectionBreakdown,
+  type DeskDecisionBreakdown,
+  type DeskStepOutput,
 } from "../../domain/decision-desk";
-import { practiceState, stepToolEvidence } from "../../domain/practice";
+import { practiceState, stepToolEvidence, stepsFor } from "../../domain/practice";
 import { contentText, recordText, type RealTrace } from "../../api/realData";
 import {
   fetchAssistStatus,
@@ -84,23 +96,497 @@ const decisionLabels: Record<string, string> = {
   na: "不适用",
 };
 
+const checkLabelsByNode: Record<string, Record<string, string>> = {
+  D1: { complete: "齐全", precise: "精准", consistent: "一致" },
+  H1: { relevance: "相关", retrieval: "取回", boundary: "边界" },
+  H2: { complete: "齐全", accurate: "准确", structure: "结构" },
+  H3: { intent: "意图", catalog: "目录", boundary: "边界" },
+  H4: { contract: "约定", execution: "执行", usability: "可用" },
+  D2: { decision: "判断", selection: "选用", boundary: "边界" },
+  E1: { condition: "条件", observation: "观测", boundary: "边界" },
+};
+
+const partLabels: Record<string, string> = {
+  taskFeedback: "任务与反馈",
+  rules: "系统提示词",
+  historyRelated: "历史相关",
+  tools: "Skill 与工具说明",
+  issueBrief: "问题与预期",
+  history: "会话历史",
+  knowledge: "记忆与外部知识",
+  taskState: "任务状态",
+  selection: "本步选用",
+  decision: "本步决策",
+  execution: "工具执行",
+  catalog: "工具说明",
+  environment: "环境",
+  spec: "装配规范",
+  structure: "装配结构",
+};
+
+type DetailEvidence = { part: string; ref: string; point: string };
+type DetailCheck = { key: string; label: string; ok: boolean | null; note: string };
+type DetailMaterialItem = {
+  key: string;
+  label: string;
+  text: string;
+  empty?: boolean;
+  meta?: string;
+};
+type DetailMaterialBlock = {
+  id: string;
+  label: string;
+  items: DetailMaterialItem[];
+};
+
+function asEvidenceList(parsed: unknown): DetailEvidence[] {
+  if (!parsed || typeof parsed !== "object") return [];
+  const list = (parsed as { evidence?: unknown }).evidence;
+  if (!Array.isArray(list)) return [];
+  return list
+    .map((item) => {
+      if (!item || typeof item !== "object") return null;
+      const row = item as { part?: unknown; ref?: unknown; point?: unknown };
+      const point = String(row.point ?? "").trim();
+      if (!point) return null;
+      return {
+        part: String(row.part ?? "").trim(),
+        ref: String(row.ref ?? "").trim(),
+        point,
+      };
+    })
+    .filter((item): item is DetailEvidence => !!item);
+}
+
+function asCheckList(nodeId: string, parsed: unknown): DetailCheck[] {
+  if (!parsed || typeof parsed !== "object") return [];
+  const checks = (parsed as { checks?: unknown }).checks;
+  if (!checks || typeof checks !== "object") return [];
+  const labels = checkLabelsByNode[nodeId] || {};
+  return Object.entries(checks as Record<string, { ok?: unknown; note?: unknown }>).map(
+    ([key, value]) => ({
+      key,
+      label: labels[key] || key,
+      ok: value?.ok === true ? true : value?.ok === false ? false : null,
+      note: String(value?.note ?? "").trim(),
+    }),
+  );
+}
+
+function evidenceItemToMaterial(item: DeskEvidenceItem, fallbackLabel: string): DetailMaterialItem {
+  return {
+    key: item.key,
+    label: item.label || fallbackLabel,
+    text: item.text || "",
+    empty: !!item.empty,
+    meta: item.kind === "skill" ? "Skill" : item.kind === "tool" ? "工具" : undefined,
+  };
+}
+
+function buildNodeMaterials(input: {
+  nodeId: string;
+  brief: string;
+  inputBreakdown: DeskInputBreakdown;
+  historyBreakdown: DeskHistoryBreakdown;
+  selectionBreakdown: DeskSelectionBreakdown;
+  decisionBreakdown: DeskDecisionBreakdown;
+  executionBreakdown: DeskExecutionBreakdown;
+  stepOutput: DeskStepOutput;
+  environment: { id: string; name: string; text: string }[];
+}): DetailMaterialBlock[] {
+  const issue: DetailMaterialBlock = {
+    id: "issueBrief",
+    label: "问题与预期",
+    items: [
+      {
+        key: "issueBrief",
+        label: "问题与预期",
+        text: input.brief.trim() || "（未填写）",
+        empty: !input.brief.trim(),
+      },
+    ],
+  };
+
+  if (input.nodeId === "D1" || input.nodeId === "H2") {
+    const structure =
+      input.nodeId === "H2" ? deskAssemblyStructure(input.inputBreakdown) : null;
+    const taskItems: DetailMaterialItem[] = [];
+    if (input.inputBreakdown.task) {
+      taskItems.push(evidenceItemToMaterial(input.inputBreakdown.task, "本轮任务"));
+    } else {
+      taskItems.push({ key: "task:empty", label: "本轮任务", text: "（无）", empty: true });
+    }
+    if (!input.stepOutput.empty) {
+      taskItems.push({
+        key: "current:reply",
+        label: "本步发言",
+        text: input.stepOutput.text || "（无发言）",
+        empty: !input.stepOutput.text,
+      });
+      for (const [index, decision] of input.stepOutput.decisions.entries()) {
+        taskItems.push({
+          key: `current:call:${index}`,
+          label: `本步调用 · ${decision.name || "未命名"}`,
+          text: decision.argsText || "（无入参）",
+        });
+      }
+    }
+    for (const step of input.inputBreakdown.priorSteps) {
+      for (const entry of step.entries) {
+        taskItems.push({
+          ...evidenceItemToMaterial(entry, step.title),
+          label: `${step.title} · ${entry.label}`,
+        });
+      }
+    }
+    const blocks: DetailMaterialBlock[] = [issue];
+    if (structure) {
+      blocks.push({
+        id: "structure",
+        label: "装配结构",
+        items: [
+          {
+            key: "assembly:summary",
+            label: structure.summary,
+            text: structure.slots
+              .map((slot) => `${slot.short}（${slot.filled ? "有" : "无"}）`)
+              .join(" → "),
+          },
+          {
+            key: "assembly:boundary",
+            label: "边界",
+            text: structure.boundary,
+          },
+        ],
+      });
+    }
+    blocks.push(
+      { id: "taskFeedback", label: "任务与反馈", items: taskItems },
+      {
+        id: "rules",
+        label: "系统提示词",
+        items: input.inputBreakdown.rules.map((item) =>
+          evidenceItemToMaterial(item, "系统提示词"),
+        ),
+      },
+      {
+        id: "historyRelated",
+        label: "历史相关",
+        items: input.inputBreakdown.earlierTurns.length
+          ? input.inputBreakdown.earlierTurns.flatMap((turn) =>
+              turn.entries.map((entry) => ({
+                ...evidenceItemToMaterial(entry, turn.title),
+                label: `${turn.title} · ${entry.label}`,
+              })),
+            )
+          : [{ key: "historyRelated:empty", label: "历史相关", text: "（无）", empty: true }],
+      },
+      {
+        id: "tools",
+        label: "Skill 与工具说明",
+        items: input.inputBreakdown.tools.map((item) =>
+          evidenceItemToMaterial(item, "Skill 与工具说明"),
+        ),
+      },
+    );
+    return blocks;
+  }
+
+  if (input.nodeId === "H1") {
+    return [
+      issue,
+      {
+        id: "history",
+        label: "会话历史",
+        items: input.historyBreakdown.history.map((item) =>
+          evidenceItemToMaterial(item, "会话历史"),
+        ),
+      },
+      {
+        id: "knowledge",
+        label: "记忆与外部知识",
+        items: input.historyBreakdown.knowledge.map((item) =>
+          evidenceItemToMaterial(item, "记忆与外部知识"),
+        ),
+      },
+      {
+        id: "taskState",
+        label: "任务状态",
+        items: input.historyBreakdown.taskState.map((item) =>
+          evidenceItemToMaterial(item, "任务状态"),
+        ),
+      },
+    ];
+  }
+
+  if (input.nodeId === "H3") {
+    const selectionItems: DetailMaterialItem[] = [
+      {
+        key: "selection:scene",
+        label: "选用场景",
+        text: input.selectionBreakdown.scene || "（无）",
+      },
+    ];
+    for (const [index, call] of input.selectionBreakdown.calls.entries()) {
+      selectionItems.push({
+        key: call.key || `call:${index}`,
+        label: `调用 ${index + 1} · ${call.name || "未命名"}`,
+        text: call.argsText || "（无入参）",
+      });
+    }
+    return [
+      issue,
+      { id: "selection", label: "本步选用", items: selectionItems },
+      {
+        id: "tools",
+        label: "工具目录",
+        items: input.selectionBreakdown.tools.map((item) =>
+          evidenceItemToMaterial(item, "工具目录"),
+        ),
+      },
+    ];
+  }
+
+  if (input.nodeId === "D2") {
+    const decisionItems: DetailMaterialItem[] = input.decisionBreakdown.reply.map((item) =>
+      evidenceItemToMaterial(item, "发言"),
+    );
+    for (const [index, call] of input.decisionBreakdown.calls.entries()) {
+      decisionItems.push({
+        key: `${call.key}:args`,
+        label: `调用 ${index + 1} · ${call.name}`,
+        text: call.argsText || "（无入参）",
+      });
+      if (call.catalog) {
+        decisionItems.push({
+          ...evidenceItemToMaterial(call.catalog, "工具说明"),
+          key: `${call.key}:catalog`,
+          label: `说明 · ${call.name}`,
+        });
+      }
+      if (call.result) {
+        decisionItems.push({
+          ...evidenceItemToMaterial(call.result, "返回"),
+          key: `${call.key}:result`,
+          label: `返回 · ${call.name}`,
+        });
+      }
+    }
+    return [
+      issue,
+      { id: "decision", label: "本步决策", items: decisionItems },
+      {
+        id: "tools",
+        label: "工具目录",
+        items: input.decisionBreakdown.tools.map((item) =>
+          evidenceItemToMaterial(item, "工具目录"),
+        ),
+      },
+    ];
+  }
+
+  if (input.nodeId === "H4") {
+    const items: DetailMaterialItem[] = [
+      {
+        key: "execution:summary",
+        label: "执行概览",
+        text: input.executionBreakdown.summary || "（无）",
+      },
+    ];
+    for (const [index, call] of input.executionBreakdown.calls.entries()) {
+      items.push({
+        key: `${call.key}:args`,
+        label: `调用 ${index + 1} · ${call.name} · 入参`,
+        text: call.argsText || "（无入参）",
+      });
+      if (call.catalog) {
+        items.push({
+          ...evidenceItemToMaterial(call.catalog, "工具说明"),
+          key: `${call.key}:catalog`,
+          label: `调用 ${index + 1} · 说明`,
+        });
+      }
+      items.push({
+        key: `${call.key}:result`,
+        label: `调用 ${index + 1} · 返回`,
+        text: call.result?.text || "（未见返回）",
+        empty: !call.result || call.result.empty,
+        meta: call.status === "returned" ? "有返回" : call.status === "empty" ? "返回空" : "未见返回",
+      });
+    }
+    for (const [index, item] of input.executionBreakdown.orphanResults.entries()) {
+      items.push({
+        ...evidenceItemToMaterial(item, "未配对返回"),
+        key: item.key || `orphan:${index}`,
+        label: `未配对返回 · ${item.label || index + 1}`,
+      });
+    }
+    return [issue, { id: "execution", label: "工具执行", items }];
+  }
+
+  if (input.nodeId === "E1") {
+    return [
+      issue,
+      {
+        id: "environment",
+        label: "环境记录",
+        items: input.environment.length
+          ? input.environment.map((item, index) => ({
+              key: item.id || `env:${index}`,
+              label: item.name || `环境 ${index + 1}`,
+              text: item.text || "（无）",
+              empty: !item.text,
+            }))
+          : [{ key: "environment:empty", label: "环境记录", text: "（无环境材料）", empty: true }],
+      },
+    ];
+  }
+
+  return [issue];
+}
+
+function CascadeStepDetailView({
+  step,
+  materials,
+}: {
+  step: CascadeStepRecord;
+  materials: DetailMaterialBlock[];
+}) {
+  const evidence = asEvidenceList(step.detail?.parsed);
+  const checks = asCheckList(step.nodeId, step.detail?.parsed);
+  const hitParts = new Set(evidence.map((item) => item.part).filter(Boolean));
+  const [openBlocks, setOpenBlocks] = useState<Record<string, boolean>>(() => {
+    const initial: Record<string, boolean> = {};
+    for (const block of materials) {
+      initial[block.id] = hitParts.has(block.id) || block.id === "issueBrief";
+    }
+    if (!Object.values(initial).some(Boolean) && materials[0]) {
+      initial[materials[0].id] = true;
+    }
+    return initial;
+  });
+  const [rawOpen, setRawOpen] = useState(false);
+  const verdictText =
+    step.status === "error"
+      ? "失败"
+      : decisionLabels[step.decision || ""] || "—";
+
+  return (
+    <div className="dialog-body pt-cascade-detail">
+      <section className="pt-cascade-detail-verdict">
+        <div>
+          <span>结论</span>
+          <strong>
+            {verdictText}
+            {step.selectionFault
+              ? ` · ${step.selectionFault === "tool" ? "工具" : "Skill"}`
+              : ""}
+          </strong>
+        </div>
+        <p>{step.error || step.reason || "—"}</p>
+      </section>
+
+      {checks.length ? (
+        <section className="pt-cascade-detail-checks" aria-label="分项核对">
+          <h3>分项核对</h3>
+          <ul>
+            {checks.map((check) => (
+              <li key={check.key} data-ok={check.ok == null ? "na" : check.ok ? "yes" : "no"}>
+                <strong>{check.label}</strong>
+                <em>{check.ok == null ? "未判" : check.ok ? "是" : "否"}</em>
+                <span>{check.note || "—"}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
+      <section className="pt-cascade-detail-materials" aria-label="本步输入">
+        <h3>本步输入</h3>
+        <div className="pt-cascade-detail-blocks">
+          {materials.map((block) => {
+            const open = !!openBlocks[block.id];
+            const filled = block.items.some((item) => !item.empty && item.text.trim());
+            const hit = hitParts.has(block.id);
+            return (
+              <div
+                key={block.id}
+                className={hit ? "pt-cascade-detail-block is-hit" : "pt-cascade-detail-block"}
+              >
+                <button
+                  type="button"
+                  className="pt-cascade-detail-block-head"
+                  aria-expanded={open}
+                  onClick={() =>
+                    setOpenBlocks((prev) => ({ ...prev, [block.id]: !prev[block.id] }))
+                  }
+                >
+                  <span>
+                    {block.label}
+                    {hit ? <em>依据相关</em> : null}
+                  </span>
+                  <strong>
+                    {filled ? `${block.items.filter((item) => !item.empty).length} 条` : "无"}
+                  </strong>
+                  <ChevronDown size={14} data-open={open ? "yes" : "no"} />
+                </button>
+                {open ? (
+                  <div className="pt-cascade-detail-block-body">
+                    {block.items.map((item) => (
+                      <article key={item.key} className={item.empty ? "is-empty" : undefined}>
+                        <header>
+                          <strong>{item.label}</strong>
+                          {item.meta ? <em>{item.meta}</em> : null}
+                        </header>
+                        <pre>{item.text || "（空）"}</pre>
+                      </article>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      <section className="pt-cascade-detail-evidence" aria-label="模型点出的依据">
+        <h3>模型点出的依据</h3>
+        {evidence.length ? (
+          <ul>
+            {evidence.map((item, index) => (
+              <li key={`${item.part}:${item.ref}:${index}`}>
+                <header>
+                  <strong>{partLabels[item.part] || item.part || "未标注材料"}</strong>
+                  {item.ref ? <code>{item.ref}</code> : null}
+                </header>
+                <p>{item.point}</p>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="pt-cascade-detail-empty">这一步没有单独摘录依据。</p>
+        )}
+      </section>
+
+      <section className="pt-cascade-detail-raw">
+        <button type="button" aria-expanded={rawOpen} onClick={() => setRawOpen((value) => !value)}>
+          <span>原始输出</span>
+          <ChevronDown size={14} data-open={rawOpen ? "yes" : "no"} />
+        </button>
+        {rawOpen ? (
+          <pre>{step.detail?.raw || "（无原始输出）"}</pre>
+        ) : null}
+      </section>
+    </div>
+  );
+}
+
 type NodeVerdict = {
   decision: Answer;
   reason: string;
   selectionFault?: "" | "skill" | "tool";
   detail: CascadeStepDetail;
 };
-
-/** 把上游 decision+reason 拼进 criteria，供下游 LLM 承接事实（不改各 Assist 服务端合同）。 */
-function criteriaWithCascade(base: string, cascadeContext: string) {
-  const prior = cascadeContext.trim();
-  if (!prior) return base;
-  return `${base}
-
-## 上游级联结论（必读）
-以下为已判定节点的 decision 与 reason，请承接其中的事实，勿与之矛盾；本步仍只评本节点职责。
-${prior}`;
-}
 
 type Props = {
   trace: RealTrace;
@@ -109,17 +595,19 @@ type Props = {
   notify: (message: string) => void;
 };
 
-async function stubNodeVerdict(
-  nodeId: string,
-  cascadeContext: string,
-): Promise<NodeVerdict> {
-  const reason = `「${decisionQuestionShortLabel(nodeId)}」暂无专用 LLM 辅助，级联按「是」继续。上下文：${cascadeContext.slice(0, 80) || "无"}`;
+function asAnswer(value: unknown): Answer {
+  return value === "yes" || value === "no" || value === "unknown" || value === "na"
+    ? value
+    : "unknown";
+}
+
+async function stubNodeVerdict(nodeId: string): Promise<NodeVerdict> {
+  const reason = `「${decisionQuestionShortLabel(nodeId)}」暂无专用 LLM 辅助，级联按「是」继续。`;
   const parsed = {
     source: "stub",
     nodeId,
     decision: "yes",
     reason,
-    cascadeContext: cascadeContext.slice(0, 400),
   };
   return {
     decision: "yes",
@@ -229,9 +717,32 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
 
   async function judgeNode(
     nodeId: string,
-    cascadeContext: string,
+    cascadePriorJson: unknown[],
     signal: AbortSignal,
   ): Promise<NodeVerdict> {
+    const traceStepsJson = buildTraceStepsJson(
+      stepsFor(trace, inv).map((step) => ({
+        index: step.index,
+        label: step.title,
+        agentName: step.owner,
+      })),
+      inv.loop,
+    );
+    const sessionNeighborsJson = buildSessionNeighborsJson(
+      [
+        {
+          id: trace.id,
+          time: trace.startTime || "",
+          stepCount: trace.loopCount || trace.generationCount || 0,
+        },
+        ...(trace.related || []).map((item) => ({
+          id: item.id,
+          time: item.startTime || "",
+          stepCount: item.loopCount || item.generationCount || 0,
+        })),
+      ].sort((a, b) => String(a.time).localeCompare(String(b.time))),
+      trace.id,
+    );
     const common = {
       issueBrief: brief,
       sessionId: trace.sessionId,
@@ -240,6 +751,9 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
       stepIndex: inv.loop,
       stepCount: trace.loopCount || trace.generationCount || "",
       observationName: model?.name || model?.model || "",
+      traceStepsJson,
+      sessionNeighborsJson,
+      cascadePriorJson,
       signal,
     };
 
@@ -250,15 +764,12 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
       });
       const response = await judgeGateInput({
         ...common,
-        criteriaText: criteriaWithCascade(DEFAULT_GATE_CRITERIA_TEXT, cascadeContext),
+        criteriaText: DEFAULT_GATE_CRITERIA_TEXT,
         materials,
       });
       if (!response.ok) throw new Error(response.error);
-      const gate = response.result.gate as Answer;
-      const decision =
-        gate === "yes" || gate === "no" || gate === "unknown" ? gate : "unknown";
       return {
-        decision,
+        decision: asAnswer(response.result.decision ?? response.result.gate),
         reason: response.result.reason || "",
         detail: {
           source: "api",
@@ -272,16 +783,12 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
       const materials = summarizeHistoryMaterials(historyBreakdown);
       const response = await judgeHistoryInput({
         ...common,
-        criteriaText: criteriaWithCascade(DEFAULT_HISTORY_CRITERIA_TEXT, cascadeContext),
+        criteriaText: DEFAULT_HISTORY_CRITERIA_TEXT,
         materials,
       });
       if (!response.ok) throw new Error(response.error);
-      const decision = response.result.decision as Answer;
       return {
-        decision:
-          decision === "yes" || decision === "no" || decision === "unknown" || decision === "na"
-            ? decision
-            : "unknown",
+        decision: asAnswer(response.result.decision),
         reason: response.result.reason || "",
         detail: {
           source: "api",
@@ -297,16 +804,12 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
       });
       const response = await judgeAssemblyInput({
         ...common,
-        criteriaText: criteriaWithCascade(DEFAULT_ASSEMBLY_CRITERIA_TEXT, cascadeContext),
+        criteriaText: DEFAULT_ASSEMBLY_CRITERIA_TEXT,
         materials,
       });
       if (!response.ok) throw new Error(response.error);
-      const decision = response.result.assembly as Answer;
       return {
-        decision:
-          decision === "yes" || decision === "no" || decision === "unknown" || decision === "na"
-            ? decision
-            : "unknown",
+        decision: asAnswer(response.result.decision ?? response.result.assembly),
         reason: response.result.reason || "",
         detail: {
           source: "api",
@@ -320,17 +823,13 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
       const materials = summarizeSelectionMaterials(selectionBreakdown);
       const response = await judgeSelectionInput({
         ...common,
-        criteriaText: criteriaWithCascade(DEFAULT_SELECTION_CRITERIA_TEXT, cascadeContext),
+        criteriaText: DEFAULT_SELECTION_CRITERIA_TEXT,
         materials,
       });
       if (!response.ok) throw new Error(response.error);
-      const decision = response.result.decision as Answer;
       const fault = response.result.selectionFault;
       return {
-        decision:
-          decision === "yes" || decision === "no" || decision === "unknown" || decision === "na"
-            ? decision
-            : "unknown",
+        decision: asAnswer(response.result.decision),
         reason: response.result.reason || "",
         selectionFault: fault === "tool" || fault === "skill" ? fault : "",
         detail: {
@@ -345,16 +844,12 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
       const materials = summarizeDecisionMaterials(decisionBreakdown);
       const response = await judgeDecisionInput({
         ...common,
-        criteriaText: criteriaWithCascade(DEFAULT_DECISION_CRITERIA_TEXT, cascadeContext),
+        criteriaText: DEFAULT_DECISION_CRITERIA_TEXT,
         materials,
       });
       if (!response.ok) throw new Error(response.error);
-      const decision = response.result.decision as Answer;
       return {
-        decision:
-          decision === "yes" || decision === "no" || decision === "unknown" || decision === "na"
-            ? decision
-            : "unknown",
+        decision: asAnswer(response.result.decision),
         reason: response.result.reason || "",
         detail: {
           source: "api",
@@ -368,16 +863,12 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
       const materials = summarizeExecutionMaterials(executionBreakdown);
       const response = await judgeExecutionInput({
         ...common,
-        criteriaText: criteriaWithCascade(DEFAULT_EXECUTION_CRITERIA_TEXT, cascadeContext),
+        criteriaText: DEFAULT_EXECUTION_CRITERIA_TEXT,
         materials,
       });
       if (!response.ok) throw new Error(response.error);
-      const decision = response.result.decision as Answer;
       return {
-        decision:
-          decision === "yes" || decision === "no" || decision === "unknown" || decision === "na"
-            ? decision
-            : "unknown",
+        decision: asAnswer(response.result.decision),
         reason: response.result.reason || "",
         detail: {
           source: "api",
@@ -391,16 +882,12 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
       const materials = summarizeEnvironmentMaterials(evidenceSource.environment);
       const response = await judgeEnvironmentInput({
         ...common,
-        criteriaText: criteriaWithCascade(DEFAULT_ENVIRONMENT_CRITERIA_TEXT, cascadeContext),
+        criteriaText: DEFAULT_ENVIRONMENT_CRITERIA_TEXT,
         materials,
       });
       if (!response.ok) throw new Error(response.error);
-      const decision = response.result.decision as Answer;
       return {
-        decision:
-          decision === "yes" || decision === "no" || decision === "unknown" || decision === "na"
-            ? decision
-            : "unknown",
+        decision: asAnswer(response.result.decision),
         reason: response.result.reason || "",
         detail: {
           source: "api",
@@ -410,7 +897,7 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
       };
     }
 
-    return stubNodeVerdict(nodeId, cascadeContext);
+    return stubNodeVerdict(nodeId);
   }
 
   async function runCascade(signal: AbortSignal) {
@@ -438,15 +925,13 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
         break;
       }
 
-      const thread = current.threads.find((item) => item.id === work.threadId);
-      const prior = cascadePriorReasons(current, work.threadId);
-      const cascadeContext = formatCascadeContext(prior, thread?.hypothesis || "");
+      const prior = formatCascadePriorJson(cascadePriorReasons(current, work.threadId));
 
       current = cascadeMarkRunning(current, work.threadId, work.nodeId);
       setRun(current);
 
       try {
-        const verdict = await judgeNode(work.nodeId, cascadeContext, signal);
+        const verdict = await judgeNode(work.nodeId, prior, signal);
         if (stopRef.current || signal.aborted) break;
         current = applyCascadeVerdict(current, {
           threadId: work.threadId,
@@ -604,16 +1089,25 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
   const busy = run.status === "running";
 
   return (
-    <section className="pt-cascade" aria-label="LLM 级联辅助核对">
+    <section className="pt-cascade" aria-label="LLM 辅助核对">
       <header className="pt-cascade-bar">
-        <div className="pt-cascade-issue" title={brief}>
-          <span>问题与预期</span>
-          <strong>{brief || "（未填写）"}</strong>
+        <div
+          className={brief.trim() ? "pt-cascade-issue" : "pt-cascade-issue is-empty"}
+          title={brief || "请先填写问题与预期，再开始排查"}
+        >
+          <span className="pt-cascade-issue-mark" aria-hidden="true">
+            “
+          </span>
+          <p>
+            <span>问题与预期</span>
+            <strong>{brief.trim() || "（未填写，排查前请先写清哪里不对、期望怎样）"}</strong>
+          </p>
         </div>
         <div className="pt-cascade-status">
           {busy ? (
             <span>
-              排查中 · {running || "…"}
+              排查中
+              {running ? ` · ${decisionQuestionShortLabel(running)}` : ""}
               {status?.mode === "mock" ? " · mock" : ""}
             </span>
           ) : (
@@ -669,7 +1163,7 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
       {error ? <p className="pt-cascade-error" role="alert">{error}</p> : null}
 
       <div className="pt-cascade-body">
-        <div className="pt-cascade-map" aria-label="完整决策路线图">
+        <div className="pt-cascade-map" aria-label="排查路线图">
           <DecisionDiagram
             current={running}
             running={running}
@@ -685,19 +1179,20 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
         </div>
 
         <aside className="pt-cascade-side">
-          <section className="pt-cascade-log" aria-label="LLM 决策">
+          <section className="pt-cascade-log" aria-label="LLM 辅助核对">
             <header>
-              <h2>LLM 决策</h2>
+              <h2>LLM 辅助核对</h2>
               <span>{run.steps.filter((s) => s.status !== "queued").length} 步</span>
             </header>
             {!run.steps.length ? (
               <p className="pt-cascade-log-empty">
-                点击「开始排查」后，每步决策会出现在此列表。
+                点击「开始排查」后，每步核对会出现在此列表。
               </p>
             ) : (
               <div className="pt-cascade-decision-list" role="list">
                 {run.steps.map((step) => {
                   const open = expandedStepId === step.id;
+                  const stepIndex = decisionQuestionIndex(step.nodeId);
                   const verdictText =
                     step.status === "running"
                       ? "判断中…"
@@ -725,7 +1220,10 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
                         }
                       >
                         <span className="pt-cascade-decision-node" title={decisionQuestionLabel(step.nodeId)}>
-                          <strong>{decisionQuestionShortLabel(step.nodeId)}</strong>
+                          <strong>
+                            {stepIndex ? `${stepIndex}. ` : ""}
+                            {decisionQuestionShortLabel(step.nodeId)}
+                          </strong>
                           <em>{step.threadId === "main" ? "主" : "次"}</em>
                         </span>
                         <span className="pt-cascade-decision-verdict">{verdictText}</span>
@@ -800,13 +1298,13 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
       <Modal
         title={
           detailStep
-            ? `「${decisionQuestionShortLabel(detailStep.nodeId)}」· LLM 输出解析`
-            : "LLM 输出解析"
+            ? `「${decisionQuestionShortLabel(detailStep.nodeId)}」· 核对详情`
+            : "核对详情"
         }
         description={
           detailStep
             ? `${decisionQuestionLabel(detailStep.nodeId)} · ${
-                detailStep.detail?.source === "stub" ? "本地续跑（无专用 Assist）" : "接口解析结果"
+                detailStep.detail?.source === "stub" ? "本地续跑（无专用 Assist）" : "本步输入与核对结果"
               }`
             : ""
         }
@@ -816,33 +1314,21 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
         }}
       >
         {detailStep ? (
-          <div className="dialog-body pt-cascade-detail">
-            <dl className="pt-cascade-detail-meta">
-              <div>
-                <dt>决策</dt>
-                <dd>
-                  {detailStep.status === "error"
-                    ? "失败"
-                    : decisionLabels[detailStep.decision || ""] || "—"}
-                  {detailStep.selectionFault
-                    ? ` · ${detailStep.selectionFault === "tool" ? "工具" : "Skill"}`
-                    : ""}
-                </dd>
-              </div>
-              <div>
-                <dt>理由</dt>
-                <dd>{detailStep.error || detailStep.reason || "—"}</dd>
-              </div>
-            </dl>
-            <h3>解析结果</h3>
-            <pre>
-              {detailStep.detail?.parsed
-                ? JSON.stringify(detailStep.detail.parsed, null, 2)
-                : "（无解析对象）"}
-            </pre>
-            <h3>原始输出</h3>
-            <pre>{detailStep.detail?.raw || "（无原始输出）"}</pre>
-          </div>
+          <CascadeStepDetailView
+            key={detailStep.id}
+            step={detailStep}
+            materials={buildNodeMaterials({
+              nodeId: detailStep.nodeId,
+              brief,
+              inputBreakdown,
+              historyBreakdown,
+              selectionBreakdown,
+              decisionBreakdown,
+              executionBreakdown,
+              stepOutput,
+              environment: evidenceSource.environment,
+            })}
+          />
         ) : null}
       </Modal>
 

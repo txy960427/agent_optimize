@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg"
+  width="1280" height="720" viewBox="0 0 1280 720"
+  font-family="&quot;Microsoft YaHei&quot;, &quot;微软雅黑&quot;, sans-serif"
+  data-pptx-master="ui_course_master" data-pptx-master-name="United Imaging Course"
+  data-pptx-layout="closing" data-pptx-layout-name="Closing" data-pptx-show-master-shapes="false">
+  <rect id="master-background" x="0" y="0" width="1280" height="720" fill="#FFFFFF"
+    data-pptx-layer="master" data-pptx-editable="false"/>
+  <image id="master-logo" x="1077.6" y="665.2" width="150.8" height="29.3"
+    href="../images/ui_logo_dark.png" preserveAspectRatio="xMidYMid meet"
+    data-pptx-layer="master" data-pptx-editable="false"/>
+  <image id="ending-photo" x="0" y="219.5" width="1280" height="221.8"
+    href="../images/ending_factory_photo.jpg" preserveAspectRatio="none"
+    data-pptx-layer="layout" data-pptx-editable="false"/>
+  <rect id="ending-photo-tint" x="0" y="219.5" width="1280" height="221.8" fill="#00485E" fill-opacity="0.88"
+    data-pptx-layer="layout" data-pptx-editable="false"/>
+  <rect id="ending-gap" x="619" y="219.5" width="48.5" height="221.8" fill="#FFFFFF"
+    data-pptx-layer="layout" data-pptx-editable="false"/>
+  <image id="ending-logo" x="180.1" y="292.3" width="409.8" height="85.5"
+    href="../images/ui_logo_white_large.png" preserveAspectRatio="xMidYMid meet"
+    data-pptx-layer="layout" data-pptx-editable="false"/>
+  <g id="ending-slogan-slot" data-pptx-placeholder="title"
+    data-pptx-bounds="680 250 600 90">
+    <text id="ending-slogan-carrier" data-pptx-carrier="true"
+      x="690" y="320" fill="#FFFFFF" font-size="48" font-weight="bold">用心改变</text>
+  </g>
+  <g id="ending-slogan-en-slot" data-pptx-placeholder="subtitle" data-pptx-idx="1"
+    data-pptx-bounds="680 340 600 60">
+    <text id="ending-slogan-en-carrier" data-pptx-carrier="true"
+      x="690" y="383" fill="#FFFFFF" font-size="45.33" font-weight="bold" font-family="Arial, &quot;Microsoft YaHei&quot;, sans-serif">PASSION FOR CHANGE</text>
+  </g>
+</svg>

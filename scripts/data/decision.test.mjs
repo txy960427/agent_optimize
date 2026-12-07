@@ -18,8 +18,8 @@ test('三项输入都明确满足才进入模型分支', () => {
     assert.equal(result.candidate, null);
     assert.equal(result.pending, true);
   }
-  assert.equal(deriveDecision(complete, {}).current, 'D2');
-  assert.equal(deriveDecision({ ...complete, extra: 'no' }, {}).current, 'D2');
+  assert.equal(deriveDecision(complete, {}).current, 'E1');
+  assert.equal(deriveDecision({ ...complete, extra: 'no' }, {}).current, 'E1');
 });
 
 test('任一不满足可核对Harness，同时保留未决项', () => {
@@ -35,9 +35,9 @@ test('八条终点路线遵循同一份分支规则', () => {
     [incomplete, { H1: 'yes', H2: 'yes', H3: 'no' }, 'skill'],
     [incomplete, { H1: 'yes', H2: 'yes', H3: 'yes', H4: 'no' }, 'tool'],
     [incomplete, { H1: 'yes', H2: 'yes', H3: 'yes', H4: 'yes' }, 'architecture'],
-    [complete, { D2: 'no' }, 'model'],
-    [complete, { D2: 'yes', E1: 'no' }, 'environment'],
-    [complete, { D2: 'yes', E1: 'yes' }, 'architecture'],
+    [complete, { E1: 'yes', D2: 'no' }, 'model'],
+    [complete, { E1: 'no' }, 'environment'],
+    [complete, { E1: 'yes', D2: 'yes' }, 'architecture'],
   ];
   for (const [input, answers, candidate] of cases) {
     const result = deriveDecision(input, answers);
@@ -52,10 +52,10 @@ test('八条终点路线遵循同一份分支规则', () => {
 });
 
 test('证据不足停止，旧分支答案不改变当前路线', () => {
-  const result = deriveDecision(complete, { D2: 'unknown', E1: 'yes', H1: 'no' });
+  const result = deriveDecision(complete, { E1: 'yes', D2: 'unknown', H1: 'no' });
   assert.equal(result.pending, true);
   assert.equal(result.candidate, null);
-  assert.deepEqual(result.path.map(item => item.id), ['D1', 'D2']);
+  assert.deepEqual(result.path.map(item => item.id), ['D1', 'E1', 'D2']);
 });
 
 test('不适用只对声明过该条件的机制生效', () => {

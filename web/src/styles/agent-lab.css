@@ -1,0 +1,176 @@
+@tailwind utilities;
+
+/* 与 Langfuse 实操内容区一致：页面浅底 + 红框区域放台面组件 */
+.agent-runtime-desk {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: none;
+  height: calc(100dvh - var(--header-height, 60px));
+  min-height: 0;
+  margin: 0;
+  padding: 24px 28px 22px;
+  overflow: hidden;
+  background: #f5f6f8;
+  color: #253043;
+}
+
+.agent-lab-host {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+  border-radius: 10px;
+  border: 1px solid #dce1e8;
+  background: #050810;
+  color: #eaf2ff;
+  font-family: 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', sans-serif;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+/* 盖掉指南/浏览器默认白底按钮，交给台面自己的 Tailwind 类 */
+.agent-lab-host button {
+  appearance: none;
+  -webkit-appearance: none;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  box-shadow: none;
+}
+.agent-lab-host input,
+.agent-lab-host select,
+.agent-lab-host textarea {
+  color: inherit;
+}
+
+.agent-lab-host > .scanlines {
+  min-height: 100% !important;
+  height: 100% !important;
+  max-height: 100%;
+}
+
+.agent-lab-host .font-mono,
+.agent-lab-host code,
+.agent-lab-host kbd {
+  font-family: 'JetBrains Mono', 'SFMono-Regular', Consolas, 'PingFang SC', 'Microsoft YaHei', monospace;
+}
+
+.agent-lab-host .scanlines::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(0deg, transparent 0 2px, #ffffff06 2px 3px);
+  z-index: 40;
+}
+
+.agent-lab-host .kimi-range {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 3px;
+  border-radius: 2px;
+  background: #1a2540;
+  outline-offset: 4px;
+}
+.agent-lab-host .kimi-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #22d3ee;
+  border: 2px solid #050810;
+  box-shadow: 0 0 8px #22d3ee66;
+  cursor: pointer;
+}
+.agent-lab-host .kimi-range::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #22d3ee;
+  border: 2px solid #050810;
+  box-shadow: 0 0 8px #22d3ee66;
+  cursor: pointer;
+}
+.agent-lab-host .kimi-range:focus-visible {
+  outline: 1px solid #22d3ee;
+}
+
+.agent-lab-host .edge-flow {
+  animation: agent-lab-dashflow 0.9s linear infinite;
+}
+@keyframes agent-lab-dashflow {
+  to {
+    stroke-dashoffset: -14;
+  }
+}
+.agent-lab-host .node-pulse {
+  animation: agent-lab-nodepulse 1.4s ease-in-out infinite;
+}
+@keyframes agent-lab-nodepulse {
+  0%,
+  100% {
+    opacity: 0.75;
+  }
+  50% {
+    opacity: 0.25;
+  }
+}
+.agent-lab-host .led-blink {
+  animation: agent-lab-ledblink 1.2s ease-in-out infinite;
+}
+@keyframes agent-lab-ledblink {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+.agent-lab-host .trace-in {
+  animation: agent-lab-tracein 0.22s ease-out both;
+}
+@keyframes agent-lab-tracein {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .agent-lab-host .edge-flow,
+  .agent-lab-host .node-pulse,
+  .agent-lab-host .led-blink,
+  .agent-lab-host .trace-in {
+    animation: none;
+  }
+}
+
+@media (max-width: 1099px) {
+  .agent-runtime-desk {
+    height: auto;
+    min-height: calc(100dvh - var(--header-height, 60px));
+    overflow: auto;
+    padding: 20px 18px 18px;
+  }
+  .agent-lab-host {
+    min-height: 920px;
+  }
+  .agent-lab-host > .scanlines {
+    height: auto !important;
+    max-height: none;
+  }
+}
+
+.agent-runtime-teaser {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 8px;
+}

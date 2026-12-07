@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg"
+  width="1280" height="720" viewBox="0 0 1280 720"
+  font-family="&quot;Microsoft YaHei&quot;, &quot;微软雅黑&quot;, sans-serif"
+  data-pptx-master="ui_course_master" data-pptx-master-name="United Imaging Course"
+  data-pptx-layout="chapter" data-pptx-layout-name="Section Header">
+  <rect id="master-background" x="0" y="0" width="1280" height="720" fill="#FFFFFF"
+    data-pptx-layer="master" data-pptx-editable="false"/>
+  <image id="master-logo" x="1077.6" y="665.2" width="150.8" height="29.3"
+    href="../images/ui_logo_dark.png" preserveAspectRatio="xMidYMid meet"
+    data-pptx-layer="master" data-pptx-editable="false"/>
+  <rect id="chapter-label-field" x="51" y="173" width="182" height="62" fill="#07565A"
+    data-pptx-layer="layout" data-pptx-editable="false"/>
+  <rect id="course-footer-rule" x="264" y="675.2" width="805.2" height="0.8" fill="#07565A"
+    data-pptx-layer="layout" data-pptx-editable="false"/>
+  <g id="chapter-number-slot" data-pptx-placeholder="body" data-pptx-idx="1"
+    data-pptx-bounds="818.7 24 373.3 346.7">
+    <text id="chapter-number-carrier" data-pptx-carrier="true"
+      x="1005" y="275" text-anchor="middle" fill="#DCEAE5" font-size="266.67" font-weight="bold">01</text>
+  </g>
+  <g id="chapter-label-slot" data-pptx-placeholder="body" data-pptx-idx="2"
+    data-pptx-bounds="51 173 182 62">
+    <text id="chapter-label-carrier" data-pptx-carrier="true"
+      x="142" y="218" text-anchor="middle" fill="#FFFFFF" font-size="39.33" font-weight="bold">{{CHAPTER_LABEL}}</text>
+  </g>
+  <g id="chapter-title-slot" data-pptx-placeholder="title"
+    data-pptx-bounds="56 276 1000 113">
+    <text id="chapter-title-carrier" data-pptx-carrier="true"
+      x="56" y="358" fill="#07565A" font-size="90" font-weight="bold">{{CHAPTER_TITLE}}</text>
+  </g>
+  <g id="chapter-desc-slot" data-pptx-placeholder="subtitle" data-pptx-idx="3"
+    data-pptx-bounds="61 387 1080 67">
+    <text id="chapter-desc-carrier" data-pptx-carrier="true"
+      x="61" y="437" fill="#497F7D" font-size="43.33">{{CHAPTER_DESC}}</text>
+  </g>
+  <!-- chapter navigation: slide-local, keep one item per chapter; highlight the current chapter -->
+  <text id="nav-num-1" x="73.5" y="595" text-anchor="middle" fill="#07565A" font-size="22.67" font-weight="bold">01</text>
+  <rect id="nav-bar-1" x="50" y="622" width="47" height="4.5" fill="#07545B"/>
+  <text id="nav-num-2" x="137.0" y="595" text-anchor="middle" fill="#ADCBC3" font-size="22.67" font-weight="bold">02</text>
+  <rect id="nav-bar-2" x="113.5" y="622" width="47" height="4.5" fill="#D7E8E3"/>
+  <text id="nav-num-3" x="200.5" y="595" text-anchor="middle" fill="#ADCBC3" font-size="22.67" font-weight="bold">03</text>
+  <rect id="nav-bar-3" x="177" y="622" width="47" height="4.5" fill="#D7E8E3"/>
+  <text id="nav-num-4" x="264.0" y="595" text-anchor="middle" fill="#ADCBC3" font-size="22.67" font-weight="bold">04</text>
+  <rect id="nav-bar-4" x="240.5" y="622" width="47" height="4.5" fill="#D7E8E3"/>
+  <text id="nav-num-5" x="327.5" y="595" text-anchor="middle" fill="#ADCBC3" font-size="22.67" font-weight="bold">05</text>
+  <rect id="nav-bar-5" x="304" y="622" width="47" height="4.5" fill="#D7E8E3"/>
+  <g id="course-footer-slot" data-pptx-placeholder="footer" data-pptx-idx="10"
+    data-pptx-bounds="41 657 223 34">
+    <text id="course-footer-carrier" data-pptx-carrier="true"
+      x="41" y="683" fill="#07565A" font-size="21.33" font-weight="bold">{{COURSE_NAME}}</text>
+  </g>
+</svg>
