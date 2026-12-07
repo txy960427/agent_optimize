@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs from 'node:fs/promises';
-import { transformWithOxc } from '../../web/node_modules/vite/dist/node/index.js';
+import { transformWithOxc } from '../../apps/web/node_modules/vite/dist/node/index.js';
 
 // Use the web build's transformer, including on supported Node 20.
-const source = await fs.readFile(new URL('../../web/src/domain/data.ts', import.meta.url), 'utf8');
+const source = await fs.readFile(new URL('../../apps/web/src/domain/data.ts', import.meta.url), 'utf8');
 const { code: compiled } = await transformWithOxc(source, 'data.ts');
 const { deriveDecision, decisionTarget, decisionBranches } = await import(
   'data:text/javascript;base64,' + Buffer.from(compiled).toString('base64')

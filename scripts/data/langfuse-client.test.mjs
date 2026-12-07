@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createLangfuseClient, parseIo, normalizeObservation, buildTrace, traceSummary } from '../../server/langfuse-client.mjs';
+import { createLangfuseClient, parseIo, normalizeObservation, buildTrace, traceSummary } from '../../services/api/langfuse-client.mjs';
 
 const options = { baseUrl: 'http://langfuse.test', publicKey: 'pk-lf-test', secretKey: 'sk-lf-test', timeoutMs: 500, retries: 1, retryDelayMs: 1 };
 

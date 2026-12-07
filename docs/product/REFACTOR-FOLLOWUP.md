@@ -1,6 +1,6 @@
 # 重构后的遗留问题修复
 
-2026-11-26。基于当前`web/src/app`、`pages`、`components`、`domain`、`api`、`styles`以及根目录`server`、`shared`结构修复，沿用最后加载的`styles/layout.css`布局约定。没有恢复旧源码目录或覆盖重构中的文件迁移。
+2026-11-26。基于当前`apps/web/src/app`、`pages`、`components`、`domain`、`api`、`styles`以及根目录`server`、`shared`结构修复，沿用最后加载的`styles/layout.css`布局约定。没有恢复旧源码目录或覆盖重构中的文件迁移。
 
 ## 已保留并复核的总纲功能
 

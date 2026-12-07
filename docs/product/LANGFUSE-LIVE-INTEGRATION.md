@@ -41,7 +41,7 @@ LANGFUSE_CACHE_TTL_MS=60000
 | `server/langfuse-client.mjs` | Basic Auth、cursor 翻页、字段组、超时/重试（429/5xx 退避）、错误分类（auth/not-found/bad-request/timeout/network/unavailable）、io 归一化、Trace 重建与摘要 |
 | `server/langfuse-store.mjs` | 与 `createExportStore` 同接口的实时数据源；两阶段加载；单 Trace 详情复用 `mapTrace()` |
 | `server/trace-queries.mjs` | 离线/实时共用的过滤、关键词命中、分页与会话聚合（从 export-store 抽出，行为不变） |
-| `server/plugin.mjs` | `DATA_SOURCE` 决定默认数据源；每个请求可用 `?source=live\|export` 运行时切换（右上角开关），`?project=` 切换 Langfuse 项目；`GET /sources` 列出可选项与项目名；路由不变；Langfuse 错误映射 502（凭据）/504（超时）/503（网络） |
+| `services/api/plugin.mjs` | `DATA_SOURCE` 决定默认数据源；每个请求可用 `?source=live\|export` 运行时切换（右上角开关），`?project=` 切换 Langfuse 项目；`GET /sources` 列出可选项与项目名；路由不变；Langfuse 错误映射 502（凭据）/504（超时）/503（网络） |
 
 ### 两阶段加载
 

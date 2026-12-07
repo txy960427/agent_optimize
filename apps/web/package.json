@@ -1,0 +1,48 @@
+{
+  "name": "agent-tuning-prototype",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 4173 --strictPort",
+    "dev:split": "node ../../scripts/dev-split.mjs",
+    "start:api": "node ../../services/api/main.mjs",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host 127.0.0.1 --port 4173 --strictPort",
+    "test:unit": "node --test ../../scripts/data/message-text.test.mjs ../../scripts/data/contract.test.mjs ../../scripts/data/decision.test.mjs ../../scripts/data/decision-gate.test.mjs ../../scripts/data/issue-brief.test.mjs ../../scripts/data/decision-desk.test.mjs ../../scripts/data/settle-record.test.mjs ../../scripts/data/cascade-run.test.mjs ../../scripts/data/sessions.test.mjs ../../scripts/data/practice.test.mjs ../../scripts/data/config.test.mjs ../../scripts/data/langfuse-client.test.mjs ../../scripts/data/langfuse-store.test.mjs ../../scripts/data/plugin.test.mjs ../../scripts/data/assist-locate-trace.test.mjs ../../scripts/data/assist-locate-step.test.mjs ../../scripts/data/assist-gate.test.mjs ../../scripts/data/assist-assembly.test.mjs ../../scripts/data/assist-selection.test.mjs ../../scripts/data/assist-execution.test.mjs ../../scripts/data/assist-locate-api.test.mjs ../../scripts/data/assist-decision.test.mjs ../../scripts/data/semantic-tree.test.mjs ../../scripts/data/semantic-compat.test.mjs ../../scripts/data/sop-semantic.test.mjs ../../scripts/data/display-extract.test.mjs ../../scripts/data/trace-workspace.test.mjs ../../scripts/data/step-reading.test.mjs ../../scripts/data/api-http.test.mjs ../../scripts/data/investigation-transfer.test.mjs ../../scripts/structure/layout.test.mjs ../../scripts/structure/reading-follow.test.mjs",
+    "test:semantic": "node ../../scripts/pages/trace-workspace-check.mjs --semantic",
+    "test:guide": "node ../../scripts/pages/outline-core-check.mjs",
+    "test:reading": "node ../../scripts/pages/reading-check.mjs",
+    "test:playback": "node ../../scripts/pages/playback-lifecycle-check.mjs",
+    "test:layout": "node ../../scripts/pages/layout-audit.mjs test-results/layout-after --verify",
+    "test:home": "node ../../scripts/pages/home-check.mjs",
+    "test:e2e": "node ../../scripts/pages/trace-workspace-check.mjs",
+    "test:data": "node ../../scripts/data/export-data-check.mjs",
+    "test:live": "node ../../scripts/data/langfuse-live-check.mjs",
+    "test:live:http": "node ../../scripts/data/langfuse-live-check.mjs --http"
+  },
+  "dependencies": {
+    "@agent-optimize/shared": "file:../../packages/shared",
+    "@radix-ui/react-accordion": "1.3.1",
+    "@radix-ui/react-dialog": "1.3.1",
+    "@radix-ui/react-tabs": "1.2.1",
+    "@tanstack/react-table": "8.21.3",
+    "@xyflow/react": "13.0.3",
+    "lucide-react": "1.79.0",
+    "motion": "14.14.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-markdown": "^10.1.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1",
+    "@types/react": "19.3.1",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.0",
+    "autoprefixer": "^10.7.1",
+    "postcss": "^8.5.34",
+    "tailwindcss": "^3.4.19",
+    "typescript": "7.0.2",
+    "vite": "8.3.8"
+  }
+}

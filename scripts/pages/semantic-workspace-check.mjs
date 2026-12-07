@@ -1,6 +1,6 @@
 // B2 端到端：嵌套子agent / 内嵌workflow / skill+重试+并行 夹具经真实HTTP链路进入工作台，
 // 验证步骤隔离、子运行下钻、流程模式与语义标注。运行前需 npm run build && npm run preview。
-import { chromium, expect } from "../../web/node_modules/@playwright/test/index.mjs";
+import { chromium, expect } from "../../apps/web/node_modules/@playwright/test/index.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";

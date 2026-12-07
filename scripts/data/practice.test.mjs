@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createServer } from "../../web/node_modules/vite/dist/node/index.js";
-import { createExportStore } from "../../server/export-store.mjs";
+import { createServer } from "../../apps/web/node_modules/vite/dist/node/index.js";
+import { createExportStore } from "../../services/api/export-store.mjs";
 const server = await createServer({
-  root: new URL("../../web/", import.meta.url).pathname.replace(
+  root: new URL("../../apps/web/", import.meta.url).pathname.replace(
     /^\/([A-Z]:)/i,
     "$1",
   ),

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createServer } from "../../web/node_modules/vite/dist/node/index.js";
-import { deriveSemanticTree } from "../../server/derive-semantic-tree.mjs";
+import { createServer } from "../../apps/web/node_modules/vite/dist/node/index.js";
+import { deriveSemanticTree } from "../../services/api/derive-semantic-tree.mjs";
 import {
   nestedSubagentA,
   agentWithWorkflow,
@@ -9,7 +9,7 @@ import {
   skillRetryParallel,
   asObservations,
 } from "./semantic-fixtures.mjs";
-import { projectTrace, classifyInput } from "../../shared/trace-workspace.mjs";
+import { projectTrace, classifyInput } from '@agent-optimize/shared/trace-workspace.mjs';
 
 const fixture = (make) => {
   const observations = asObservations(make());
@@ -72,7 +72,7 @@ test("Skill 是读取线索，Workflow 保留独立流程节点", () => {
 });
 
 const server = await createServer({
-  root: new URL("../../web/", import.meta.url).pathname.replace(
+  root: new URL("../../apps/web/", import.meta.url).pathname.replace(
     /^\/([A-Z]:)/i,
     "$1",
   ),

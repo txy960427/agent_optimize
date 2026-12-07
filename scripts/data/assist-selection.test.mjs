@@ -10,7 +10,7 @@ import {
   restoreSelectionPromptConfig,
   summarizeSelectionMaterials,
   writeSelectionPromptConfig,
-} from "../../shared/assist-selection.mjs";
+} from '@agent-optimize/shared/assist-selection.mjs';
 
 const selectionBreakdown = {
   scene: "未见 Skill 说明，按直连工具选用核对",

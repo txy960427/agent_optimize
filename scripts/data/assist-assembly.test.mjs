@@ -11,7 +11,7 @@ import {
   restoreAssemblyPromptConfig,
   summarizeAssemblyMaterials,
   writeAssemblyPromptConfig,
-} from "../../shared/assist-assembly.mjs";
+} from '@agent-optimize/shared/assist-assembly.mjs';
 
 const breakdown = {
   task: { label: "本轮任务", text: "打开6498进行阅片", empty: false },

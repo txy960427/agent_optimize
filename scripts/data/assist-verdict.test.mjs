@@ -5,7 +5,7 @@ import {
   buildTraceStepsJson,
   formatCascadePriorJson,
   parseAssistVerdict,
-} from "../../shared/assist-verdict.mjs";
+} from '@agent-optimize/shared/assist-verdict.mjs';
 
 test("parseAssistVerdict 兼容 gate/assembly，忽略 evidence", () => {
   const fromGate = parseAssistVerdict({

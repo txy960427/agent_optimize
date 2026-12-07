@@ -1,4 +1,4 @@
-import {chromium,expect} from '../../web/node_modules/@playwright/test/index.mjs';
+import {chromium,expect} from '../../apps/web/node_modules/@playwright/test/index.mjs';
 import fs from 'node:fs/promises';
 const out='.impeccable/review/object-map-stability';await fs.mkdir(out,{recursive:true});
 const browser=await chromium.launch({channel:'msedge',headless:true});

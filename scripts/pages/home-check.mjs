@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { chromium, expect } from '../../web/node_modules/@playwright/test/index.mjs';
+import { chromium, expect } from '../../apps/web/node_modules/@playwright/test/index.mjs';
 
 const output = path.resolve(process.argv[2] || 'test-results/home-current');
 await fs.mkdir(output, { recursive: true });
@@ -9,7 +9,8 @@ const browser = await chromium.launch({ channel: 'msedge', headless: true });
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
 const errors = [];
 page.on('pageerror', error => errors.push(String(error)));
-const go = route => page.goto('http://127.0.0.1:4173/#' + route, { waitUntil: 'networkidle' });
+const origin = process.env.WEB_ORIGIN || 'http://127.0.0.1:4173';
+const go = route => page.goto(origin + '/#' + route, { waitUntil: 'networkidle' });
 try {
   for (const route of ['/', '/?home=1', '/?home=2', '/?home=3', '/?version=v06', '/?home=3&compare=1&concept=original']) {
     await go(route);

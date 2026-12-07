@@ -1,0 +1,13 @@
+{
+  "name": "@agent-optimize/api",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "start": "node main.mjs",
+    "test": "node --test ../../scripts/data/api-http.test.mjs ../../scripts/data/plugin.test.mjs ../../scripts/data/config.test.mjs"
+  },
+  "dependencies": {
+    "@agent-optimize/shared": "file:../../packages/shared"
+  }
+}

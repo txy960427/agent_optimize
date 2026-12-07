@@ -10,7 +10,7 @@ import {
   restoreDecisionPromptConfig,
   summarizeDecisionMaterials,
   writeDecisionPromptConfig,
-} from "../../shared/assist-decision.mjs";
+} from '@agent-optimize/shared/assist-decision.mjs';
 
 const decisionBreakdown = {
   reply: [{ empty: false, text: "我来后台加载" }],

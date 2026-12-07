@@ -1,0 +1,12 @@
+{
+  "name": "agent-optimize",
+  "private": true,
+  "description": "根目录启动映射。主站在 apps/web，API 在 services/api，共享包在 packages/shared。Agent Lab 在 apps/agent-lab，不进默认生产构建。",
+  "scripts": {
+    "dev": "npm run dev --prefix apps/web",
+    "dev:split": "node scripts/dev-split.mjs",
+    "start:api": "node services/api/main.mjs",
+    "build": "npm run build --prefix apps/web",
+    "test:unit": "npm run test:unit --prefix apps/web"
+  }
+}

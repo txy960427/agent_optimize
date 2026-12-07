@@ -15,8 +15,8 @@ import {
   summarizeStepsForAssist,
   writeAssistIssue,
   writeLocateStepPromptConfig,
-} from "../../shared/assist-locate-step.mjs";
-import { extractJsonObject, normalizeLocateIssue } from "../../shared/assist-locate-trace.mjs";
+} from '@agent-optimize/shared/assist-locate-step.mjs';
+import { extractJsonObject, normalizeLocateIssue } from '@agent-optimize/shared/assist-locate-trace.mjs';
 
 const steps = [
   {

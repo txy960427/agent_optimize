@@ -10,7 +10,7 @@
 
 ## 入口与范围
 
-- 源码：[web/](../../web/README.md)，数据接口在 [server/](../../server/README.md)。React + TypeScript + Vite；React Flow用于真实交互图，Radix用于标签/对话框/折叠，TanStack Table用于案例结果。
+- 源码：[web/](../../apps/web/README.md)，数据接口在 [server/](../../services/api/README.md)。React + TypeScript + Vite；React Flow用于真实交互图，Radix用于标签/对话框/折叠，TanStack Table用于案例结果。
 - 启动：在 web 执行`npm ci`、`npm run dev`，打开`http://127.0.0.1:4173/`。本地预览，不发布或接入内部服务。
 - 七类主页面已连通：首页（两版）、前言、总纲地图、课程、案例检索、SOP工作台、排查记录。
 - 当前读取100条实际Trace与两份异常案例，保留原始ID和字段，详情见[实际数据](REAL-DATA-WORKSPACE.md)。旧四类模拟场景已退出实操。

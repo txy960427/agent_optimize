@@ -1,31 +1,30 @@
 # 智能体调优技术指南 · 部署手册
 
-本地站点，用来阅读调优指南，并在浏览器里查看已导出的 Langfuse 轨迹。页面和数据接口由同一条命令启动，只在本机 `127.0.0.1:4173` 提供服务。
+本地站点，用来阅读调优指南，并在浏览器里查看 Langfuse 轨迹。
+
+- **本机单进程**（对照用）：在 `apps/web` 里 `npm run dev`，页面和 `/api` 都在 `127.0.0.1:4173`。
+- **分进程**（与生产同形）：`npm run start:api` 起 API（默认 `127.0.0.1:4174`），`npm run dev:split` 或按 [deploy/README.md](deploy/README.md) 把页面反代到它。4173 已被占用时换 `WEB_PORT` / `PORT`，不要停掉已有服务。
+- **生产**：用 `deploy/` 的 Nginx + API 容器。不要用 `vite preview` 当生产入口。
 
 2026-11-27：实操工作台默认**实时只读接入内网 Langfuse**（v4 observations-first API），凭据在仓库根 `.env`（不进入 Git）。右上角开关可随时切换**实时数据 ⇄ 本地导出**（`DATA_SOURCE` 只决定默认）。列表默认显示**最近 3 天有数据**的运行，支持时间/关键词/Session ID/用户 ID/ERROR 组合筛选。接入说明、配置与验收见 [LANGFUSE-LIVE-INTEGRATION.md](docs/product/LANGFUSE-LIVE-INTEGRATION.md)。未连接 LLM。
 
 2026-11-26：正式实操页已接入 v3 的会话 → Trace → 步骤定位 → 完整决策图流程，入口为 [调优定位实操—langfuse](http://127.0.0.1:4173/#/cases)。历史记录在右上角，原浏览器记录继续保留。接入说明与边界见 [PRACTICE-INTEGRATION-V3.md](docs/product/PRACTICE-INTEGRATION-V3.md)。
 
-换一台电脑时，保持下面的目录关系，安装 Node.js，在 `web` 里安装依赖后启动即可。
+换一台电脑时，保持下面的目录关系，安装 Node.js，在 `apps/web` 里安装依赖后启动即可。
 
 ```text
 agent_optimize/
-├── data/                  后端读取的导出文件（不进入 Git）
-│   ├── traces.json
-│   ├── anomaly-1-selection-state-mismatch.json
-│   └── anomaly-2-tool-arg-mismatch.json
-├── server/                只读数据接口
-│   ├── export-store.mjs
-│   └── plugin.mjs
-├── shared/                前后端共用的消息读取与数据契约
-└── web/                   前端页面
-    ├── src/
-    ├── public/
-    ├── package.json
-    └── package-lock.json
+├── apps/web               主站前端
+├── apps/agent-lab         Agent Lab（不进默认生产镜像）
+├── packages/shared        前后端共用包 @agent-optimize/shared
+├── services/api           独立 API（原 server/）
+├── deploy/                Nginx / Compose / 部署说明
+├── data/                  导出 JSON（不进入 Git）
+├── docs/ / scripts/       文档与检查脚本
+└── package.json           根启动命令映射
 ```
 
-`docs/`、`design/` 不参与运行，可以不拷贝。
+`docs/`、材料目录不参与运行，可以不拷贝。
 
 ## 环境
 
@@ -38,18 +37,19 @@ agent_optimize/
 
 需要带上：
 
-- `web` 里的源码、`public`、`index.html`、`package.json`、`package-lock.json`、`tsconfig.json`、`vite.config.ts`
-- `server` 目录
-- `shared` 目录（前端和服务端都需要，必须与 `web`、`server` 同级）
+- `apps/web`（含 `public`、`index.html`、`package.json`、`package-lock.json`、`tsconfig.json`、`vite.config.ts`）
+- `services/api`
+- `packages/shared`
+- 根目录 `package.json`、`.env.example`
 - 整个 `data` 目录，并放在仓库根目录
 
-不要拷贝 `web/node_modules`、`web/dist`、`test-results`。依赖在新机器上重新安装，避免把另一台系统的安装包带过去。`data` 里的 JSON 不在 Git 里，需要单独复制。
+不要拷贝各处的 `node_modules`、`apps/web/dist`、`test-results`。依赖在新机器上重新安装。`data` 里的 JSON 不在 Git 里，需要单独复制。
 
 `data` 是内网导出的轨迹，只在获准的机器上使用。
 
 ## 启动
 
-在 `web` 目录执行：
+在 `apps/web` 目录执行：
 
 ```powershell
 npm ci
@@ -60,14 +60,15 @@ npm run dev
 
 端口固定为 `4173`。这个端口已被占用时，命令会直接失败，先关掉占用该端口的程序再启动。
 
-页面构建后仍要带着数据接口一起看，使用：
+页面构建后要和独立 API 一起看，不要把 `vite preview` 当作生产入口：
 
 ```powershell
 npm run build
+npm run start:api
 npm run preview
 ```
 
-预览地址同样是 [http://127.0.0.1:4173/](http://127.0.0.1:4173/)。`preview` 会继续读取项目根目录的 `data`，构建产物里不含这批 JSON。
+`preview` 默认仍占用 `4173`，并把 `/api` 转到 `127.0.0.1:4174`。4173 已有服务时不要启动它。生产用 [deploy/README.md](deploy/README.md)。
 
 ---
 
@@ -75,7 +76,7 @@ npm run preview
 
 前端是 React + TypeScript 页面，由 Vite 编译，源码在 `web/src`。路由写在地址栏 `#` 后面，刷新后仍停在当前页。
 
-开发时 `npm run dev` 会监听源码并自动刷新。`npm run build` 做类型检查，并把页面输出到 `web/dist`。
+开发时 `npm run dev` 会监听源码并自动刷新。`npm run build` 做类型检查，并把页面输出到 `apps/web/dist`。
 
 常用地址：
 
@@ -94,12 +95,13 @@ LLM 辅助入口当前关闭，页面不提供预设建议。
 
 ## 后端
 
-数据接口写在 `server/`，随 `npm run dev` 和 `npm run preview` 一起启动，没有单独的后端进程，也没有数据库。
+数据接口在 `services/api/`。`npm run dev` 仍把它嵌进 Vite；生产和分进程开发用 `node services/api/main.mjs`（`npm run start:api`），没有数据库。
 
 - `export-store.mjs`：读取仓库根目录的 `data/*.json`，按 Trace ID 去重，并生成列表摘要。
-- `plugin.mjs`：把读取结果挂到 `/api/local-data/`。
+- `plugin.mjs`：路由实现，`/api/local-data/` 与 `/api/assist/`。
+- `main.mjs`：独立 HTTP 进程，读取 `PORT`、`HOST`、`DATA_SOURCE`。
 
-接口只接受 GET，只监听 `127.0.0.1`。默认实时只读查询内网 Langfuse（凭据仅在服务端，不回显）；每个请求可用 `?source=live|export` 切换数据源（页面右上角开关），`DATA_SOURCE` 决定默认。两种模式都不改写原始数据。`data` 目录不能通过网址直接下载。
+接口默认只监听 `127.0.0.1`。默认实时只读查询内网 Langfuse（凭据仅在服务端，不回显）；每个请求可用 `?source=live|export` 切换数据源（页面右上角开关），`DATA_SOURCE` 决定默认。两种模式都不改写原始数据。`data` 目录不能通过网址直接下载。设置 `GATEWAY_TOKEN` 后，Nginx 把令牌注入上游，不带令牌的 `/api/local-data` 与 `/api/assist` 返回 401。健康检查是 `GET /health` 和 `GET /api/health`。
 
 | 方法 | 路径 | 作用 |
 | --- | --- | --- |
@@ -144,4 +146,4 @@ Invoke-RestMethod http://127.0.0.1:4173/api/local-data/manifest
 
 ## 开发检查
 
-在 `web` 目录运行 `npm run test:unit` 与 `npm run build`。启动本地服务后，`npm run test:home`检查当前唯一首页、章节卡片及旧地址兼容，`npm run test:guide`检查总纲地图和决策路线，`npm run test:playback`检查点击与播放生命周期，`npm run test:reading`检查阅读与目录定位，`npm run test:e2e`检查真实导出工作台（脚本自动切到本地导出夹具，无需改 `.env`）。`npm run test:live` 对真实内网 Langfuse 做只读验收（需要 `.env` 凭据）；服务运行时用 `npm run test:live:http` 额外检查 HTTP 层。页面检查使用独立无头Edge，不读取已有浏览器标签或桌面。
+在 `apps/web` 目录运行 `npm run test:unit` 与 `npm run build`。启动本地服务后，`npm run test:home`检查当前唯一首页、章节卡片及旧地址兼容，`npm run test:guide`检查总纲地图和决策路线，`npm run test:playback`检查点击与播放生命周期，`npm run test:reading`检查阅读与目录定位，`npm run test:e2e`检查真实导出工作台（脚本自动切到本地导出夹具，无需改 `.env`）。`npm run test:live` 对真实内网 Langfuse 做只读验收（需要 `.env` 凭据）；服务运行时用 `npm run test:live:http` 额外检查 HTTP 层。页面检查使用独立无头Edge，不读取已有浏览器标签或桌面。

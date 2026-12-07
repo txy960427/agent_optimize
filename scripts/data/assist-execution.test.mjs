@@ -9,7 +9,7 @@ import {
   restoreExecutionPromptConfig,
   summarizeExecutionMaterials,
   writeExecutionPromptConfig,
-} from "../../shared/assist-execution.mjs";
+} from '@agent-optimize/shared/assist-execution.mjs';
 
 const breakdown = {
   summary: "1 次调用 · 有返回",

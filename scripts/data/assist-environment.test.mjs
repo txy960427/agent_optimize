@@ -6,7 +6,7 @@ import {
   buildEnvironmentPrompt,
   parseEnvironmentResult,
   summarizeEnvironmentMaterials,
-} from "../../shared/assist-environment.mjs";
+} from '@agent-optimize/shared/assist-environment.mjs';
 
 test("空环境材料 → empty", () => {
   const summary = summarizeEnvironmentMaterials([]);

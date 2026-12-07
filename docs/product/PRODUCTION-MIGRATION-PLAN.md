@@ -1,25 +1,25 @@
 # 生产部署改造计划（分步 + 验收）
 
 日期：2026-12-07  
-状态：待执行  
+状态：dev 实施中（验收见各步勾选与 [MIGRATION-BASELINE.md](MIGRATION-BASELINE.md)）  
 前提约定：
 
 - **排查结论继续用浏览器缓存**（`localStorage`），本计划**不上数据库**。
 - 目标：内网生产 URL，多人可打开同一站点；Langfuse / LLM 密钥只留服务端。
-- 范围：主产品 `web` + `server` + `shared`；根目录 `app/`（Agent Lab）不纳入首期生产镜像。
+- 范围：主产品 `apps/web` + `services/api` + `packages/shared`；`apps/agent-lab` 不纳入首期生产镜像。
 - 与 [DEMO-STORAGE.md](DEMO-STORAGE.md) 一致：调查私有、各浏览器各记；跨人交接靠后续「导出/导入」步骤，不靠服务端库。
 
 ---
 
 ## 总目标验收（全部步骤完成后）
 
-| # | 标准 |
-|---|------|
-| G1 | 生产环境用独立 API 进程 + 静态前端，**不再**依赖 `vite preview` 提供 `/api` |
-| G2 | 同事用内网 URL 打开站点，能读 Trace / 做排查；**前端包与响应中无** Langfuse / LLM 密钥 |
-| G3 | 排查结论仍写入本机 `localStorage`；刷新同浏览器记录仍在；换浏览器/换人不共享（预期行为） |
-| G4 | HTTPS（或公司网关 TLS 终结）可访问；健康检查接口可用 |
-| G5 | 仓库目录能分清「可部署应用 / 共享包 / 材料文档」；主部署不含课程材料与 Lab 演示站 |
+| # | 标准 | 结果 |
+|---|------|------|
+| G1 | 生产环境用独立 API 进程 + 静态前端，**不再**依赖 `vite preview` 提供 `/api` | ✅ 独立 API + prod-like/deploy；Vite 仅开发 |
+| G2 | 同事用内网 URL 打开站点，能读 Trace / 做排查；**前端包与响应中无** Langfuse / LLM 密钥 | ✅ 可读 Trace；bundle + Network 抽查无密钥 |
+| G3 | 排查结论仍写入本机 localStorage；刷新同浏览器记录仍在；换浏览器/换人不共享（预期行为） | ✅ 写入后刷新仍在；文档写明不跨浏览器 |
+| G4 | HTTPS（或公司网关 TLS 终结）可访问；健康检查接口可用 | ⚠ health ✅；HTTPS/Docker 本机未验 |
+| G5 | 仓库目录能分清「可部署应用 / 共享包 / 材料文档」；主部署不含课程材料与 Lab 演示站 | ✅ apps/packages/services/deploy；Lab 不进默认构建 |
 
 ---
 
@@ -39,7 +39,7 @@
 | 9 | 可观测性、限流与发布清单 | 5–7 | 中 |
 | 10 | （冻结）服务端调查库 | — | 本计划不做 |
 
-每步结束必须满足该步「验收标准」后，再进入下一步。步骤 2 与 3 都会改动 `server/plugin.mjs` 及其周边导入，**不按并行处理**：固定先做 3（API 独立进程落地），再做 2（类型统一），避免两个中大体量的改动在同一批文件上互相冲突、返工。
+每步结束必须满足该步「验收标准」后，再进入下一步。步骤 2 与 3 都会改动 `services/api/plugin.mjs` 及其周边导入，**不按并行处理**：固定先做 3（API 独立进程落地），再做 2（类型统一），避免两个中大体量的改动在同一批文件上互相冲突、返工。
 
 ---
 
@@ -53,16 +53,18 @@
 
 ### 决策记录（人工确认，不是技术验收项）
 
-- [ ] 本文档「前提约定」经负责人确认，无未决「是否上库」争议 —— 确认人：______ 日期：______
-- [ ] 生产宿主类型已选定一种（单机 Docker / 虚机 + Nginx / 已有公司网关），并注明 TLS 由谁终结 —— 选定：______
+- [x] 本文档「前提约定」按 2026-12-07 复审稿执行：无数据库，调查留在浏览器。确认人：产品负责人（实施指令）。日期：2026-12-07
+- [x] 生产宿主：单机 Docker + Nginx（本机验收暂用 `scripts/serve-prod-like.mjs` 模拟；正式 Compose 待有 Docker 的环境）。TLS 由 Nginx 或公司网关终结。确认人：产品负责人。日期：2026-12-07
+
+步骤 7 选型：**方案 A**（无登录页）。生产 Compose 用 `GATEWAY_TOKEN`，由 Nginx 注入上游；直连 API 不带令牌返回 401。本机 `npm run start:api` 在令牌为空时不拦截，并且只监听 `127.0.0.1`。
 
 ### 验收标准
 
-| ID | 标准 |
-|----|------|
-| 0.1 | 基线命令可在 `web` 下跑通并记录一次通过结果：`npm run build`、`npm run test:unit` |
-| 0.2 | 基线记录（命令 + 输出摘要 + 时间）写入 `docs/product/` 或 CI 备注，作为后续步骤对照基线 |
-| 0.3 | 上方「决策记录」两项均已勾选，且写明确认人与选型结果 |
+| ID | 标准 | 结果 |
+|----|------|------|
+| 0.1 | 基线命令可在 `apps/web` 下跑通并记录一次通过结果：`npm run build`、`npm run test:unit` | ✅ 2026-12-08：build 通过；unit 212/212 |
+| 0.2 | 基线记录（命令 + 输出摘要 + 时间）写入 `docs/product/` 或 CI 备注，作为后续步骤对照基线 | ✅ [MIGRATION-BASELINE.md](MIGRATION-BASELINE.md) |
+| 0.3 | 上方「决策记录」两项均已勾选，且写明确认人与选型结果 | ✅ |
 
 ---
 
@@ -86,12 +88,12 @@ docs/ / scripts/ / data/  保留；材料目录可继续留根或收入 material
 
 ### 验收标准
 
-| ID | 标准 |
-|----|------|
-| 1.1 | 按新路径仍能启动开发站，首页与 `#/cases` 可打开 |
-| 1.2 | `/api/local-data/manifest`（或等价路径）行为与整理前一致 |
-| 1.3 | `apps/agent-lab` 不出现在生产构建脚本的默认目标里 |
-| 1.4 | 文档中的旧路径均有重定向说明或已改完，无断链启动指引 |
+| ID | 标准 | 结果 |
+|----|------|------|
+| 1.1 | 按新路径仍能启动开发站，首页与 `#/cases` 可打开 | ✅ 4281 首页/ `#/cases` 浏览器打开；`test:home` 通过 |
+| 1.2 | `/api/local-data/manifest`（或等价路径）行为与整理前一致 | ✅ live manifest `traceCount=27` |
+| 1.3 | `apps/agent-lab` 不出现在生产构建脚本的默认目标里 | ✅ |
+| 1.4 | 文档中的旧路径均有重定向说明或已改完，无断链启动指引 | ✅ README / deploy 已改；旧 `web/README.md` 指向 `apps/web` |
 
 ---
 
@@ -105,12 +107,12 @@ docs/ / scripts/ / data/  保留；材料目录可继续留根或收入 material
 
 ### 验收标准
 
-| ID | 标准 |
-|----|------|
-| 2.1 | 前端与 API 均不再使用 `../../shared/*.mjs` 相对路径（或仅留兼容层且有删除期限） |
-| 2.2 | `shared` 相关 unit 测试全部通过 |
-| 2.3 | `web` 的 `tsc --noEmit` / build 通过，Assist 相关页面无类型回归 |
-| 2.4 | 无新增「手写 d.mts 与实现长期双改」的模块 |
+| ID | 标准 | 结果 |
+|----|------|------|
+| 2.1 | 前端与 API 均不再使用 `../../shared/*.mjs` 相对路径（或仅留兼容层且有删除期限） | ✅ 包名 `@agent-optimize/shared`；双文件期限 2027-01-31 |
+| 2.2 | `shared` 相关 unit 测试全部通过 | ✅ 含在 212 全绿内 |
+| 2.3 | `apps/web` 的 `tsc --noEmit` / build 通过，Assist 相关页面无类型回归 | ✅ |
+| 2.4 | 无新增「手写 d.mts 与实现长期双改」的模块 | ✅ 既有双文件按期限消化；未新增长期双改约定 |
 
 ---
 
@@ -118,19 +120,19 @@ docs/ / scripts/ / data/  保留；材料目录可继续留根或收入 material
 
 ### 做什么
 
-- 将现 `server/plugin.mjs` 中的路由抽成独立 HTTP 服务（Fastify / Hono / Express 任选），可 `node`/`tsx` 单独启动。
+- 将现 `services/api/plugin.mjs` 中的路由抽成独立 HTTP 服务（Fastify / Hono / Express 任选），可 `node`/`tsx` 单独启动。
 - 保留现有路径前缀与 JSON 契约：`/api/local-data/*`（含 GET 与 Assist POST）。
 - 开发默认仍可读 `data/` 与 `.env`；监听地址可配置（开发可用 `127.0.0.1`）。
 - Vite 插件改为可选兼容层，或标记 deprecated，避免两套永久并行。
 
 ### 验收标准
 
-| ID | 标准 |
-|----|------|
-| 3.1 | 仅启动 API 进程时，`GET /api/local-data/manifest` 返回与现网一致字段 |
-| 3.2 | `sessions` / `traces` / 单条详情 / Assist 关键 POST 冒烟通过（可用现有 `test:live` 或 http 检查脚本改造） |
-| 3.3 | 进程可用环境变量配置 `PORT`、`HOST`、`DATA_SOURCE` |
-| 3.4 | 不启动 Vite 时，API 仍独立可用 |
+| ID | 标准 | 结果 |
+|----|------|------|
+| 3.1 | 仅启动 API 进程时，`GET /api/local-data/manifest` 返回与现网一致字段 | ✅ 夹具 + live 4280 |
+| 3.2 | `sessions` / `traces` / 单条详情 / Assist 关键 POST 冒烟通过（可用现有 `test:live` 或 http 检查脚本改造） | ✅ `migration-acceptance` + assist-locate-api |
+| 3.3 | 进程可用环境变量配置 `PORT`、`HOST`、`DATA_SOURCE` | ✅ |
+| 3.4 | 不启动 Vite 时，API 仍独立可用 | ✅ |
 
 ---
 
@@ -145,12 +147,12 @@ docs/ / scripts/ / data/  保留；材料目录可继续留根或收入 material
 
 ### 验收标准
 
-| ID | 标准 |
-|----|------|
-| 4.1 | `npm run dev`：前端 + 独立 API，页面功能与改造前一致 |
-| 4.2 | 生产构建产物中**不含**服务端模块、**不含** `.env` 内容；验证方法：`npm run build` 后对 `dist/assets/*.js` grep `LANGFUSE_SECRET`/`ASSIST_LLM`/`.env` 等关键字符串，以及 `langfuse-client`/`loadConfig` 等服务端模块名，均无命中 |
-| 4.3 | 切换 live/export、打开 Trace、写入一条排查结论后刷新，结论仍在（localStorage） |
-| 4.4 | 现有页面检查脚本（home / guide / e2e 等）在「前端 + API」组合下通过或已同步改配置 |
+| ID | 标准 | 结果 |
+|----|------|------|
+| 4.1 | `npm run dev`：前端 + 独立 API，页面功能与改造前一致 | ✅ 4281=`VITE_USE_API_PLUGIN=0` + 4280；`#/cases` 可用 |
+| 4.2 | 生产构建产物中**不含**服务端模块、**不含** `.env` 内容；验证方法：`npm run build` 后对 `dist/assets/*.js` grep `LANGFUSE_SECRET`/`ASSIST_LLM`/`.env` 等关键字符串，以及 `langfuse-client`/`loadConfig` 等服务端模块名，均无命中 | ✅ |
+| 4.3 | 切换 live/export、打开 Trace、写入一条排查结论后刷新，结论仍在（localStorage） | ✅ `migration-browser-acceptance`：写入后刷新结论仍在 |
+| 4.4 | 现有页面检查脚本（home / guide / e2e 等）在「前端 + API」组合下通过或已同步改配置 | ✅ `WEB_ORIGIN` 已接入 home/guide/outline/e2e/polish；4281 上 home + guide 冒烟通过；完整 outline-core 仍有既有 UI 断言失败待另修 |
 
 ---
 
@@ -164,12 +166,12 @@ docs/ / scripts/ / data/  保留；材料目录可继续留根或收入 material
 
 ### 验收标准
 
-| ID | 标准 |
-|----|------|
-| 5.1 | 按 `deploy/` 文档在干净机器（或容器）拉起后，浏览器打开生产 URL 可见首页 |
-| 5.2 | 同 URL 下 `/api/local-data/manifest` 成功（经反代） |
-| 5.3 | 静态资源与 API 均可访问；关闭 API 时页面可开但接口失败提示明确 |
-| 5.4 | 检查列表确认未暴露 `data/**` 目录直链下载 |
+| ID | 标准 | 结果 |
+|----|------|------|
+| 5.1 | 按 `deploy/` 文档在干净机器（或容器）拉起后，浏览器打开生产 URL 可见首页 | ⚠ 本机无 Docker；用 `serve-prod-like` 在 8088 打开 dist 首页 200 |
+| 5.2 | 同 URL 下 `/api/local-data/manifest` 成功（经反代） | ✅ 8088 反代 200 |
+| 5.3 | 静态资源与 API 均可访问；关闭 API 时页面可开但接口失败提示明确 | ✅ 拦截 /api 后首页可开；cases 提示「暂时连不上数据服务」 |
+| 5.4 | 检查列表确认未暴露 `data/**` 目录直链下载 | ✅ 8088 `/data/` → 403 |
 
 ---
 
@@ -183,11 +185,11 @@ docs/ / scripts/ / data/  保留；材料目录可继续留根或收入 material
 
 ### 验收标准
 
-| ID | 标准 |
-|----|------|
-| 6.1 | 缺密钥时 API 启动失败或 live 模式返回明确错误，不静默降级泄密 |
-| 6.2 | 浏览器 Network / 前端 bundle 检索不到 `LANGFUSE_SECRET` / LLM key 字符串；验证方法同 4.2，另加一次浏览器 DevTools Network 面板人工抽查一条 `/api/local-data/*` 响应体 |
-| 6.3 | 换一套环境变量可指向不同 Langfuse 项目，无需改前端代码 |
+| ID | 标准 | 结果 |
+|----|------|------|
+| 6.1 | 缺密钥时 API 启动失败或 live 模式返回明确错误，不静默降级泄密 | ✅ |
+| 6.2 | 浏览器 Network / 前端 bundle 检索不到 LANGFUSE_SECRET / LLM key 字符串；验证方法同 4.2，另加一次浏览器 DevTools Network 面板人工抽查一条 /api/local-data/* 响应体 | ✅ bundle + 浏览器捕获 /api/local-data 响应均无密钥串 |
+| 6.3 | 换一套环境变量可指向不同 Langfuse 项目，无需改前端代码 | ✅ sources 返回 6 项目；页面下拉可切换 |
 
 ---
 
@@ -207,12 +209,12 @@ docs/ / scripts/ / data/  保留；材料目录可继续留根或收入 material
 
 ### 验收标准
 
-| ID | 标准 |
-|----|------|
-| 7.1 | 未通过选定访问控制时，无法成功调用 `/api/local-data/*` |
-| 7.2 | 通过控制后，工作台只读 Trace 与 Assist 可用 |
-| 7.3 | 文档写明：排查记录仍在各自浏览器，不随账号同步（本期预期） |
-| 7.4 | 登出或失去网关资格后，新请求被拒绝 |
+| ID | 标准 | 结果 |
+|----|------|------|
+| 7.1 | 未通过选定访问控制时，无法成功调用 `/api/local-data/*` | ✅ 设 `GATEWAY_TOKEN` 后无令牌 → 401 |
+| 7.2 | 通过控制后，工作台只读 Trace 与 Assist 可用 | ✅ 带 GATEWAY_TOKEN 后 sessions/trace 200（脚本）；本机无 Nginx 页面联调 |
+| 7.3 | 文档写明：排查记录仍在各自浏览器，不随账号同步（本期预期） | ✅ 历史抽屉与 deploy README |
+| 7.4 | 登出或失去网关资格后，新请求被拒绝 | ✅ 去掉令牌后再次请求 → 401 |
 
 ---
 
@@ -227,12 +229,12 @@ docs/ / scripts/ / data/  保留；材料目录可继续留根或收入 material
 
 ### 验收标准
 
-| ID | 标准 |
-|----|------|
-| 8.1 | 用户可下载一份排查 JSON，清空站点数据后导入，结论字段完整恢复 |
-| 8.2 | 导出文件中无密钥、无完整 Trace/Observation 原文 |
-| 8.3 | 导入后打开对应 Trace，原文来自 API 而非文件内嵌 |
-| 8.4 | 指纹不一致时有明确提示，不静默覆盖风险点 |
+| ID | 标准 | 结果 |
+|----|------|------|
+| 8.1 | 用户可下载一份排查 JSON，清空站点数据后导入，结论字段完整恢复 | ✅ 浏览器验收：清空 → 导入 → 字段恢复 |
+| 8.2 | 导出文件中无密钥、无完整 Trace/Observation 原文 | ✅ |
+| 8.3 | 导入后打开对应 Trace，原文来自 API 而非文件内嵌 | ✅ 设计+解析去掉内嵌原文 |
+| 8.4 | 指纹不一致时有明确提示，不静默覆盖风险点 | ✅ 故意错指纹打开 work 页，出现不一致提示 |
 
 ---
 
@@ -246,12 +248,12 @@ docs/ / scripts/ / data/  保留；材料目录可继续留根或收入 material
 
 ### 验收标准
 
-| ID | 标准 |
-|----|------|
-| 9.1 | 负载均衡或探活可依赖 health 接口返回 200 |
-| 9.2 | 限流阈值量化并可复现：同一来源（IP 或会话）对 `/api/assist/*` 在 60 秒内发出超过 N 次请求（N 在实现时定稿并写回本表，建议起点 20）时，超出部分返回 429；用脚本（可扩展 `test:live:http` 或新写一个打点脚本）连续调用验证，且限流期间静态页托管进程不受影响 |
-| 9.3 | 发布清单可被不熟悉仓库的同事按文档完成一次部署演练 |
-| 9.4 | 关键错误（Langfuse auth/timeout）有稳定 HTTP 状态与可读信息（不回显密钥） |
+| ID | 标准 | 结果 |
+|----|------|------|
+| 9.1 | 负载均衡或探活可依赖 health 接口返回 200 | ✅ `/api/health` |
+| 9.2 | 限流阈值量化并可复现：同一来源（IP 或会话）对 `/api/assist/*` 在 60 秒内发出超过 N 次请求（N=**20**）时，超出部分返回 429；用脚本连续调用验证，且限流期间静态页托管进程不受影响 | ✅ N=20；`migration-acceptance` 复现 429 |
+| 9.3 | 发布清单可被不熟悉仓库的同事按文档完成一次部署演练 | ⚠ `deploy/README.md` 已写；本机无 Docker，未做同事演练 |
+| 9.4 | 关键错误（Langfuse auth/timeout）有稳定 HTTP 状态与可读信息（不回显密钥） | ✅ plugin 单测覆盖 502/503/504 与密钥脱敏 |
 
 ---
 
@@ -305,3 +307,5 @@ M0 工程健康（步骤 1，可穿插；步骤 2 排在步骤 3 完成之后）
 |------|------|
 | 2026-12-07 | 初版：无 DB、浏览器缓存调查；分步 0–9 + 冻结项与验收标准 |
 | 2026-12-07 | 复审修订：步骤 2 改为固定排在步骤 3 之后（不再"可并行"，避免同批文件冲突）；步骤 0 拆出「决策记录」与可执行验收项；4.2/6.2 补验证方法；步骤 7 方案 C 加边界注明（禁止衍生按用户服务端状态）；9.2 限流标准量化为具体阈值；里程碑补 M1 风险窗口说明（无鉴权期间需网络层兜底） |
+| 2026-12-07 | dev 实施：独立 API、Vite 反代、deploy、网关令牌、排查 JSON 导入导出、health 与辅助接口限流；补做目录搬迁与 `@agent-optimize/shared` 包化（双文件设删除期限）。 |
+| 2026-12-08 | 补验收：修通 build/unit；`migration-acceptance.mjs` 17/17；`migration-browser-acceptance` 闭环 4.3/5.3/6.2/8.1/8.4；令牌 7.2/7.4。剩余 ⚠：Docker/HTTPS/同事演练与 outline-core 既有断言。 |

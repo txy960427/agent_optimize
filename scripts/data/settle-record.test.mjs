@@ -1,10 +1,10 @@
 // 结案弹窗：SOP 排查记录纯函数。先写失败测试。
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createServer } from "../../web/node_modules/vite/dist/node/index.js";
+import { createServer } from "../../apps/web/node_modules/vite/dist/node/index.js";
 
 const server = await createServer({
-  root: new URL("../../web/", import.meta.url).pathname.replace(/^\/([A-Z]:)/i, "$1"),
+  root: new URL("../../apps/web/", import.meta.url).pathname.replace(/^\/([A-Z]:)/i, "$1"),
   configFile: false,
   server: { middlewareMode: true },
   appType: "custom",
@@ -21,7 +21,7 @@ try {
     const record = deskSettleRecord({
       submitted: true,
       verdicts: yes,
-      answers: { D2: "no" },
+      answers: { E1: "yes", D2: "no" },
       gate: "yes",
       issueBrief: "我希望直接前台就打开",
       pending: "",
@@ -56,6 +56,7 @@ try {
       record.path.map((item) => [item.id, item.answerLabel, item.note]),
       [
         ["D1", "是", ""],
+        ["E1", "是", ""],
         ["D2", "否", "不该先查再开，应直接打开"],
       ],
     );

@@ -1,4 +1,4 @@
-import { chromium } from '../../web/node_modules/@playwright/test/index.mjs';
+import { chromium } from '../../apps/web/node_modules/@playwright/test/index.mjs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
@@ -8,7 +8,8 @@ const browser=await chromium.launch({channel:'msedge',headless:true});
 const page=await browser.newPage({viewport:{width:1440,height:1040},reducedMotion:'reduce'});
 const errors=[];page.on('pageerror',e=>errors.push(String(e)));
 const assert=(condition,message)=>{if(!condition)throw new Error(message)};
-const go=route=>page.goto('http://127.0.0.1:4173/#'+route,{waitUntil:'networkidle'});
+const origin=process.env.WEB_ORIGIN||'http://127.0.0.1:4173';
+const go=route=>page.goto(origin+'/#'+route,{waitUntil:'networkidle'});
 const navLinks=()=>page.locator('.app-sidebar nav a').evaluateAll(links=>links.map(a=>[a.getAttribute('href'),a.textContent]));
 async function shot(name){await page.evaluate(()=>{if(document.activeElement instanceof HTMLElement)document.activeElement.blur();scrollTo({top:0,behavior:'instant'})});await page.waitForTimeout(100);await page.screenshot({path:path.join(output,name),fullPage:true});}
 async function next(count){for(let i=0;i<count;i++)await page.getByRole('button',{name:'下一步演示',exact:true}).click();}

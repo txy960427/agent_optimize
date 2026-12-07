@@ -1,8 +1,8 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import assert from 'node:assert/strict';
-import { chromium } from '../../web/node_modules/@playwright/test/index.mjs';
-import { createServer } from '../../web/node_modules/vite/dist/node/index.js';
+import { chromium } from '../../apps/web/node_modules/@playwright/test/index.mjs';
+import { createServer } from '../../apps/web/node_modules/vite/dist/node/index.js';
 
 const output = path.resolve(process.argv[2] || 'test-results/layout-audit');
 await fs.mkdir(output, { recursive: true });
@@ -133,7 +133,7 @@ if (process.argv.includes('--verify')) {
   }
   await page.goto('http://127.0.0.1:4173/#/cases');
   // 排查记录在Node侧用与页面相同的领域函数生成（预览构建产物无/src模块，不能在浏览器里动态import源码）。
-  const vite=await createServer({root:new URL('../../web/',import.meta.url).pathname.replace(/^\/([A-Z]:)/i,'$1'),configFile:false,server:{middlewareMode:true},appType:'custom'});
+  const vite=await createServer({root:new URL('../../apps/web/',import.meta.url).pathname.replace(/^\/([A-Z]:)/i,'$1'),configFile:false,server:{middlewareMode:true},appType:'custom'});
   let investigation;
   try {
     const {newInvestigation}=await vite.ssrLoadModule('/src/domain/data.ts');

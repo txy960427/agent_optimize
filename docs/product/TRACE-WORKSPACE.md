@@ -20,11 +20,11 @@
 ## 代码划分
 
 - `shared/trace-workspace.mjs`：只读数据投影、输入分类、工具返回配对、运行段引用去重。
-- `web/src/domain/workspace.ts`：旧映射兼容、已定位运行段解析。
-- `web/src/pages/work/TraceTimeline.tsx`：步骤导航、定位入口、核对和持久化交接。
+- `apps/web/src/domain/workspace.ts`：旧映射兼容、已定位运行段解析。
+- `apps/web/src/pages/work/TraceTimeline.tsx`：步骤导航、定位入口、核对和持久化交接。
 - `TraceStepDetails.tsx`：统一输入/执行/输出呈现。
 - `TraceWorkspaceDrawer.tsx`：完整上下文、观测原文与引用，复用现有 RecordReader 和 Radix 抽屉。
-- `web/src/styles/trace-timeline.css`：工作台专用样式，不改全站导航和阅读版心。
+- `apps/web/src/styles/trace-timeline.css`：工作台专用样式，不改全站导航和阅读版心。
 
 数据源请求明确传递 live / export，选择器按服务端可用来源启用选项，避免本地导出被标成实时结果。原始数据与凭据不进入提交。
 

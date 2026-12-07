@@ -2,8 +2,8 @@
 // 这是"旧结论可复现"的硬约束：任何解析层改动导致步骤数/顺序漂移，此测试红。
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createExportStore } from '../../server/export-store.mjs';
-import { deriveSemanticTree } from '../../server/derive-semantic-tree.mjs';
+import { createExportStore } from '../../services/api/export-store.mjs';
+import { deriveSemanticTree } from '../../services/api/derive-semantic-tree.mjs';
 
 function agentSegments(tree) {
   const out = [];

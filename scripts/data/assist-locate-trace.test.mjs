@@ -14,7 +14,7 @@ import {
   writeLocatePromptConfig,
   normalizeLocateIssue,
   requireLocateIssue,
-} from "../../shared/assist-locate-trace.mjs";
+} from '@agent-optimize/shared/assist-locate-trace.mjs';
 
 const traces = [
   { id: "t-a", input: "查选中", output: "没有选中", errorCount: 0, startTime: "2026-12-01T03:13:44Z", duration: 1.2, observationCount: 10 },

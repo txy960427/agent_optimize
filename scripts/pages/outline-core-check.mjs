@@ -1,4 +1,4 @@
-import { chromium } from '../../web/node_modules/@playwright/test/index.mjs';
+import { chromium } from '../../apps/web/node_modules/@playwright/test/index.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -6,7 +6,8 @@ import path from 'node:path';
 const output=process.argv[2]||path.resolve('test-results/outline-core');await fs.mkdir(output,{recursive:true});
 const browser=await chromium.launch({channel:'msedge',headless:true});const page=await browser.newPage({viewport:{width:1440,height:1000},reducedMotion:'reduce'});const errors=[];
 page.on('pageerror',error=>errors.push(String(error)));page.setDefaultTimeout(15000);
-const go=route=>page.goto('http://127.0.0.1:4173/#'+route,{waitUntil:'networkidle'});
+const origin=process.env.WEB_ORIGIN||'http://127.0.0.1:4173';
+const go=route=>page.goto(origin+'/#'+route,{waitUntil:'networkidle'});
 const graph=page.locator('.decision-explorer');const panel=graph.locator('.decision-inspector');const node=id=>page.locator(`.outline-object-map .map-primary .react-flow__node[data-id="${id}"]`);
 async function shot(name,locator){await page.mouse.move(0,0);await page.waitForTimeout(150);if(locator)await locator.screenshot({path:path.join(output,name)});else await page.screenshot({path:path.join(output,name),fullPage:false});}
 async function answer(value){await panel.locator('.decision-answer-buttons').getByRole('button',{name:value,exact:true}).click();}

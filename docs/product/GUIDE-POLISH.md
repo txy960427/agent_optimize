@@ -40,9 +40,9 @@
 
 ## 实现、检查与快照
 
-- `web/src/components/GuideMark.tsx`与`web/public/guide-mark.svg`：品牌与favicon。
-- `web/src/app/GuideTools.tsx`：查找与打印，索引使用已有章节/课程数据。
-- `web/src/styles/guide-polish.css`：全局工具、面包屑、首页容器、表格与打印样式。
+- `apps/web/src/components/GuideMark.tsx`与`web/public/guide-mark.svg`：品牌与favicon。
+- `apps/web/src/app/GuideTools.tsx`：查找与打印，索引使用已有章节/课程数据。
+- `apps/web/src/styles/guide-polish.css`：全局工具、面包屑、首页容器、表格与打印样式。
 - `scripts/pages/guide-polish-check.mjs`：工具/焦点/查找状态、打印命令与纸面、面包屑、表格与各尺寸布局。
 - `home-sop-check.mjs`：既有五阶段演示和两版首页；`reading-check.mjs`：43个阅读锚点；`real-workspace-check.mjs`：实际数据排查路径与选中/保存恢复。
 - 修改前快照已于 2026-11-26 移出仓库。

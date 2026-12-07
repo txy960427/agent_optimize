@@ -1,0 +1,14 @@
+FROM node:22-bookworm-slim AS build
+WORKDIR /app
+COPY package.json ./
+COPY apps/web/package.json apps/web/package-lock.json ./apps/web/
+COPY packages/shared ./packages/shared
+COPY services/api ./services/api
+COPY apps/web ./apps/web
+WORKDIR /app/apps/web
+RUN npm ci && npx vite build
+
+FROM nginx:1.27-alpine
+COPY deploy/nginx.conf.template /etc/nginx/templates/default.conf.template
+COPY --from=build /app/apps/web/dist /usr/share/nginx/html
+EXPOSE 8080

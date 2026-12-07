@@ -1,0 +1,41 @@
+# 生产入口。静态页与 API 分开，不再使用 vite preview。
+# 浏览器只打开 web 的 8088；API 的 4280 仅绑在本机，用来核对「没带网关令牌会被拒绝」。
+# 这两个端口都不是 4173，避免撞上正在跑的开发站。
+
+services:
+  api:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.api
+    environment:
+      HOST: 0.0.0.0
+      PORT: "4174"
+      DATA_SOURCE: ${DATA_SOURCE:-live}
+      GATEWAY_TOKEN: ${GATEWAY_TOKEN:?请在仓库根 .env 或 shell 中设置 GATEWAY_TOKEN}
+      LANGFUSE_BASE_URL: ${LANGFUSE_BASE_URL:-}
+      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
+      LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
+      LANGFUSE_TIMEOUT_MS: ${LANGFUSE_TIMEOUT_MS:-15000}
+      LANGFUSE_CACHE_TTL_MS: ${LANGFUSE_CACHE_TTL_MS:-60000}
+      ASSIST_LLM_MODE: ${ASSIST_LLM_MODE:-}
+      ASSIST_LLM_BASE_URL: ${ASSIST_LLM_BASE_URL:-}
+      ASSIST_LLM_API_KEY: ${ASSIST_LLM_API_KEY:-}
+      ASSIST_LLM_MODEL: ${ASSIST_LLM_MODEL:-}
+      ASSIST_LLM_TIMEOUT_MS: ${ASSIST_LLM_TIMEOUT_MS:-300000}
+      ASSIST_BODY_LIMIT_BYTES: ${ASSIST_BODY_LIMIT_BYTES:-8000000}
+      ASSIST_RATE_LIMIT: ${ASSIST_RATE_LIMIT:-20}
+      ASSIST_RATE_WINDOW_MS: ${ASSIST_RATE_WINDOW_MS:-60000}
+      HTTP_REQUEST_TIMEOUT_MS: ${HTTP_REQUEST_TIMEOUT_MS:-310000}
+      TRUST_PROXY: "1"
+    ports:
+      - "127.0.0.1:4280:4174"
+  web:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.web
+    environment:
+      GATEWAY_TOKEN: ${GATEWAY_TOKEN:?请在仓库根 .env 或 shell 中设置 GATEWAY_TOKEN}
+    depends_on:
+      - api
+    ports:
+      - "127.0.0.1:8088:8080"

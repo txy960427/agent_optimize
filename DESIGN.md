@@ -94,7 +94,7 @@ components:
 
 状态：首页v0.12，实操工作台v0.9，前言内容v0.8，其余课程延续v0.6。首页完整SOP以[HOME-V12.md](docs/product/HOME-V12.md)为准。依据实际前言校正全链路指南定位，同时保留首页1和首页2；调优总纲是第1章，对象地图位于该章。深色架构科普演示位于前言，原有调优四环节改为浅色随文图。保留已认可配色和两栏实操。范围见 [docs/product/README.md](docs/product/README.md)，审查见 [UX-REVIEW.md](docs/product/UX-REVIEW.md)。
 
-实施补充：当前入口在 [README.md](README.md)，前端在 `web/`，数据接口在 `server/`。原型实现/验证记录见 [PROTOTYPE.md](docs/product/PROTOTYPE.md)。
+实施补充：当前入口在 [README.md](README.md)，前端在 `apps/web/`，数据接口在 `services/api/`。原型实现/验证记录见 [PROTOTYPE.md](docs/product/PROTOTYPE.md)。
 
 ## 当前全局布局与配色 · 2026-11-26
 
@@ -107,7 +107,7 @@ components:
 - 阅读版心居中、内部文字左对齐。正文最大640px（40rem），16px中文正文约40字一行；标题、段落、表格和图注共用左边线。三列表在窄屏自身滚动；二维关系图和实操工作台使用独立宽舞台。
 - 首页采用开放式“左文右演示”构图，取消包住两栏的色块和演示深色外框；白色演示窗口使用浅工具栏、细边框与轻阴影。流程当前项用细线、深蓝标题和靛蓝主按钮承担主次。自动播放保留，取消整幕透明淡入，仅内容细节轻移3px，不让切换产生空白。
 - 深海军蓝用于标题与书册；靛蓝用于主操作、当前位置与当前决策；青绿用于通过、沉淀和闭环；琥珀用于待核对与问题强调；紫色用于模型语义；红色仅用于错误。浅底、实色、文字颜色分开配置。
-- `web/src/styles/layout.css`统一维护壳层、版心与语义令牌；`home-focus.css`维护两版首页构图，`home-sop.css`维护演示。移除这些文件中重复历史首页覆盖规则。`npm run test:layout`检查首屏、对齐、抽屉与关键对比度。
+- `apps/web/src/styles/layout.css`统一维护壳层、版心与语义令牌；`home-focus.css`维护两版首页构图，`home-sop.css`维护演示。移除这些文件中重复历史首页覆盖规则。`npm run test:layout`检查首屏、对齐、抽屉与关键对比度。
 
 ## Overview
 
@@ -505,4 +505,4 @@ components:
 会话到拆解的状态规范沿用[FLOW.md](design/workbench-redesign-20261126/flow-v2/FLOW.md)。拆解之后采用左步骤/右输入输出的阅读方式，默认只显示步骤；点步骤不自动打开子环节，内部拆解通过显式操作展开。定位到步骤为止，以本步输入、产出和预期比较，预期分别保存，详见[步骤级定位](design/workbench-redesign-20261126/flow-v3/STEP-FIRST.md)。进入方向排查后再深查完整模型上下文，完整决策图常驻左侧、右侧检查当前节点。默认显示全部判断点与候选路线，提交判断后才高亮连线和下一节点，未来节点只读预览，资料不足停留，上游改答使下游重新核对。独立操作台主题见[WORKBENCH-DESIGN.md](design/workbench-redesign-20261126/flow-v3/WORKBENCH-DESIGN.md)，白色工作面、中性灰辅助面、深蓝页头，蓝色用于当前与主动作；不替换外层指南的学术阅读排版。正式应用当前仍为v0.9，本节是下一轮目标，覆盖旧实操布局与导航的冲突描述。
 # Trace 工作台接入补充（2026-11-30）
 
-运行拆解与定位采用时间线与详情双列，详情固定为输入、执行、输出。辅助名称、类型、耗时合并为行；子运行进入独立作用域，避免无限缩进。复用全站顶栏、数据工具栏和抽屉，样式由 `web/src/styles/trace-timeline.css` 限定在工作台组件内。数据与交互规则见 [TRACE-WORKSPACE.md](docs/product/TRACE-WORKSPACE.md)。
+运行拆解与定位采用时间线与详情双列，详情固定为输入、执行、输出。辅助名称、类型、耗时合并为行；子运行进入独立作用域，避免无限缩进。复用全站顶栏、数据工具栏和抽屉，样式由 `apps/web/src/styles/trace-timeline.css` 限定在工作台组件内。数据与交互规则见 [TRACE-WORKSPACE.md](docs/product/TRACE-WORKSPACE.md)。

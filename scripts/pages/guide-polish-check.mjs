@@ -1,4 +1,4 @@
-import {chromium,expect} from '../../web/node_modules/@playwright/test/index.mjs';
+import {chromium,expect} from '../../apps/web/node_modules/@playwright/test/index.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -6,7 +6,8 @@ const output=path.resolve('test-results/visual-polish');await fs.mkdir(output,{r
 const browser=await chromium.launch({channel:'msedge',headless:true});
 const page=await browser.newPage({viewport:{width:1440,height:1040},reducedMotion:'reduce'});
 const errors=[];page.on('pageerror',error=>errors.push(String(error)));
-const go=route=>page.goto('http://127.0.0.1:4173/#'+route,{waitUntil:'networkidle'});
+const origin=process.env.WEB_ORIGIN||'http://127.0.0.1:4173';
+const go=route=>page.goto(origin+'/#'+route,{waitUntil:'networkidle'});
 const shot=name=>page.screenshot({path:path.join(output,name)});
 async function matchesBackgroundToken(locator,token){
  const colors=await locator.evaluate((el,name)=>{
@@ -19,7 +20,7 @@ async function matchesBackgroundToken(locator,token){
 try{
  await go('/');
  await expect(page.locator('link[rel=icon]')).toHaveAttribute('href','/guide-mark.svg');
- assert.equal((await page.request.get('http://127.0.0.1:4173/guide-mark.svg')).status(),200);
+ assert.equal((await page.request.get(origin+'/guide-mark.svg')).status(),200);
  await page.keyboard.press('Control+k');
  await expect(page.getByRole('textbox',{name:'章节关键词',exact:true})).toBeFocused();
  await page.getByRole('textbox',{name:'章节关键词',exact:true}).fill('上下文');

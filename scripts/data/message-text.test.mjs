@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { contentText as summaryText, messagesOf as summaryMessages, roleOf as summaryRole } from '../../server/message-text.mjs';
-import { contentText as readText, messagesOf as readMessages, roleOf as readRole } from '../../shared/read-message.mjs';
+import { contentText as summaryText, messagesOf as summaryMessages, roleOf as summaryRole } from '../../services/api/message-text.mjs';
+import { contentText as readText, messagesOf as readMessages, roleOf as readRole } from '@agent-optimize/shared/read-message.mjs';
 
 test('摘要解析保持服务端现有规则', () => {
   assert.equal(summaryRole({ role: 'human' }), 'user');

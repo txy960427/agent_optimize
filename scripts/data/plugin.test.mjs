@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { localDataPlugin } from '../../server/plugin.mjs';
-import { createExportStore } from '../../server/export-store.mjs';
-import { LangfuseApiError } from '../../server/langfuse-client.mjs';
+import { localDataPlugin } from '../../services/api/plugin.mjs';
+import { createExportStore } from '../../services/api/export-store.mjs';
+import { LangfuseApiError } from '../../services/api/langfuse-client.mjs';
 import { nestedSubagentA, asObservations } from './semantic-fixtures.mjs';
 
 test('夹具Trace经导出store读取：detail携带语义树（嵌套子agent不拍平）', async () => {

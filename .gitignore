@@ -1,5 +1,6 @@
 .env
 .env.*
+!.env.example
 *.log
 node_modules/
 dist/
@@ -13,3 +14,6 @@ data/*
 
 # 指南材料本地抽取缓存（勿入库）
 优化指南材料/_tmp/
+
+# 目录搬迁后的旧路径残留（有文件锁时可能暂时删不掉）
+/web/

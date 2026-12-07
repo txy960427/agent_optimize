@@ -11,7 +11,7 @@ import {
   restoreGatePromptConfig,
   summarizeGateMaterials,
   writeGatePromptConfig,
-} from "../../shared/assist-gate.mjs";
+} from '@agent-optimize/shared/assist-gate.mjs';
 
 const breakdown = {
   task: { label: "本轮任务", text: "打开6498进行阅片", empty: false },

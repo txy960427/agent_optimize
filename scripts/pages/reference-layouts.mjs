@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { chromium } from '../../web/node_modules/@playwright/test/index.mjs';
+import { chromium } from '../../apps/web/node_modules/@playwright/test/index.mjs';
 
 const output = path.resolve('../design/layout-references-20261126');
 await fs.mkdir(output, { recursive: true });

@@ -1,0 +1,945 @@
+import {
+  buildLocatePrompt,
+  normalizeLocateIssue,
+  parseLocateResult,
+  requireLocateIssue,
+} from '@agent-optimize/shared/assist-locate-trace.mjs';
+import {
+  buildLocateStepPrompt,
+  parseLocateStepResult,
+  summarizeStepsForAssist,
+} from '@agent-optimize/shared/assist-locate-step.mjs';
+import {
+  buildGatePrompt,
+  parseGateResult,
+  summarizeGateMaterials,
+} from '@agent-optimize/shared/assist-gate.mjs';
+import {
+  buildDecisionPrompt,
+  parseDecisionResult,
+  summarizeDecisionMaterials,
+} from '@agent-optimize/shared/assist-decision.mjs';
+import {
+  buildAssemblyPrompt,
+  parseAssemblyResult,
+  summarizeAssemblyMaterials,
+} from '@agent-optimize/shared/assist-assembly.mjs';
+import {
+  buildSelectionPrompt,
+  parseSelectionResult,
+  summarizeSelectionMaterials,
+} from '@agent-optimize/shared/assist-selection.mjs';
+import {
+  buildExecutionPrompt,
+  parseExecutionResult,
+  summarizeExecutionMaterials,
+} from '@agent-optimize/shared/assist-execution.mjs';
+import {
+  buildHistoryPrompt,
+  parseHistoryResult,
+  summarizeHistoryMaterials,
+} from '@agent-optimize/shared/assist-history.mjs';
+import {
+  buildEnvironmentPrompt,
+  parseEnvironmentResult,
+  summarizeEnvironmentMaterials,
+} from '@agent-optimize/shared/assist-environment.mjs';
+
+export function mockLocateCompletion({ issue = '', traces = [] }) {
+  const firstErrorIndex = traces.findIndex((trace) => Number(trace.errorCount ?? 0) > 0);
+  const index = firstErrorIndex >= 0 ? firstErrorIndex : Math.max(0, traces.length - 1);
+  const row = traces[index];
+  if (!row) {
+    return JSON.stringify({
+      version: 1,
+      tasks: [],
+      selectedTaskId: null,
+      candidates: [],
+      focus: null,
+      askUser: '当前会话没有可定位的 Trace。',
+      notes: '',
+    });
+  }
+  const traceIndex = index + 1;
+  return JSON.stringify({
+    version: 1,
+    tasks: [
+      {
+        id: 'T1',
+        title: '用户描述的相关任务',
+        traceIndexes: traces.map((_, i) => i + 1),
+        summary: String(issue || '按会话顺序排查'),
+      },
+    ],
+    selectedTaskId: 'T1',
+    candidates: [
+      {
+        rank: 1,
+        traceIndex,
+        traceId: row.id,
+        role: 'first_unexpected',
+        confidence: firstErrorIndex >= 0 ? 'medium' : 'low',
+        reason:
+          firstErrorIndex >= 0
+            ? '按时间顺序，这是第一条带异常埋点的 Trace（mock）。'
+            : '会话内没有 ERROR 埋点，mock 回落到较后一条供联调。',
+        evidence: [
+          `input: ${String(row.input ?? '').slice(0, 80)}`,
+          `errorCount: ${Number(row.errorCount ?? 0)}`,
+        ],
+      },
+    ],
+    focus: { traceIndex, traceId: row.id, action: 'select_and_scroll' },
+    askUser: null,
+    notes: '当前为 ASSIST_LLM_MODE=mock，结果仅供联调。',
+  });
+}
+
+async function readChatCompletion(config, { system, user }) {
+  if (config.assist?.mode === 'mock') {
+    return { text: null, mock: true };
+  }
+  const endpoint = `${config.assist.baseUrl}/chat/completions`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), config.assist.timeoutMs);
+  try {
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${config.assist.apiKey}`,
+      },
+      body: JSON.stringify({
+        model: config.assist.model,
+        temperature: 0,
+        messages: [
+          { role: 'system', content: system },
+          { role: 'user', content: user },
+        ],
+      }),
+      signal: controller.signal,
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const message = payload?.error?.message || payload?.message || `HTTP ${response.status}`;
+      const error = new Error(`辅助模型调用失败：${message}`);
+      error.statusCode = response.status === 401 || response.status === 403 ? 502 : 503;
+      throw error;
+    }
+    const text = payload?.choices?.[0]?.message?.content;
+    if (!text) {
+      const error = new Error('辅助模型没有返回可解析的文本。');
+      error.statusCode = 503;
+      throw error;
+    }
+    return { text: String(text), mock: false };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function locateSessionTrace({
+  config,
+  sessionId,
+  issue,
+  issueBrief,
+  symptom,
+  expected,
+  traces,
+  system,
+  userTemplate,
+  chat = readChatCompletion,
+}) {
+  if (!config?.assist?.configured) {
+    return {
+      ok: false,
+      code: 'disabled',
+      error: 'LLM辅助定位尚未配置。请在仓库根 .env 设置 ASSIST_LLM_MODE=mock，或配置 ASSIST_LLM_BASE_URL / ASSIST_LLM_API_KEY / ASSIST_LLM_MODEL。',
+    };
+  }
+  if (!sessionId) {
+    return { ok: false, code: 'bad_request', error: '缺少 sessionId。' };
+  }
+  const text =
+    normalizeLocateIssue(issueBrief) ||
+    normalizeLocateIssue(issue) ||
+    normalizeLocateIssue([symptom, expected].filter(Boolean).join('；'));
+  const issueError = requireLocateIssue(text);
+  if (issueError) {
+    return { ok: false, code: 'bad_request', error: issueError };
+  }
+  if (!Array.isArray(traces) || traces.length === 0) {
+    return { ok: false, code: 'not_found', error: '当前会话没有可定位的 Trace。' };
+  }
+
+  const prompt = buildLocatePrompt({
+    issue: text,
+    sessionId,
+    traces,
+    system,
+    userTemplate,
+  });
+  const completion = await chat(config, prompt);
+  const raw =
+    completion.mock
+      ? mockLocateCompletion({ issue: text, traces })
+      : completion.text;
+  const parsed = parseLocateResult(raw, traces);
+  if (!parsed.ok) {
+    return { ok: false, code: 'parse_error', error: parsed.error, raw };
+  }
+  return {
+    ok: true,
+    mode: config.assist.mode,
+    model: config.assist.model,
+    value: parsed.value,
+    raw,
+  };
+}
+
+export function mockLocateStepCompletion({ issue = '', steps = [] }) {
+  const rows = summarizeStepsForAssist(steps);
+  const firstErrorIndex = rows.findIndex((step) => Number(step.errorCount ?? 0) > 0);
+  const backgroundIndex = rows.findIndex((step) =>
+    /background|后台/i.test(`${step.name} ${step.toolNames.join(' ')} ${step.textPreview}`),
+  );
+  const index =
+    backgroundIndex >= 0 ? backgroundIndex : firstErrorIndex >= 0 ? firstErrorIndex : Math.max(0, rows.length - 1);
+  const row = rows[index];
+  if (!row) {
+    return JSON.stringify({
+      version: 1,
+      entryUsed: 'compare',
+      candidates: [],
+      focus: null,
+      askUser: '当前 Trace 没有可定位的步骤。',
+      notes: '',
+    });
+  }
+  return JSON.stringify({
+    version: 1,
+    entryUsed: backgroundIndex >= 0 ? 'keyword' : firstErrorIndex >= 0 ? 'status' : 'compare',
+    candidates: [
+      {
+        rank: 1,
+        stepIndex: row.index,
+        positionKey: row.positionKey,
+        role: 'first_fault',
+        confidence: 'medium',
+        reason:
+          backgroundIndex >= 0
+            ? 'mock：命中后台打开相关步骤，作为联调推荐。'
+            : firstErrorIndex >= 0
+              ? 'mock：按异常状态入口，推荐首条带异常埋点的步骤。'
+              : 'mock：无异常锚点，回落到较后步骤供联调。',
+        evidence: [
+          `name: ${row.name}`,
+          `errorCount: ${row.errorCount}`,
+          `issue: ${String(issue || '').slice(0, 60)}`,
+        ],
+      },
+    ],
+    focus: {
+      stepIndex: row.index,
+      positionKey: row.positionKey,
+      action: 'select_and_scroll',
+    },
+    askUser: null,
+    notes: '当前为 ASSIST_LLM_MODE=mock，结果仅供联调。',
+  });
+}
+
+export async function locateTraceStep({
+  config,
+  traceId,
+  issue,
+  steps,
+  requestPreview,
+  outputPreview,
+  system,
+  userTemplate,
+  chat = readChatCompletion,
+}) {
+  if (!config?.assist?.configured) {
+    return {
+      ok: false,
+      code: 'disabled',
+      error: 'LLM辅助定位尚未配置。请在仓库根 .env 设置 ASSIST_LLM_MODE=mock，或配置 ASSIST_LLM_BASE_URL / ASSIST_LLM_API_KEY / ASSIST_LLM_MODEL。',
+    };
+  }
+  if (!traceId) {
+    return { ok: false, code: 'bad_request', error: '缺少 traceId。' };
+  }
+  const text = normalizeLocateIssue(issue);
+  const issueError = requireLocateIssue(text);
+  if (issueError) {
+    return { ok: false, code: 'bad_request', error: issueError };
+  }
+  const summary = summarizeStepsForAssist(steps);
+  if (!summary.length) {
+    return { ok: false, code: 'not_found', error: '当前 Trace 没有可定位的步骤。' };
+  }
+
+  const prompt = buildLocateStepPrompt({
+    issue: text,
+    traceId,
+    steps: summary,
+    requestPreview,
+    outputPreview,
+    system,
+    userTemplate,
+  });
+  const completion = await chat(config, prompt);
+  const raw =
+    completion.mock
+      ? mockLocateStepCompletion({ issue: text, steps: summary })
+      : completion.text;
+  const parsed = parseLocateStepResult(raw, summary);
+  if (!parsed.ok) {
+    return { ok: false, code: 'parse_error', error: parsed.error, raw };
+  }
+  return {
+    ok: true,
+    mode: config.assist.mode,
+    model: config.assist.model,
+    value: parsed.value,
+    raw,
+  };
+}
+
+export function mockGateCompletion({ issueBrief = '', materials = null } = {}) {
+  return JSON.stringify({
+    version: 2,
+    decision: 'yes',
+    reason: 'mock：材料摘要看起来齐全，建议选「是」；请人工核对。',
+    selectionFault: null,
+    askUser: null,
+  });
+}
+
+
+export async function judgeGateInput({
+  config,
+  issueBrief,
+  sessionId,
+  traceId,
+  stepLabel,
+  stepIndex,
+  stepCount,
+  observationName,
+  traceStepsJson = [],
+  sessionNeighborsJson = [],
+  cascadePriorJson = [],
+  criteriaText,
+  materials,
+  breakdown,
+  system,
+  userTemplate,
+  chat = readChatCompletion,
+}) {
+  if (!config?.assist?.configured) {
+    return {
+      ok: false,
+      code: 'disabled',
+      error: 'LLM辅助判断尚未配置。请在仓库根 .env 设置 ASSIST_LLM_MODE=mock，或配置 ASSIST_LLM_BASE_URL / ASSIST_LLM_API_KEY / ASSIST_LLM_MODEL。',
+    };
+  }
+  const text = normalizeLocateIssue(issueBrief);
+  const issueError = requireLocateIssue(text);
+  if (issueError) {
+    return { ok: false, code: 'bad_request', error: issueError };
+  }
+  if (!traceId) {
+    return { ok: false, code: 'bad_request', error: '缺少 traceId。' };
+  }
+  const summary = materials || summarizeGateMaterials(breakdown || {});
+  const prompt = buildGatePrompt({
+    issueBrief: text,
+    sessionId,
+    traceId,
+    stepLabel,
+    stepIndex,
+    stepCount,
+    observationName,
+    traceStepsJson,
+    sessionNeighborsJson,
+    cascadePriorJson,
+    criteriaText,
+    materials: summary,
+    system,
+    userTemplate,
+  });
+  const completion = await chat(config, prompt);
+  const raw =
+    completion.mock
+      ? mockGateCompletion({ issueBrief: text, materials: summary })
+      : completion.text;
+  const parsed = parseGateResult(raw);
+  if (!parsed.ok) {
+    return { ok: false, code: 'parse_error', error: parsed.error, raw };
+  }
+  return {
+    ok: true,
+    mode: config.assist.mode,
+    model: config.assist.model,
+    value: parsed.value,
+    raw,
+  };
+}
+
+export function mockDecisionCompletion({ issueBrief = '', materials = null } = {}) {
+  const calls = materials?.decision?.calls ?? [];
+  const used = materials?.stepUsedTools ?? [];
+  const names = calls.map((call) => call.name).filter(Boolean);
+  const looksBackground = [...names, ...used].some((name) => /background|后台/i.test(String(name)));
+  const wantsForeground = /前台|打开/.test(String(issueBrief));
+  if (wantsForeground && looksBackground) {
+    return JSON.stringify({
+      version: 2,
+      decision: 'no',
+      reason: 'mock：调用了后台打开类工具，与「应前台打开」不符，建议选「否」。',
+      selectionFault: null,
+      askUser: null,
+    });
+  }
+  return JSON.stringify({
+    version: 2,
+    decision: 'yes',
+    reason: 'mock：本步决策看起来合理，建议选「是」。',
+    selectionFault: null,
+    askUser: null,
+  });
+}
+
+
+export async function judgeDecisionInput({
+  config,
+  issueBrief,
+  sessionId,
+  traceId,
+  stepLabel,
+  stepIndex,
+  stepCount,
+  observationName,
+  traceStepsJson = [],
+  sessionNeighborsJson = [],
+  cascadePriorJson = [],
+  criteriaText,
+  materials,
+  decisionBreakdown,
+  system,
+  userTemplate,
+  chat = readChatCompletion,
+}) {
+  if (!config?.assist?.configured) {
+    return {
+      ok: false,
+      code: 'disabled',
+      error: 'LLM辅助判断尚未配置。请在仓库根 .env 设置 ASSIST_LLM_MODE=mock，或配置 ASSIST_LLM_BASE_URL / ASSIST_LLM_API_KEY / ASSIST_LLM_MODEL。',
+    };
+  }
+  const text = normalizeLocateIssue(issueBrief);
+  const issueError = requireLocateIssue(text);
+  if (issueError) {
+    return { ok: false, code: 'bad_request', error: issueError };
+  }
+  if (!traceId) {
+    return { ok: false, code: 'bad_request', error: '缺少 traceId。' };
+  }
+  const summary = materials || summarizeDecisionMaterials(decisionBreakdown || {});
+  const prompt = buildDecisionPrompt({
+    issueBrief: text,
+    sessionId,
+    traceId,
+    stepLabel,
+    stepIndex,
+    stepCount,
+    observationName,
+    traceStepsJson,
+    sessionNeighborsJson,
+    cascadePriorJson,
+    criteriaText,
+    materials: summary,
+    system,
+    userTemplate,
+  });
+  const completion = await chat(config, prompt);
+  const raw =
+    completion.mock
+      ? mockDecisionCompletion({ issueBrief: text, materials: summary })
+      : completion.text;
+  const parsed = parseDecisionResult(raw);
+  if (!parsed.ok) {
+    return { ok: false, code: 'parse_error', error: parsed.error, raw };
+  }
+  return {
+    ok: true,
+    mode: config.assist.mode,
+    model: config.assist.model,
+    value: parsed.value,
+    raw,
+  };
+}
+
+export function mockAssemblyCompletion({ issueBrief = '', materials = null } = {}) {
+  const slots = materials?.assembly?.slots ?? [];
+  const missing = slots.filter((slot) => slot && slot.filled === false);
+  if (materials?.assembly?.specPending || missing.length) {
+    return JSON.stringify({
+      version: 2,
+      decision: 'unknown',
+      assembly: 'unknown',
+      reason: 'mock：装配规范或必选块证据不足，建议选「不清楚」。',
+      selectionFault: null,
+      askUser: null,
+    });
+  }
+  return JSON.stringify({
+    version: 2,
+    decision: 'yes',
+    assembly: 'yes',
+    reason: 'mock：装配块可见且未见硬伤，建议选「是」。',
+    selectionFault: null,
+    askUser: null,
+  });
+}
+
+
+export async function judgeAssemblyInput({
+  config,
+  issueBrief,
+  sessionId,
+  traceId,
+  stepLabel,
+  stepIndex,
+  stepCount,
+  observationName,
+  traceStepsJson = [],
+  sessionNeighborsJson = [],
+  cascadePriorJson = [],
+  criteriaText,
+  materials,
+  breakdown,
+  structure,
+  system,
+  userTemplate,
+  chat = readChatCompletion,
+}) {
+  if (!config?.assist?.configured) {
+    return {
+      ok: false,
+      code: 'disabled',
+      error: 'LLM辅助判断尚未配置。请在仓库根 .env 设置 ASSIST_LLM_MODE=mock，或配置 ASSIST_LLM_BASE_URL / ASSIST_LLM_API_KEY / ASSIST_LLM_MODEL。',
+    };
+  }
+  const text = normalizeLocateIssue(issueBrief);
+  const issueError = requireLocateIssue(text);
+  if (issueError) {
+    return { ok: false, code: 'bad_request', error: issueError };
+  }
+  if (!traceId) {
+    return { ok: false, code: 'bad_request', error: '缺少 traceId。' };
+  }
+  const summary = materials || summarizeAssemblyMaterials(breakdown || {}, { structure });
+  const prompt = buildAssemblyPrompt({
+    issueBrief: text,
+    sessionId,
+    traceId,
+    stepLabel,
+    stepIndex,
+    stepCount,
+    observationName,
+    traceStepsJson,
+    sessionNeighborsJson,
+    cascadePriorJson,
+    criteriaText,
+    materials: summary,
+    system,
+    userTemplate,
+  });
+  const completion = await chat(config, prompt);
+  const raw =
+    completion.mock
+      ? mockAssemblyCompletion({ issueBrief: text, materials: summary })
+      : completion.text;
+  const parsed = parseAssemblyResult(raw);
+  if (!parsed.ok) {
+    return { ok: false, code: 'parse_error', error: parsed.error, raw };
+  }
+  return {
+    ok: true,
+    mode: config.assist.mode,
+    model: config.assist.model,
+    value: parsed.value,
+    raw,
+  };
+}
+
+export function mockSelectionCompletion({ issueBrief = '', materials = null } = {}) {
+  const used = materials?.stepUsedTools ?? [];
+  const catalog = (materials?.tools ?? []).map((item) => item.label).filter(Boolean);
+  const unknown = used.filter((name) => catalog.length && !catalog.includes(name));
+  if (unknown.length || (used.length > 1 && /前台|打开/.test(String(issueBrief)))) {
+    return JSON.stringify({
+      version: 2,
+      decision: 'no',
+      reason: 'mock：出现未在目录中的工具或选用顺序可疑，建议选「否」。',
+      selectionFault: 'tool',
+      askUser: null,
+    });
+  }
+  return JSON.stringify({
+    version: 2,
+    decision: 'yes',
+    reason: 'mock：选用看起来合理，建议选「是」。',
+    selectionFault: null,
+    askUser: null,
+  });
+}
+
+
+export async function judgeSelectionInput({
+  config,
+  issueBrief,
+  sessionId,
+  traceId,
+  stepLabel,
+  stepIndex,
+  stepCount,
+  observationName,
+  traceStepsJson = [],
+  sessionNeighborsJson = [],
+  cascadePriorJson = [],
+  criteriaText,
+  materials,
+  selectionBreakdown,
+  system,
+  userTemplate,
+  chat = readChatCompletion,
+}) {
+  if (!config?.assist?.configured) {
+    return {
+      ok: false,
+      code: 'disabled',
+      error: 'LLM辅助判断尚未配置。请在仓库根 .env 设置 ASSIST_LLM_MODE=mock，或配置 ASSIST_LLM_BASE_URL / ASSIST_LLM_API_KEY / ASSIST_LLM_MODEL。',
+    };
+  }
+  const text = normalizeLocateIssue(issueBrief);
+  const issueError = requireLocateIssue(text);
+  if (issueError) {
+    return { ok: false, code: 'bad_request', error: issueError };
+  }
+  if (!traceId) {
+    return { ok: false, code: 'bad_request', error: '缺少 traceId。' };
+  }
+  const summary = materials || summarizeSelectionMaterials(selectionBreakdown || {});
+  const prompt = buildSelectionPrompt({
+    issueBrief: text,
+    sessionId,
+    traceId,
+    stepLabel,
+    stepIndex,
+    stepCount,
+    observationName,
+    traceStepsJson,
+    sessionNeighborsJson,
+    cascadePriorJson,
+    criteriaText,
+    materials: summary,
+    system,
+    userTemplate,
+  });
+  const completion = await chat(config, prompt);
+  const raw =
+    completion.mock
+      ? mockSelectionCompletion({ issueBrief: text, materials: summary })
+      : completion.text;
+  const parsed = parseSelectionResult(raw);
+  if (!parsed.ok) {
+    return { ok: false, code: 'parse_error', error: parsed.error, raw };
+  }
+  return {
+    ok: true,
+    mode: config.assist.mode,
+    model: config.assist.model,
+    value: parsed.value,
+    raw,
+  };
+}
+
+export function mockExecutionCompletion({ issueBrief = '', materials = null } = {}) {
+  return JSON.stringify({
+    version: 2,
+    decision: 'yes',
+    reason: 'mock：执行返回可见，建议选「是」。',
+    selectionFault: null,
+    askUser: null,
+  });
+}
+
+
+export async function judgeExecutionInput({
+  config,
+  issueBrief,
+  sessionId,
+  traceId,
+  stepLabel,
+  stepIndex,
+  stepCount,
+  observationName,
+  traceStepsJson = [],
+  sessionNeighborsJson = [],
+  cascadePriorJson = [],
+  criteriaText,
+  materials,
+  executionBreakdown,
+  system,
+  userTemplate,
+  chat = readChatCompletion,
+}) {
+  if (!config?.assist?.configured) {
+    return {
+      ok: false,
+      code: 'disabled',
+      error: 'LLM辅助判断尚未配置。请在仓库根 .env 设置 ASSIST_LLM_MODE=mock，或配置 ASSIST_LLM_BASE_URL / ASSIST_LLM_API_KEY / ASSIST_LLM_MODEL。',
+    };
+  }
+  const text = normalizeLocateIssue(issueBrief);
+  const issueError = requireLocateIssue(text);
+  if (issueError) {
+    return { ok: false, code: 'bad_request', error: issueError };
+  }
+  if (!traceId) {
+    return { ok: false, code: 'bad_request', error: '缺少 traceId。' };
+  }
+  const summary = materials || summarizeExecutionMaterials(executionBreakdown || {});
+  const prompt = buildExecutionPrompt({
+    issueBrief: text,
+    sessionId,
+    traceId,
+    stepLabel,
+    stepIndex,
+    stepCount,
+    observationName,
+    traceStepsJson,
+    sessionNeighborsJson,
+    cascadePriorJson,
+    criteriaText,
+    materials: summary,
+    system,
+    userTemplate,
+  });
+  const completion = await chat(config, prompt);
+  const raw =
+    completion.mock
+      ? mockExecutionCompletion({ issueBrief: text, materials: summary })
+      : completion.text;
+  const parsed = parseExecutionResult(raw);
+  if (!parsed.ok) {
+    return { ok: false, code: 'parse_error', error: parsed.error, raw };
+  }
+  return {
+    ok: true,
+    mode: config.assist.mode,
+    model: config.assist.model,
+    value: parsed.value,
+    raw,
+  };
+}
+
+export function mockHistoryCompletion({ issueBrief = '', materials = null } = {}) {
+  return JSON.stringify({
+    version: 2,
+    decision: 'yes',
+    reason: 'mock：历史材料可对照或本步可不依赖历史，建议选「是」。',
+    selectionFault: null,
+    askUser: null,
+  });
+}
+
+
+export async function judgeHistoryInput({
+  config,
+  issueBrief,
+  sessionId,
+  traceId,
+  stepLabel,
+  stepIndex,
+  stepCount,
+  observationName,
+  traceStepsJson = [],
+  sessionNeighborsJson = [],
+  cascadePriorJson = [],
+  criteriaText,
+  materials,
+  historyBreakdown,
+  system,
+  userTemplate,
+  chat = readChatCompletion,
+}) {
+  if (!config?.assist?.configured) {
+    return {
+      ok: false,
+      code: 'disabled',
+      error: 'LLM辅助判断尚未配置。请在仓库根 .env 设置 ASSIST_LLM_MODE=mock，或配置 ASSIST_LLM_BASE_URL / ASSIST_LLM_API_KEY / ASSIST_LLM_MODEL。',
+    };
+  }
+  const text = normalizeLocateIssue(issueBrief);
+  const issueError = requireLocateIssue(text);
+  if (issueError) {
+    return { ok: false, code: 'bad_request', error: issueError };
+  }
+  if (!traceId) {
+    return { ok: false, code: 'bad_request', error: '缺少 traceId。' };
+  }
+  const summary = materials || summarizeHistoryMaterials(historyBreakdown || {});
+  const prompt = buildHistoryPrompt({
+    issueBrief: text,
+    sessionId,
+    traceId,
+    stepLabel,
+    stepIndex,
+    stepCount,
+    observationName,
+    traceStepsJson,
+    sessionNeighborsJson,
+    cascadePriorJson,
+    criteriaText,
+    materials: summary,
+    system,
+    userTemplate,
+  });
+  const completion = await chat(config, prompt);
+  const raw =
+    completion.mock
+      ? mockHistoryCompletion({ issueBrief: text, materials: summary })
+      : completion.text;
+  const parsed = parseHistoryResult(raw);
+  if (!parsed.ok) {
+    return { ok: false, code: 'parse_error', error: parsed.error, raw };
+  }
+  return {
+    ok: true,
+    mode: config.assist.mode,
+    model: config.assist.model,
+    value: parsed.value,
+    raw,
+  };
+}
+
+export function mockEnvironmentCompletion({ issueBrief = '', materials = null } = {}) {
+  return JSON.stringify({
+    version: 2,
+    decision: 'unknown',
+    reason: 'mock：环境材料不足时默认不清楚，不能默认通过。',
+    selectionFault: null,
+    askUser: null,
+  });
+}
+
+
+export async function judgeEnvironmentInput({
+  config,
+  issueBrief,
+  sessionId,
+  traceId,
+  stepLabel,
+  stepIndex,
+  stepCount,
+  observationName,
+  traceStepsJson = [],
+  sessionNeighborsJson = [],
+  cascadePriorJson = [],
+  criteriaText,
+  materials,
+  environmentRecords,
+  system,
+  userTemplate,
+  chat = readChatCompletion,
+}) {
+  if (!config?.assist?.configured) {
+    return {
+      ok: false,
+      code: 'disabled',
+      error: 'LLM辅助判断尚未配置。请在仓库根 .env 设置 ASSIST_LLM_MODE=mock，或配置 ASSIST_LLM_BASE_URL / ASSIST_LLM_API_KEY / ASSIST_LLM_MODEL。',
+    };
+  }
+  const text = normalizeLocateIssue(issueBrief);
+  const issueError = requireLocateIssue(text);
+  if (issueError) {
+    return { ok: false, code: 'bad_request', error: issueError };
+  }
+  if (!traceId) {
+    return { ok: false, code: 'bad_request', error: '缺少 traceId。' };
+  }
+  const summary = materials || summarizeEnvironmentMaterials(environmentRecords || []);
+  const prompt = buildEnvironmentPrompt({
+    issueBrief: text,
+    sessionId,
+    traceId,
+    stepLabel,
+    stepIndex,
+    stepCount,
+    observationName,
+    traceStepsJson,
+    sessionNeighborsJson,
+    cascadePriorJson,
+    criteriaText,
+    materials: summary,
+    system,
+    userTemplate,
+  });
+  const completion = await chat(config, prompt);
+  const raw =
+    completion.mock
+      ? mockEnvironmentCompletion({ issueBrief: text, materials: summary })
+      : completion.text;
+  const parsed = parseEnvironmentResult(raw);
+  if (!parsed.ok) {
+    return { ok: false, code: 'parse_error', error: parsed.error, raw };
+  }
+  return {
+    ok: true,
+    mode: config.assist.mode,
+    model: config.assist.model,
+    value: parsed.value,
+    raw,
+  };
+}
+
+function bodyLimit() {
+  const raw = process.env.ASSIST_BODY_LIMIT_BYTES;
+  if (raw == null || raw === '') return 8_000_000;
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < 1024) {
+    const error = new Error('ASSIST_BODY_LIMIT_BYTES 必须是不小于 1024 的整数。');
+    error.statusCode = 500;
+    throw error;
+  }
+  return value;
+}
+
+// 节点材料按全文送入，默认 8MB；可用 ASSIST_BODY_LIMIT_BYTES 调整。
+export async function readRequestBody(req, limit = bodyLimit()) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > limit) {
+      const error = new Error('请求体过大。');
+      error.statusCode = 413;
+      throw error;
+    }
+    chunks.push(chunk);
+  }
+  if (!chunks.length) return {};
+  const text = Buffer.concat(chunks).toString('utf8').trim();
+  if (!text) return {};
+  try {
+    return JSON.parse(text);
+  } catch {
+    const error = new Error('请求体必须是 JSON。');
+    error.statusCode = 400;
+    throw error;
+  }
+}

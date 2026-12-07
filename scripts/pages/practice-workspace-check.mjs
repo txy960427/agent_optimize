@@ -1,7 +1,7 @@
 import {
   chromium,
   expect,
-} from "../../web/node_modules/@playwright/test/index.mjs";
+} from "../../apps/web/node_modules/@playwright/test/index.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 const root = "http://127.0.0.1:4173",

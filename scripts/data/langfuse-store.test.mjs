@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { createLangfuseStore } from '../../server/langfuse-store.mjs';
-import { LangfuseApiError } from '../../server/langfuse-client.mjs';
-import { manifestFields } from '../../shared/local-data-fields.mjs';
+import { createLangfuseStore } from '../../services/api/langfuse-store.mjs';
+import { LangfuseApiError } from '../../services/api/langfuse-client.mjs';
+import { manifestFields } from '@agent-optimize/shared/local-data-fields.mjs';
 
 // —— 夹具：模拟内网 v4 observations-first 返回（io为JSON字符串），3条Trace、1个共享Session、1条无Session ——
 const T1 = '2026-11-20T02:00:00.000Z', T2 = '2026-11-21T02:00:00.000Z', T3 = '2026-11-22T02:00:00.000Z';

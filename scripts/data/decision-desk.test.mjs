@@ -1,10 +1,10 @@
 // 证据台第一阶段：工作区只呈现当前路线，不铺开分叉图。先写失败测试。
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createServer } from "../../web/node_modules/vite/dist/node/index.js";
+import { createServer } from "../../apps/web/node_modules/vite/dist/node/index.js";
 
 const server = await createServer({
-  root: new URL("../../web/", import.meta.url).pathname.replace(/^\/([A-Z]:)/i, "$1"),
+  root: new URL("../../apps/web/", import.meta.url).pathname.replace(/^\/([A-Z]:)/i, "$1"),
   configFile: false,
   server: { middlewareMode: true },
   appType: "custom",

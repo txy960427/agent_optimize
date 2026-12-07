@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { manifestFields } from '../../shared/local-data-fields.mjs';
+import { manifestFields } from '@agent-optimize/shared/local-data-fields.mjs';
 
 const required = ['version', 'traceCount', 'sessionCount', 'tracesWithoutSession', 'observationCount', 'errorCount', 'earliest', 'latest', 'caseCount', 'sources', 'conflicts', 'mode'];
 

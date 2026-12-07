@@ -6,7 +6,7 @@ import {
   buildHistoryPrompt,
   parseHistoryResult,
   summarizeHistoryMaterials,
-} from "../../shared/assist-history.mjs";
+} from '@agent-optimize/shared/assist-history.mjs';
 
 const breakdown = {
   history: [{ empty: false, label: "会话历史", text: "上一轮确认对象 ID=42", sourcePath: "m1" }],

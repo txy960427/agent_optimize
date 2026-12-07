@@ -1,0 +1,21 @@
+{
+  "name": "@agent-optimize/shared",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "exports": {
+    "./*.mjs": {
+      "types": "./*.d.mts",
+      "import": "./*.mjs",
+      "default": "./*.mjs"
+    },
+    "./*": {
+      "types": ["./*.d.mts", "./*.ts"],
+      "import": ["./*.mjs", "./*.ts"],
+      "default": ["./*.mjs", "./*.ts"]
+    }
+  },
+  "scripts": {
+    "test": "node --test ../../scripts/data/assist-verdict.test.mjs ../../scripts/data/assist-gate.test.mjs ../../scripts/data/investigation-transfer.test.mjs"
+  }
+}

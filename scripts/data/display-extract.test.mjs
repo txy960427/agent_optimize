@@ -2,13 +2,13 @@
 // 数据事实：rawOutput.messages 可能多条（user/assistant/tool/assistant），最终回复=最后一条assistant。
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createServer } from "../../web/node_modules/vite/dist/node/index.js";
-import { createExportStore } from "../../server/export-store.mjs";
-import { deriveSemanticTree } from "../../server/derive-semantic-tree.mjs";
+import { createServer } from "../../apps/web/node_modules/vite/dist/node/index.js";
+import { createExportStore } from "../../services/api/export-store.mjs";
+import { deriveSemanticTree } from "../../services/api/derive-semantic-tree.mjs";
 import { nestedSubagentA, skillRetryParallel, asObservations } from "./semantic-fixtures.mjs";
 
 const server = await createServer({
-  root: new URL("../../web/", import.meta.url).pathname.replace(/^\/([A-Z]:)/i, "$1"),
+  root: new URL("../../apps/web/", import.meta.url).pathname.replace(/^\/([A-Z]:)/i, "$1"),
   configFile: false,
   server: { middlewareMode: true },
   appType: "custom",

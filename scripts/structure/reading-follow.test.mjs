@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { activeReadingSection } from '../../web/src/app/readingFollow.ts';
+import { activeReadingSection } from '../../apps/web/src/app/readingFollow.ts';
 
 test('阅读线以上的最后一节才是当前节', () => {
   const sections = [

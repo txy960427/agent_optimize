@@ -136,7 +136,7 @@ Langfuse API 凭据保留在服务端。用户授权范围随查询和证据读�
 
 ## v0.6 内容目录与教学数据
 
-`web/src/domain/curriculum.ts`提供前端统一的章节编号、标题、主题、状态与可用路由，供首页和固定目录共同使用。`available`为可阅读，`intro`为基础整理稿，`planned`没有导航地址，不据此创建后台内容或空白页面。
+`apps/web/src/domain/curriculum.ts`提供前端统一的章节编号、标题、主题、状态与可用路由，供首页和固定目录共同使用。`available`为可阅读，`intro`为基础整理稿，`planned`没有导航地址，不据此创建后台内容或空白页面。
 
 前言ArchitectureLab的教学帧与SOP调查数据分离。播放或查看组件不查询Session、不调用LLM、不生成Investigation、不修改已保存判断；其示例输入、成功结果和超时明确用于讲解概念。真实数据接入契约继续按前文执行。
 

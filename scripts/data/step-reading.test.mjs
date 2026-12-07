@@ -11,7 +11,7 @@ import {
   skillHeading,
   systemSections,
   toolCatalog,
-} from "../../shared/step-reading.mjs";
+} from '@agent-optimize/shared/step-reading.mjs';
 
 test("系统提示词按标题和括号条目拆开，没有标题时保留第一行", () => {
   assert.deepEqual(

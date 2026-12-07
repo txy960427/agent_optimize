@@ -51,7 +51,7 @@
 
 地图悬浮时继续沿路线前进；手动选章、明确暂停、地图内键盘焦点、组件离屏或页面隐藏时停止自动推进，点击播放可恢复，另有重新演示。减少动态偏好下停用自动推进、隐藏光点并关闭非必要动作；章节选择和实际入口仍可用。立体书与章节档案备份仍每4.2秒切换一章，并在悬浮或聚焦主视觉时暂停。动画表达阅读与取用关系，不代表调优、验证或发布已经执行。
 
-实现位于 `web/src/pages/home/HeroConcepts.tsx`、`web/src/styles/hero-concepts.css` 与 `web/src/styles/home-atlas.css`，首页3通过 `HomeAtlas.tsx` 和应用路由传入方案及比较参数。沿用既有设计中的开放式左文右演示、浅底蓝灰、中文排版与语义状态规则；这是现有 Read 导览的局部延伸，未刷新全局设计系统。
+实现位于 `apps/web/src/pages/home/HeroConcepts.tsx`、`apps/web/src/styles/hero-concepts.css` 与 `apps/web/src/styles/home-atlas.css`，首页3通过 `HomeAtlas.tsx` 和应用路由传入方案及比较参数。沿用既有设计中的开放式左文右演示、浅底蓝灰、中文排版与语义状态规则；这是现有 Read 导览的局部延伸，未刷新全局设计系统。
 
 2026-11-26历史检查：当时构建与首屏检查通过，机械设计检查一次且无发现。`.impeccable/review/home3-map/interaction-check.json` 记录了初选地图、比较控件隐藏、分章自动推进、真实阅读路由、规划行焦点、外围内容保持一致、备份方案、减少动态与320–1440px无横向溢出。当时截图在同目录：`1440x900-full.png`、`390x844-full.png`、`1024x768-full.png`、`320x780-full.png`，选章状态为 `selected-model.png` 与 `mobile-selected.png`。这些不代替2026-11-27排版与连续导览的检查。
 

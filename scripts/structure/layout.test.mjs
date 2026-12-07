@@ -8,48 +8,48 @@ const root = fileURLToPath(new URL('../../', import.meta.url));
 const read = (file) => fs.readFile(path.join(root, file), 'utf8');
 
 const pages = [
-  'web/src/app/App.tsx',
-  'web/src/pages/home/HomeAtlas.tsx',
-  'web/src/pages/preface/Preface.tsx',
-  'web/src/pages/guide/OutlineOverview.tsx',
-  'web/src/pages/learn/Course.tsx',
-  'web/src/pages/cases/Cases.tsx',
-  'web/src/pages/work/Workbench.tsx',
-  'web/src/components/ui.tsx',
-  'web/src/api/realData.ts',
-  'web/src/styles/index.css',
+  'apps/web/src/app/App.tsx',
+  'apps/web/src/pages/home/HomeAtlas.tsx',
+  'apps/web/src/pages/preface/Preface.tsx',
+  'apps/web/src/pages/guide/OutlineOverview.tsx',
+  'apps/web/src/pages/learn/Course.tsx',
+  'apps/web/src/pages/cases/Cases.tsx',
+  'apps/web/src/pages/work/Workbench.tsx',
+  'apps/web/src/components/ui.tsx',
+  'apps/web/src/api/realData.ts',
+  'apps/web/src/styles/index.css',
 ];
 const readable = [
-  'web/src/pages/work/Workbench.tsx',
-  'web/src/pages/preface/Preface.tsx',
-  'web/src/pages/guide/ObjectMapCore.tsx',
-  'web/src/pages/learn/DecisionExplorer.tsx',
-  'web/src/pages/preface/ArchitectureLab.tsx',
-  'web/src/pages/learn/Course.tsx',
+  'apps/web/src/pages/work/Workbench.tsx',
+  'apps/web/src/pages/preface/Preface.tsx',
+  'apps/web/src/pages/guide/ObjectMapCore.tsx',
+  'apps/web/src/pages/learn/DecisionExplorer.tsx',
+  'apps/web/src/pages/preface/ArchitectureLab.tsx',
+  'apps/web/src/pages/learn/Course.tsx',
 ];
 
 test('页面、组件、接口和样式按目录分开', async () => {
   for (const file of pages) await fs.access(path.join(root, file));
-  const main = await read('web/src/main.tsx');
+  const main = await read('apps/web/src/main.tsx');
   assert.match(main, /styles\/index\.css/);
   assert.doesNotMatch(main, /home-positioning|home-focus|home-sop/);
 });
 
 test('宽屏布局约定放在样式入口最后，现有页面和新组件共用', async () => {
-  const index = await read('web/src/styles/index.css');
-  const layout = await read('web/src/styles/layout.css');
+  const index = await read('apps/web/src/styles/index.css');
+  const layout = await read('apps/web/src/styles/layout.css');
   assert.match(index.trimEnd(), /@import '\.\/layout\.css';$/);
   for (const name of ['stack', 'cluster', 'switcher', 'with-sidebar', 'prose']) {
     assert.match(layout, new RegExp(`\\.${name}\\b`));
   }
   assert.match(layout, /container-name:\s*canvas/);
   assert.match(layout, /--measure:\s*42rem/);
-  assert.match(layout, /--frame:\s*75rem/);
+  assert.match(layout, /--frame:\s*57rem/);
   assert.match(layout, /\.breakout\b/);
   for (const page of ['.preface-page', '.real-cases', '.reading-layout.course-layout']) {
     assert.match(layout, new RegExp(page.replace('.', '\\.')));
   }
-  assert.match(await read('web/src/styles/home-focus.css'), /\.home-revision.guide-home/);
+  assert.match(await read('apps/web/src/styles/home-focus.css'), /\.home-revision.guide-home/);
 });
 
 test('版心宽度与目录轨只有一个属主：历史样式不得再写宽度或显隐', async () => {
@@ -62,7 +62,7 @@ test('版心宽度与目录轨只有一个属主：历史样式不得再写宽�
     /\.preface-page\s*\{[^}]*(max-width|padding)/,
   ];
   for (const file of legacy) {
-    const css = await read('web/src/styles/' + file);
+    const css = await read('apps/web/src/styles/' + file);
     for (const rule of banned) assert.doesNotMatch(css, rule, `${file} 重新接管了版心: ${rule}`);
   }
 });

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { loadConfig } from '../../server/config.mjs';
+import { loadConfig } from '../../services/api/config.mjs';
 
 const credentials = {
   LANGFUSE_BASE_URL: 'http://10.8.167.16:30000/',

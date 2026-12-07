@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { loadConfig } from "../../server/config.mjs";
-import { localDataPlugin } from "../../server/plugin.mjs";
+import { loadConfig } from "../../services/api/config.mjs";
+import { localDataPlugin } from "../../services/api/plugin.mjs";
 import {
   judgeAssemblyInput,
   judgeDecisionInput,
@@ -9,7 +9,7 @@ import {
   judgeSelectionInput,
   locateSessionTrace,
   mockLocateCompletion,
-} from "../../server/assist-locate.mjs";
+} from "../../services/api/assist-locate.mjs";
 
 const credentials = {
   DATA_SOURCE: "export",

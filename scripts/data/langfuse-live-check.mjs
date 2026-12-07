@@ -1,10 +1,10 @@
 // 真实内网 Langfuse 验收：只读。需要仓库根 .env 凭据；不写入平台任何数据。
 // 用法：node scripts/data/langfuse-live-check.mjs [--http]（--http 额外检查运行中的 dev/preview 接口）
 import assert from 'node:assert/strict';
-import { loadConfig } from '../../server/config.mjs';
-import { createLangfuseClient } from '../../server/langfuse-client.mjs';
-import { createLangfuseStore } from '../../server/langfuse-store.mjs';
-import { manifestFields } from '../../shared/local-data-fields.mjs';
+import { loadConfig } from '../../services/api/config.mjs';
+import { createLangfuseClient } from '../../services/api/langfuse-client.mjs';
+import { createLangfuseStore } from '../../services/api/langfuse-store.mjs';
+import { manifestFields } from '@agent-optimize/shared/local-data-fields.mjs';
 
 const config = loadConfig();
 assert.equal(config.dataSource, 'live', '验收脚本要求 DATA_SOURCE=live');

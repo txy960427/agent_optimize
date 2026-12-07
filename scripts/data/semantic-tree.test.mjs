@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { deriveSemanticTree } from '../../server/derive-semantic-tree.mjs';
+import { deriveSemanticTree } from '../../services/api/derive-semantic-tree.mjs';
 import {
   singleAgent, nestedSubagentA, nestedSubagentB, agentWithWorkflow,
   handoff, otlpStyle, pureWorkflow, skillRetryParallel, middlewareAuxGeneration, emptyModelContainer, asObservations,

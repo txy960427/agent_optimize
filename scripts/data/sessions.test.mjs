@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createExportStore } from "../../server/export-store.mjs";
-import { groupSessions } from "../../server/trace-queries.mjs";
+import { createExportStore } from "../../services/api/export-store.mjs";
+import { groupSessions } from "../../services/api/trace-queries.mjs";
 const store = createExportStore();
 test("会话异常口径=存在ERROR的Trace条数，不是ERROR埋点总数", () => {
   // 一条Trace带4个ERROR埋点只算1条异常运行；另一条1个ERROR也算1条。

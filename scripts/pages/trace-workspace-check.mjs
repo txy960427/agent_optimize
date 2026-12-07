@@ -1,9 +1,9 @@
 import {
   chromium,
   expect,
-} from "../../web/node_modules/@playwright/test/index.mjs";
-import { createServer } from "../../web/node_modules/vite/dist/node/index.js";
-import { deriveSemanticTree } from "../../server/derive-semantic-tree.mjs";
+} from "../../apps/web/node_modules/@playwright/test/index.mjs";
+import { createServer } from "../../apps/web/node_modules/vite/dist/node/index.js";
+import { deriveSemanticTree } from "../../services/api/derive-semantic-tree.mjs";
 import {
   nestedSubagentA,
   agentWithWorkflow,
@@ -11,21 +11,21 @@ import {
   skillRetryParallel,
   asObservations,
 } from "../data/semantic-fixtures.mjs";
-import { projectTrace } from "../../shared/trace-workspace.mjs";
+import { projectTrace } from '@agent-optimize/shared/trace-workspace.mjs';
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 
-const root = "http://127.0.0.1:4173",
+const root = process.env.WEB_ORIGIN || "http://127.0.0.1:4173",
   storeKey = "agent-tuning-real-export-v1";
-const out = new URL("../../web/test-results/trace-workspace/", import.meta.url);
+const out = new URL("../../apps/web/test-results/trace-workspace/", import.meta.url);
 await fs.mkdir(out, { recursive: true });
 const loader = await createServer({
-  root: new URL("../../web/", import.meta.url).pathname.replace(
+  root: new URL("../../apps/web/", import.meta.url).pathname.replace(
     /^\/([A-Z]:)/i,
     "$1",
   ),
   cacheDir: new URL(
-    "../../web/test-results/trace-workspace/vite-cache/",
+    "../../apps/web/test-results/trace-workspace/vite-cache/",
     import.meta.url,
   ).pathname.replace(/^\/([A-Z]:)/i, "$1"),
   configFile: false,
