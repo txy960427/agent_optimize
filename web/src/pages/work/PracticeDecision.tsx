@@ -1,3 +1,7 @@
+import { AssistSourceLocation } from "../../components/AssistSourceLocation";
+import { locateCitationSource } from "../../domain/assist-source-location";
+import type { SourceEntry } from "../../../../shared/assist-sources.mjs";
+import { useCitationArchive } from "../../components/useCitationArchive";
 import { useEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import { ArrowLeft, ArrowRight, Quote } from "lucide-react";
@@ -1130,6 +1134,7 @@ export function PracticeDecision({
   /** 从 /findings 进入或已结案时自动打开排查记录弹窗 */
   autoSettleOpen?: boolean;
 }) {
+  const [locatedSource,setLocatedSource]=useState<SourceEntry|null>(null);
   void _go;
   const practice = practiceState(inv),
     submitted = practice.rootSubmitted ?? inv.stage >= 3;
@@ -1410,13 +1415,14 @@ export function PracticeDecision({
   );
   const stepLabel = inv.location?.label ?? `步骤 ${inv.loop}`;
   const modelLabel = model?.name || model?.model || "未记录";
+  const citationArchive = useCitationArchive(inv, update);
   const assistContext = {
+    onCitationAccepted: citationArchive.accept,
+    onLocateSource: setLocatedSource,
+    canLocateSource: (source:SourceEntry)=>locateCitationSource(source,trace)!==null,
+    sourceContext: { sourceFingerprint: trace.source.fingerprint, sourceVersion: trace.source.version, positionKey: inv.location?.key, modelObservationId: model?.id },
     traceStepsJson: buildTraceStepsJson(
-      stepsFor(trace, inv).map((step) => ({
-        index: step.index,
-        label: step.title,
-        agentName: step.owner,
-      })),
+      stepsFor(trace, inv),
       inv.loop,
     ),
     sessionNeighborsJson: buildSessionNeighborsJson(
@@ -2113,7 +2119,10 @@ export function PracticeDecision({
           />
         </div>
       </Modal>
+      <AssistSourceLocation source={locatedSource} trace={trace} onClose={()=>setLocatedSource(null)}/>
       <SettleRecordModal
+        citations={inv.assistCitations}
+        onImportCitations={citationArchive.merge}
         open={settleOpen}
         record={settleRecord}
         onOpenChange={setSettleOpen}

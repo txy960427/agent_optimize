@@ -1,6 +1,18 @@
+import type { CitationContext, SourceEntry } from "./assist-sources.mjs";
+import type { SourceReference } from "./assist-sources.mjs";
 export const ASSIST_VERDICT_SCHEMA_VERSION: number;
 
 export type AssistDecision = "yes" | "no" | "unknown" | "na";
+
+export type AssistContextProps = {
+  sourceContext?: Record<string, unknown>;
+  onCitationAccepted?: (nodeId: string, context: CitationContext, acceptedBy?: "manual" | "automatic") => void;
+  onLocateSource?: (source: SourceEntry) => void;
+  canLocateSource?: (source: SourceEntry) => boolean;
+  traceStepsJson?: unknown;
+  sessionNeighborsJson?: unknown;
+  cascadePriorJson?: unknown;
+};
 
 export type AssistVerdict = {
   version: number;
@@ -8,6 +20,7 @@ export type AssistVerdict = {
   reason: string;
   selectionFault: "skill" | "tool" | null;
   askUser: string | null;
+  references?: SourceReference[];
 };
 
 export type AssistVerdictParseOk = { ok: true; value: AssistVerdict };
@@ -27,7 +40,7 @@ export function parseAssistVerdict(
 export function buildTraceStepsJson(
   steps?: Array<{
     index?: number;
-    loop?: number;
+    loop?: number | { index?: number; title?: string; owner?: string };
     label?: string;
     title?: string;
     agentName?: string;

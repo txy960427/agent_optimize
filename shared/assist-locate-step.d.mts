@@ -1,3 +1,4 @@
+import type { SourceReference } from "./assist-sources.mjs";
 export const ASSIST_LOCATE_STEP_PROMPT_KEY: string;
 export const ASSIST_ISSUE_STORAGE_KEY: string;
 export const ASSIST_LOCATE_STEP_SCHEMA_VERSION: number;
@@ -24,6 +25,7 @@ export type LocateStepCandidate = {
   confidence: string;
   reason: string;
   evidence: string[];
+  references?: SourceReference[];
 };
 
 export type LocateStepFocus = {

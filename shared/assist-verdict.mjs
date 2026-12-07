@@ -1,6 +1,7 @@
+import { parseSourceReferences } from "./assist-sources.mjs";
 import { extractJsonObject } from "./assist-locate-trace.mjs";
 
-export const ASSIST_VERDICT_SCHEMA_VERSION = 2;
+export const ASSIST_VERDICT_SCHEMA_VERSION = 3;
 
 const ANSWERS = new Set(["yes", "no", "unknown", "na"]);
 
@@ -79,24 +80,26 @@ export function parseAssistVerdict(raw, options = {}) {
     selectionFault:
       requireSelectionFault || nodeId === "H3" ? selectionFault : null,
     askUser,
+    ...(data.references === undefined ? {} : { references: parseSourceReferences(data.references) }),
   };
 
   return { ok: true, value };
 }
 
 /**
- * @param {Array<{ index?: number, loop?: number, label?: string, title?: string, agentName?: string, owner?: string }>} steps
+ * @param {Array<{ index?: number, loop?: number | { index?: number, title?: string, owner?: string }, label?: string, title?: string, agentName?: string, owner?: string }>} steps
  * @param {number|string} currentIndex
  */
 export function buildTraceStepsJson(steps = [], currentIndex = "") {
   const current = Number(currentIndex);
   const list = Array.isArray(steps) ? steps : [];
   return list.map((step, i) => {
-    const index = Number(step.index ?? step.loop ?? i + 1) || i + 1;
+    const loop = step.loop && typeof step.loop === "object" ? step.loop : null;
+    const index = Number(step.index ?? loop?.index ?? step.loop ?? i + 1) || i + 1;
     return {
       index,
-      label: asString(step.label ?? step.title).trim() || `步骤 ${index}`,
-      agentName: asString(step.agentName ?? step.owner).trim() || undefined,
+      label: asString(step.label ?? step.title ?? loop?.title).trim() || `步骤 ${index}`,
+      agentName: asString(step.agentName ?? step.owner ?? loop?.owner).trim() || undefined,
       isCurrent: Number.isFinite(current) ? index === current : false,
     };
   });
@@ -236,7 +239,7 @@ export function readVersionedPromptConfig(
     }
     const data = JSON.parse(raw);
     const storedVersion = Number(data.version) || 0;
-    if (storedVersion < schemaVersion) {
+    if (storedVersion < Math.min(2, schemaVersion)) {
       return { system, userTemplate, source: "default" };
     }
     const nextSystem = asString(data.system).trim();

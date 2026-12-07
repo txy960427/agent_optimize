@@ -1,3 +1,5 @@
+import { readLocatorCitations } from "../domain/assist-source-storage";
+import { sourceQuery } from "../api/realData";
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 import { ArrowUpRight, ChevronRight, Menu, X, CircleHelp, Check, Info } from 'lucide-react';
 import { GuideMark } from '../components/GuideMark';
@@ -51,7 +53,7 @@ export function App(){
   if(link&&link.getAttribute('href')===`#${route}`){event.preventDefault();setMenu(false);positions.current[route]=0;setNavigationRequest(value=>value+1)}
  }
  function update(id:string,patch:Partial<Investigation>){setInvestigations(prev=>prev.map(inv=>inv.id===id?{...inv,...patch,updatedAt:new Date().toISOString()}:inv))}
- function start(traceId:string,contrast:string[],symptom:string,expected:string){const inv=newInvestigation(traceId,contrast,symptom,expected);const trace=cachedTrace(traceId);inv.sourceVersion=trace?.source.version;inv.sourceFingerprint=trace?.source.fingerprint;setInvestigations(prev=>[inv,...prev]);setReturnTo(`/work/${inv.id}`);go(`/work/${inv.id}`)}
+ function start(traceId:string,contrast:string[],symptom:string,expected:string){const inv=newInvestigation(traceId,contrast,symptom,expected);inv.assistCitations=readLocatorCitations(traceId,sourceQuery());const trace=cachedTrace(traceId);inv.sourceVersion=trace?.source.version;inv.sourceFingerprint=trace?.source.fingerprint;setInvestigations(prev=>[inv,...prev]);setReturnTo(`/work/${inv.id}`);go(`/work/${inv.id}`)}
  function learn(course:string,inv?:Investigation){if(inv)setReturnTo(`/work/${inv.id}`);go(`/learn/${course}`)}
  const [pathname,query='']=route.split('?');const params=new URLSearchParams(query);const parts=pathname.split('/').filter(Boolean);const page=parts[0]??'home';const active=page==='cases'||page==='work'||page==='findings'?'cases':parts[1]==='model'?'model':'guide';const inv=investigations.find(i=>i.id===parts[1]);
  const isPractice=active==='cases';

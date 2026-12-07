@@ -1,5 +1,7 @@
+import { prepareSourceBundle, bindSourcePrompt, resolveSourceReferences, mockSourceReferences } from "../shared/assist-sources.mjs";
 import {
   buildLocatePrompt,
+  summarizeTracesForAssist,
   normalizeLocateIssue,
   parseLocateResult,
   requireLocateIssue,
@@ -132,7 +134,7 @@ async function readChatCompletion(config, { system, user }) {
       error.statusCode = 503;
       throw error;
     }
-    return { text: String(text), mock: false };
+    return { text: String(text), mock: false, usage: payload.usage || null };
   } finally {
     clearTimeout(timer);
   }
@@ -148,6 +150,9 @@ export async function locateSessionTrace({
   traces,
   system,
   userTemplate,
+  referenceMode,
+  requestId,
+  sourceContext = {},
   chat = readChatCompletion,
 }) {
   if (!config?.assist?.configured) {
@@ -172,27 +177,42 @@ export async function locateSessionTrace({
     return { ok: false, code: 'not_found', error: '当前会话没有可定位的 Trace。' };
   }
 
+  const sourceStarted = performance.now();
+  const bundle = prepareSourceBundle({
+    nodeId: "locate-trace", materials: { traces: summarizeTracesForAssist(traces) }, issueBrief: text,
+    context: { ...sourceContext, sessionId }, requestId, mode: referenceMode || config.assist?.referenceMode,
+  });
   const prompt = buildLocatePrompt({
-    issue: text,
+    issue: bundle.issueBrief,
     sessionId,
-    traces,
+    traces: bundle.materials.traces,
     system,
     userTemplate,
   });
-  const completion = await chat(config, prompt);
-  const raw =
+  const boundPrompt = bindSourcePrompt(prompt, bundle);
+  const modelStarted = performance.now();
+  const completion = await chat(config, boundPrompt);
+  const modelMs = performance.now() - modelStarted;
+  let raw =
     completion.mock
       ? mockLocateCompletion({ issue: text, traces })
       : completion.text;
+  if (completion.mock && bundle.mode !== "off") raw = JSON.stringify(mockSourceReferences(JSON.parse(raw), bundle));
   const parsed = parseLocateResult(raw, traces);
   if (!parsed.ok) {
     return { ok: false, code: 'parse_error', error: parsed.error, raw };
   }
+  const validationStarted = performance.now();
+  const citationContext = resolveSourceReferences(parsed.value, bundle);
+  const validationMs = performance.now() - validationStarted;
   return {
     ok: true,
     mode: config.assist.mode,
     model: config.assist.model,
     value: parsed.value,
+    citationContext,
+    timings: { prepareMs: modelStarted - sourceStarted, modelMs, validationMs, totalMs: performance.now() - sourceStarted },
+    usage: completion.usage || null,
     raw,
   };
 }
@@ -258,6 +278,9 @@ export async function locateTraceStep({
   outputPreview,
   system,
   userTemplate,
+  referenceMode,
+  requestId,
+  sourceContext = {},
   chat = readChatCompletion,
 }) {
   if (!config?.assist?.configured) {
@@ -280,29 +303,44 @@ export async function locateTraceStep({
     return { ok: false, code: 'not_found', error: '当前 Trace 没有可定位的步骤。' };
   }
 
+  const sourceStarted = performance.now();
+  const bundle = prepareSourceBundle({
+    nodeId: "locate-step", materials: { steps: summary }, issueBrief: text,
+    context: { ...sourceContext, traceId }, requestId, mode: referenceMode || config.assist?.referenceMode,
+  });
   const prompt = buildLocateStepPrompt({
-    issue: text,
+    issue: bundle.issueBrief,
     traceId,
-    steps: summary,
+    steps: bundle.materials.steps,
     requestPreview,
     outputPreview,
     system,
     userTemplate,
   });
-  const completion = await chat(config, prompt);
-  const raw =
+  const boundPrompt = bindSourcePrompt(prompt, bundle);
+  const modelStarted = performance.now();
+  const completion = await chat(config, boundPrompt);
+  const modelMs = performance.now() - modelStarted;
+  let raw =
     completion.mock
       ? mockLocateStepCompletion({ issue: text, steps: summary })
       : completion.text;
+  if (completion.mock && bundle.mode !== "off") raw = JSON.stringify(mockSourceReferences(JSON.parse(raw), bundle));
   const parsed = parseLocateStepResult(raw, summary);
   if (!parsed.ok) {
     return { ok: false, code: 'parse_error', error: parsed.error, raw };
   }
+  const validationStarted = performance.now();
+  const citationContext = resolveSourceReferences(parsed.value, bundle);
+  const validationMs = performance.now() - validationStarted;
   return {
     ok: true,
     mode: config.assist.mode,
     model: config.assist.model,
     value: parsed.value,
+    citationContext,
+    timings: { prepareMs: modelStarted - sourceStarted, modelMs, validationMs, totalMs: performance.now() - sourceStarted },
+    usage: completion.usage || null,
     raw,
   };
 }
@@ -335,6 +373,9 @@ export async function judgeGateInput({
   breakdown,
   system,
   userTemplate,
+  referenceMode,
+  requestId,
+  sourceContext = {},
   chat = readChatCompletion,
 }) {
   if (!config?.assist?.configured) {
@@ -353,8 +394,14 @@ export async function judgeGateInput({
     return { ok: false, code: 'bad_request', error: '缺少 traceId。' };
   }
   const summary = materials || summarizeGateMaterials(breakdown || {});
+  const sourceStarted = performance.now();
+  const bundle = prepareSourceBundle({
+    nodeId: "D1", materials: summary, issueBrief: text, criteriaText,
+    context: { ...sourceContext, sessionId, traceId, stepIndex, observationName },
+    requestId, mode: referenceMode || config.assist?.referenceMode,
+  });
   const prompt = buildGatePrompt({
-    issueBrief: text,
+    issueBrief: bundle.issueBrief,
     sessionId,
     traceId,
     stepLabel,
@@ -364,25 +411,35 @@ export async function judgeGateInput({
     traceStepsJson,
     sessionNeighborsJson,
     cascadePriorJson,
-    criteriaText,
-    materials: summary,
+    criteriaText: bundle.criteriaText,
+    materials: bundle.materials,
     system,
     userTemplate,
   });
-  const completion = await chat(config, prompt);
-  const raw =
+  const boundPrompt = bindSourcePrompt(prompt, bundle);
+  const modelStarted = performance.now();
+  const completion = await chat(config, boundPrompt);
+  const modelMs = performance.now() - modelStarted;
+  let raw =
     completion.mock
       ? mockGateCompletion({ issueBrief: text, materials: summary })
       : completion.text;
+  if (completion.mock && bundle.mode !== "off") raw = JSON.stringify(mockSourceReferences(JSON.parse(raw), bundle));
   const parsed = parseGateResult(raw);
   if (!parsed.ok) {
     return { ok: false, code: 'parse_error', error: parsed.error, raw };
   }
+  const validationStarted = performance.now();
+  const citationContext = resolveSourceReferences(parsed.value, bundle);
+  const validationMs = performance.now() - validationStarted;
   return {
     ok: true,
     mode: config.assist.mode,
     model: config.assist.model,
     value: parsed.value,
+    citationContext,
+    timings: { prepareMs: modelStarted - sourceStarted, modelMs, validationMs, totalMs: performance.now() - sourceStarted },
+    usage: completion.usage || null,
     raw,
   };
 }
@@ -415,6 +472,9 @@ export async function judgeDecisionInput({
   decisionBreakdown,
   system,
   userTemplate,
+  referenceMode,
+  requestId,
+  sourceContext = {},
   chat = readChatCompletion,
 }) {
   if (!config?.assist?.configured) {
@@ -433,8 +493,14 @@ export async function judgeDecisionInput({
     return { ok: false, code: 'bad_request', error: '缺少 traceId。' };
   }
   const summary = materials || summarizeDecisionMaterials(decisionBreakdown || {});
+  const sourceStarted = performance.now();
+  const bundle = prepareSourceBundle({
+    nodeId: "D2", materials: summary, issueBrief: text, criteriaText,
+    context: { ...sourceContext, sessionId, traceId, stepIndex, observationName },
+    requestId, mode: referenceMode || config.assist?.referenceMode,
+  });
   const prompt = buildDecisionPrompt({
-    issueBrief: text,
+    issueBrief: bundle.issueBrief,
     sessionId,
     traceId,
     stepLabel,
@@ -444,25 +510,35 @@ export async function judgeDecisionInput({
     traceStepsJson,
     sessionNeighborsJson,
     cascadePriorJson,
-    criteriaText,
-    materials: summary,
+    criteriaText: bundle.criteriaText,
+    materials: bundle.materials,
     system,
     userTemplate,
   });
-  const completion = await chat(config, prompt);
-  const raw =
+  const boundPrompt = bindSourcePrompt(prompt, bundle);
+  const modelStarted = performance.now();
+  const completion = await chat(config, boundPrompt);
+  const modelMs = performance.now() - modelStarted;
+  let raw =
     completion.mock
       ? mockDecisionCompletion({ issueBrief: text, materials: summary })
       : completion.text;
+  if (completion.mock && bundle.mode !== "off") raw = JSON.stringify(mockSourceReferences(JSON.parse(raw), bundle));
   const parsed = parseDecisionResult(raw);
   if (!parsed.ok) {
     return { ok: false, code: 'parse_error', error: parsed.error, raw };
   }
+  const validationStarted = performance.now();
+  const citationContext = resolveSourceReferences(parsed.value, bundle);
+  const validationMs = performance.now() - validationStarted;
   return {
     ok: true,
     mode: config.assist.mode,
     model: config.assist.model,
     value: parsed.value,
+    citationContext,
+    timings: { prepareMs: modelStarted - sourceStarted, modelMs, validationMs, totalMs: performance.now() - sourceStarted },
+    usage: completion.usage || null,
     raw,
   };
 }
@@ -496,6 +572,9 @@ export async function judgeAssemblyInput({
   structure,
   system,
   userTemplate,
+  referenceMode,
+  requestId,
+  sourceContext = {},
   chat = readChatCompletion,
 }) {
   if (!config?.assist?.configured) {
@@ -514,8 +593,14 @@ export async function judgeAssemblyInput({
     return { ok: false, code: 'bad_request', error: '缺少 traceId。' };
   }
   const summary = materials || summarizeAssemblyMaterials(breakdown || {}, { structure });
+  const sourceStarted = performance.now();
+  const bundle = prepareSourceBundle({
+    nodeId: "H2", materials: summary, issueBrief: text, criteriaText,
+    context: { ...sourceContext, sessionId, traceId, stepIndex, observationName },
+    requestId, mode: referenceMode || config.assist?.referenceMode,
+  });
   const prompt = buildAssemblyPrompt({
-    issueBrief: text,
+    issueBrief: bundle.issueBrief,
     sessionId,
     traceId,
     stepLabel,
@@ -525,25 +610,35 @@ export async function judgeAssemblyInput({
     traceStepsJson,
     sessionNeighborsJson,
     cascadePriorJson,
-    criteriaText,
-    materials: summary,
+    criteriaText: bundle.criteriaText,
+    materials: bundle.materials,
     system,
     userTemplate,
   });
-  const completion = await chat(config, prompt);
-  const raw =
+  const boundPrompt = bindSourcePrompt(prompt, bundle);
+  const modelStarted = performance.now();
+  const completion = await chat(config, boundPrompt);
+  const modelMs = performance.now() - modelStarted;
+  let raw =
     completion.mock
       ? mockAssemblyCompletion({ issueBrief: text, materials: summary })
       : completion.text;
+  if (completion.mock && bundle.mode !== "off") raw = JSON.stringify(mockSourceReferences(JSON.parse(raw), bundle));
   const parsed = parseAssemblyResult(raw);
   if (!parsed.ok) {
     return { ok: false, code: 'parse_error', error: parsed.error, raw };
   }
+  const validationStarted = performance.now();
+  const citationContext = resolveSourceReferences(parsed.value, bundle);
+  const validationMs = performance.now() - validationStarted;
   return {
     ok: true,
     mode: config.assist.mode,
     model: config.assist.model,
     value: parsed.value,
+    citationContext,
+    timings: { prepareMs: modelStarted - sourceStarted, modelMs, validationMs, totalMs: performance.now() - sourceStarted },
+    usage: completion.usage || null,
     raw,
   };
 }
@@ -576,6 +671,9 @@ export async function judgeSelectionInput({
   selectionBreakdown,
   system,
   userTemplate,
+  referenceMode,
+  requestId,
+  sourceContext = {},
   chat = readChatCompletion,
 }) {
   if (!config?.assist?.configured) {
@@ -594,8 +692,14 @@ export async function judgeSelectionInput({
     return { ok: false, code: 'bad_request', error: '缺少 traceId。' };
   }
   const summary = materials || summarizeSelectionMaterials(selectionBreakdown || {});
+  const sourceStarted = performance.now();
+  const bundle = prepareSourceBundle({
+    nodeId: "H3", materials: summary, issueBrief: text, criteriaText,
+    context: { ...sourceContext, sessionId, traceId, stepIndex, observationName },
+    requestId, mode: referenceMode || config.assist?.referenceMode,
+  });
   const prompt = buildSelectionPrompt({
-    issueBrief: text,
+    issueBrief: bundle.issueBrief,
     sessionId,
     traceId,
     stepLabel,
@@ -605,25 +709,35 @@ export async function judgeSelectionInput({
     traceStepsJson,
     sessionNeighborsJson,
     cascadePriorJson,
-    criteriaText,
-    materials: summary,
+    criteriaText: bundle.criteriaText,
+    materials: bundle.materials,
     system,
     userTemplate,
   });
-  const completion = await chat(config, prompt);
-  const raw =
+  const boundPrompt = bindSourcePrompt(prompt, bundle);
+  const modelStarted = performance.now();
+  const completion = await chat(config, boundPrompt);
+  const modelMs = performance.now() - modelStarted;
+  let raw =
     completion.mock
       ? mockSelectionCompletion({ issueBrief: text, materials: summary })
       : completion.text;
+  if (completion.mock && bundle.mode !== "off") raw = JSON.stringify(mockSourceReferences(JSON.parse(raw), bundle));
   const parsed = parseSelectionResult(raw);
   if (!parsed.ok) {
     return { ok: false, code: 'parse_error', error: parsed.error, raw };
   }
+  const validationStarted = performance.now();
+  const citationContext = resolveSourceReferences(parsed.value, bundle);
+  const validationMs = performance.now() - validationStarted;
   return {
     ok: true,
     mode: config.assist.mode,
     model: config.assist.model,
     value: parsed.value,
+    citationContext,
+    timings: { prepareMs: modelStarted - sourceStarted, modelMs, validationMs, totalMs: performance.now() - sourceStarted },
+    usage: completion.usage || null,
     raw,
   };
 }
@@ -656,6 +770,9 @@ export async function judgeExecutionInput({
   executionBreakdown,
   system,
   userTemplate,
+  referenceMode,
+  requestId,
+  sourceContext = {},
   chat = readChatCompletion,
 }) {
   if (!config?.assist?.configured) {
@@ -674,8 +791,14 @@ export async function judgeExecutionInput({
     return { ok: false, code: 'bad_request', error: '缺少 traceId。' };
   }
   const summary = materials || summarizeExecutionMaterials(executionBreakdown || {});
+  const sourceStarted = performance.now();
+  const bundle = prepareSourceBundle({
+    nodeId: "H4", materials: summary, issueBrief: text, criteriaText,
+    context: { ...sourceContext, sessionId, traceId, stepIndex, observationName },
+    requestId, mode: referenceMode || config.assist?.referenceMode,
+  });
   const prompt = buildExecutionPrompt({
-    issueBrief: text,
+    issueBrief: bundle.issueBrief,
     sessionId,
     traceId,
     stepLabel,
@@ -685,25 +808,35 @@ export async function judgeExecutionInput({
     traceStepsJson,
     sessionNeighborsJson,
     cascadePriorJson,
-    criteriaText,
-    materials: summary,
+    criteriaText: bundle.criteriaText,
+    materials: bundle.materials,
     system,
     userTemplate,
   });
-  const completion = await chat(config, prompt);
-  const raw =
+  const boundPrompt = bindSourcePrompt(prompt, bundle);
+  const modelStarted = performance.now();
+  const completion = await chat(config, boundPrompt);
+  const modelMs = performance.now() - modelStarted;
+  let raw =
     completion.mock
       ? mockExecutionCompletion({ issueBrief: text, materials: summary })
       : completion.text;
+  if (completion.mock && bundle.mode !== "off") raw = JSON.stringify(mockSourceReferences(JSON.parse(raw), bundle));
   const parsed = parseExecutionResult(raw);
   if (!parsed.ok) {
     return { ok: false, code: 'parse_error', error: parsed.error, raw };
   }
+  const validationStarted = performance.now();
+  const citationContext = resolveSourceReferences(parsed.value, bundle);
+  const validationMs = performance.now() - validationStarted;
   return {
     ok: true,
     mode: config.assist.mode,
     model: config.assist.model,
     value: parsed.value,
+    citationContext,
+    timings: { prepareMs: modelStarted - sourceStarted, modelMs, validationMs, totalMs: performance.now() - sourceStarted },
+    usage: completion.usage || null,
     raw,
   };
 }
@@ -736,6 +869,9 @@ export async function judgeHistoryInput({
   historyBreakdown,
   system,
   userTemplate,
+  referenceMode,
+  requestId,
+  sourceContext = {},
   chat = readChatCompletion,
 }) {
   if (!config?.assist?.configured) {
@@ -754,8 +890,14 @@ export async function judgeHistoryInput({
     return { ok: false, code: 'bad_request', error: '缺少 traceId。' };
   }
   const summary = materials || summarizeHistoryMaterials(historyBreakdown || {});
+  const sourceStarted = performance.now();
+  const bundle = prepareSourceBundle({
+    nodeId: "H1", materials: summary, issueBrief: text, criteriaText,
+    context: { ...sourceContext, sessionId, traceId, stepIndex, observationName },
+    requestId, mode: referenceMode || config.assist?.referenceMode,
+  });
   const prompt = buildHistoryPrompt({
-    issueBrief: text,
+    issueBrief: bundle.issueBrief,
     sessionId,
     traceId,
     stepLabel,
@@ -765,25 +907,35 @@ export async function judgeHistoryInput({
     traceStepsJson,
     sessionNeighborsJson,
     cascadePriorJson,
-    criteriaText,
-    materials: summary,
+    criteriaText: bundle.criteriaText,
+    materials: bundle.materials,
     system,
     userTemplate,
   });
-  const completion = await chat(config, prompt);
-  const raw =
+  const boundPrompt = bindSourcePrompt(prompt, bundle);
+  const modelStarted = performance.now();
+  const completion = await chat(config, boundPrompt);
+  const modelMs = performance.now() - modelStarted;
+  let raw =
     completion.mock
       ? mockHistoryCompletion({ issueBrief: text, materials: summary })
       : completion.text;
+  if (completion.mock && bundle.mode !== "off") raw = JSON.stringify(mockSourceReferences(JSON.parse(raw), bundle));
   const parsed = parseHistoryResult(raw);
   if (!parsed.ok) {
     return { ok: false, code: 'parse_error', error: parsed.error, raw };
   }
+  const validationStarted = performance.now();
+  const citationContext = resolveSourceReferences(parsed.value, bundle);
+  const validationMs = performance.now() - validationStarted;
   return {
     ok: true,
     mode: config.assist.mode,
     model: config.assist.model,
     value: parsed.value,
+    citationContext,
+    timings: { prepareMs: modelStarted - sourceStarted, modelMs, validationMs, totalMs: performance.now() - sourceStarted },
+    usage: completion.usage || null,
     raw,
   };
 }
@@ -816,6 +968,9 @@ export async function judgeEnvironmentInput({
   environmentRecords,
   system,
   userTemplate,
+  referenceMode,
+  requestId,
+  sourceContext = {},
   chat = readChatCompletion,
 }) {
   if (!config?.assist?.configured) {
@@ -834,8 +989,14 @@ export async function judgeEnvironmentInput({
     return { ok: false, code: 'bad_request', error: '缺少 traceId。' };
   }
   const summary = materials || summarizeEnvironmentMaterials(environmentRecords || []);
+  const sourceStarted = performance.now();
+  const bundle = prepareSourceBundle({
+    nodeId: "E1", materials: summary, issueBrief: text, criteriaText,
+    context: { ...sourceContext, sessionId, traceId, stepIndex, observationName },
+    requestId, mode: referenceMode || config.assist?.referenceMode,
+  });
   const prompt = buildEnvironmentPrompt({
-    issueBrief: text,
+    issueBrief: bundle.issueBrief,
     sessionId,
     traceId,
     stepLabel,
@@ -845,25 +1006,35 @@ export async function judgeEnvironmentInput({
     traceStepsJson,
     sessionNeighborsJson,
     cascadePriorJson,
-    criteriaText,
-    materials: summary,
+    criteriaText: bundle.criteriaText,
+    materials: bundle.materials,
     system,
     userTemplate,
   });
-  const completion = await chat(config, prompt);
-  const raw =
+  const boundPrompt = bindSourcePrompt(prompt, bundle);
+  const modelStarted = performance.now();
+  const completion = await chat(config, boundPrompt);
+  const modelMs = performance.now() - modelStarted;
+  let raw =
     completion.mock
       ? mockEnvironmentCompletion({ issueBrief: text, materials: summary })
       : completion.text;
+  if (completion.mock && bundle.mode !== "off") raw = JSON.stringify(mockSourceReferences(JSON.parse(raw), bundle));
   const parsed = parseEnvironmentResult(raw);
   if (!parsed.ok) {
     return { ok: false, code: 'parse_error', error: parsed.error, raw };
   }
+  const validationStarted = performance.now();
+  const citationContext = resolveSourceReferences(parsed.value, bundle);
+  const validationMs = performance.now() - validationStarted;
   return {
     ok: true,
     mode: config.assist.mode,
     model: config.assist.model,
     value: parsed.value,
+    citationContext,
+    timings: { prepareMs: modelStarted - sourceStarted, modelMs, validationMs, totalMs: performance.now() - sourceStarted },
+    usage: completion.usage || null,
     raw,
   };
 }

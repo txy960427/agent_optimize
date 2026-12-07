@@ -1,4 +1,7 @@
 import { ArrowRight } from "lucide-react";
+import { useState } from "react";
+import { CitationArchiveView } from "../../components/CitationArchiveView";
+import { exportCitationBundle, importCitationBundle, type CitationArchive } from "../../domain/assist-source-storage";
 import {
   type DeskSettleRecord,
   formatSettleExport,
@@ -39,12 +42,37 @@ export function SettleRecordModal({
   record,
   onOpenChange,
   onReview,
+  citations = {},
+  onImportCitations,
 }: {
   open: boolean;
   record: DeskSettleRecord | null;
   onOpenChange: (open: boolean) => void;
   onReview?: () => void;
+  citations?: CitationArchive;
+  onImportCitations?: (records: CitationArchive) => void;
 }) {
+  const [citationError,setCitationError] = useState("");
+  const [citationBusy,setCitationBusy] = useState(false);
+  async function exportReferences(includeMaterials: boolean) {
+    if (!record) return;
+    setCitationError(""); setCitationBusy(true);
+    try {
+      const bundle = await exportCitationBundle(record.trace.id, citations, includeMaterials);
+      downloadFile(`sources-${record.trace.id.slice(0,12)}${includeMaterials?"-full":"-index"}.json`,JSON.stringify(bundle,null,2));
+    } catch (error) {setCitationError(String((error as Error)?.message || error));}
+    finally {setCitationBusy(false);}
+  }
+  async function importReferences(file?: File) {
+    if (!record || !file || !onImportCitations) return;
+    setCitationError(""); setCitationBusy(true);
+    try {
+      if (file.size > 20 * 1024 * 1024) throw new Error("依据文件超过 20 MB，请按较小的排查记录分别导入。");
+      const imported = await importCitationBundle(JSON.parse(await file.text()),record.trace.id);
+      onImportCitations(imported);
+    } catch (error) {setCitationError(String((error as Error)?.message || error));}
+    finally {setCitationBusy(false);}
+  }
   if (!record) return null;
   return (
     <Modal
@@ -145,6 +173,17 @@ export function SettleRecordModal({
           ) : null}
         </section>
 
+        {(Object.keys(citations).length > 0 || onImportCitations) && <section className="pt-settle-section" aria-label="已采纳的判断依据">
+          <h3>已采纳的判断依据</h3>
+          {Object.entries(citations).sort((a,b)=>b[1].savedAt.localeCompare(a[1].savedAt)).map(([key,item])=><CitationArchiveView key={key} record={item}/>)}
+          {!Object.keys(citations).length && <p>本条记录尚未保存结构化引用。</p>}
+          {citationError && <p className="pt-assist-error" role="alert">{citationError}</p>}
+          <div className="pt-settle-actions">
+            <Button variant="secondary" disabled={citationBusy || !Object.keys(citations).length} onClick={()=>void exportReferences(false)}>导出依据索引</Button>
+            <Button variant="secondary" disabled={citationBusy || !Object.keys(citations).length} onClick={()=>void exportReferences(true)}>导出完整依据（含材料）</Button>
+          </div>
+          {onImportCitations && <label className="assist-reference-import">导入依据文件<input type="file" accept="application/json,.json" disabled={citationBusy} onChange={event=>{void importReferences(event.target.files?.[0]);event.target.value="";}}/></label>}
+        </section>}
         <div className="pt-settle-actions">
           <Button
             variant="secondary"

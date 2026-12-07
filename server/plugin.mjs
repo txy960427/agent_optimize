@@ -112,6 +112,7 @@ export function localDataPlugin({ store, stores, config, liveStores } = {}) {
             res.end(JSON.stringify({
               configured: !!resolved.assist?.configured,
               mode: resolved.assist?.mode ?? 'off',
+              referenceMode: resolved.assist?.referenceMode ?? 'short_quote',
               model: resolved.assist?.configured ? resolved.assist.model : null,
             }));
             return;
@@ -132,6 +133,9 @@ export function localDataPlugin({ store, stores, config, liveStores } = {}) {
               symptom: body.symptom,
               expected: body.expected,
               traces: session?.traces ?? [],
+              referenceMode: resolved.assist?.referenceMode,
+              requestId: body.requestId,
+              sourceContext: { ...body.sourceContext, source: body.source, project: body.project },
               system: body.promptOverride?.system,
               userTemplate: body.promptOverride?.userTemplate,
             });
@@ -154,6 +158,9 @@ export function localDataPlugin({ store, stores, config, liveStores } = {}) {
               model: result.model,
               result: result.value,
               raw: result.raw,
+              citationContext: result.citationContext,
+              timings: result.timings,
+              usage: result.usage,
             }));
             return;
           }
@@ -166,6 +173,9 @@ export function localDataPlugin({ store, stores, config, liveStores } = {}) {
               steps: body.steps,
               requestPreview: body.requestPreview,
               outputPreview: body.outputPreview,
+              referenceMode: resolved.assist?.referenceMode,
+              requestId: body.requestId,
+              sourceContext: { ...body.sourceContext, source: body.source, project: body.project },
               system: body.promptOverride?.system,
               userTemplate: body.promptOverride?.userTemplate,
             });
@@ -188,6 +198,9 @@ export function localDataPlugin({ store, stores, config, liveStores } = {}) {
               model: result.model,
               result: result.value,
               raw: result.raw,
+              citationContext: result.citationContext,
+              timings: result.timings,
+              usage: result.usage,
             }));
             return;
           }
@@ -208,6 +221,9 @@ export function localDataPlugin({ store, stores, config, liveStores } = {}) {
               criteriaText: body.criteriaText,
               materials: body.materials,
               breakdown: body.breakdown,
+              referenceMode: resolved.assist?.referenceMode,
+              requestId: body.requestId,
+              sourceContext: { ...body.sourceContext, source: body.source, project: body.project },
               system: body.promptOverride?.system,
               userTemplate: body.promptOverride?.userTemplate,
             });
@@ -230,6 +246,9 @@ export function localDataPlugin({ store, stores, config, liveStores } = {}) {
               model: result.model,
               result: result.value,
               raw: result.raw,
+              citationContext: result.citationContext,
+              timings: result.timings,
+              usage: result.usage,
             }));
             return;
           }
@@ -250,6 +269,9 @@ export function localDataPlugin({ store, stores, config, liveStores } = {}) {
               criteriaText: body.criteriaText,
               materials: body.materials,
               decisionBreakdown: body.decisionBreakdown,
+              referenceMode: resolved.assist?.referenceMode,
+              requestId: body.requestId,
+              sourceContext: { ...body.sourceContext, source: body.source, project: body.project },
               system: body.promptOverride?.system,
               userTemplate: body.promptOverride?.userTemplate,
             });
@@ -272,6 +294,9 @@ export function localDataPlugin({ store, stores, config, liveStores } = {}) {
               model: result.model,
               result: result.value,
               raw: result.raw,
+              citationContext: result.citationContext,
+              timings: result.timings,
+              usage: result.usage,
             }));
             return;
           }
@@ -293,6 +318,9 @@ export function localDataPlugin({ store, stores, config, liveStores } = {}) {
               materials: body.materials,
               breakdown: body.breakdown,
               structure: body.structure,
+              referenceMode: resolved.assist?.referenceMode,
+              requestId: body.requestId,
+              sourceContext: { ...body.sourceContext, source: body.source, project: body.project },
               system: body.promptOverride?.system,
               userTemplate: body.promptOverride?.userTemplate,
             });
@@ -315,6 +343,9 @@ export function localDataPlugin({ store, stores, config, liveStores } = {}) {
               model: result.model,
               result: result.value,
               raw: result.raw,
+              citationContext: result.citationContext,
+              timings: result.timings,
+              usage: result.usage,
             }));
             return;
           }
@@ -335,6 +366,9 @@ export function localDataPlugin({ store, stores, config, liveStores } = {}) {
               criteriaText: body.criteriaText,
               materials: body.materials,
               selectionBreakdown: body.selectionBreakdown,
+              referenceMode: resolved.assist?.referenceMode,
+              requestId: body.requestId,
+              sourceContext: { ...body.sourceContext, source: body.source, project: body.project },
               system: body.promptOverride?.system,
               userTemplate: body.promptOverride?.userTemplate,
             });
@@ -357,6 +391,9 @@ export function localDataPlugin({ store, stores, config, liveStores } = {}) {
               model: result.model,
               result: result.value,
               raw: result.raw,
+              citationContext: result.citationContext,
+              timings: result.timings,
+              usage: result.usage,
             }));
             return;
           }
@@ -377,6 +414,9 @@ export function localDataPlugin({ store, stores, config, liveStores } = {}) {
               criteriaText: body.criteriaText,
               materials: body.materials,
               executionBreakdown: body.executionBreakdown,
+              referenceMode: resolved.assist?.referenceMode,
+              requestId: body.requestId,
+              sourceContext: { ...body.sourceContext, source: body.source, project: body.project },
               system: body.promptOverride?.system,
               userTemplate: body.promptOverride?.userTemplate,
             });
@@ -399,6 +439,9 @@ export function localDataPlugin({ store, stores, config, liveStores } = {}) {
               model: result.model,
               result: result.value,
               raw: result.raw,
+              citationContext: result.citationContext,
+              timings: result.timings,
+              usage: result.usage,
             }));
             return;
           }
@@ -419,6 +462,9 @@ export function localDataPlugin({ store, stores, config, liveStores } = {}) {
               criteriaText: body.criteriaText,
               materials: body.materials,
               historyBreakdown: body.historyBreakdown,
+              referenceMode: resolved.assist?.referenceMode,
+              requestId: body.requestId,
+              sourceContext: { ...body.sourceContext, source: body.source, project: body.project },
               system: body.promptOverride?.system,
               userTemplate: body.promptOverride?.userTemplate,
             });
@@ -441,6 +487,9 @@ export function localDataPlugin({ store, stores, config, liveStores } = {}) {
               model: result.model,
               result: result.value,
               raw: result.raw,
+              citationContext: result.citationContext,
+              timings: result.timings,
+              usage: result.usage,
             }));
             return;
           }
@@ -461,6 +510,9 @@ export function localDataPlugin({ store, stores, config, liveStores } = {}) {
               criteriaText: body.criteriaText,
               materials: body.materials,
               environmentRecords: body.environmentRecords,
+              referenceMode: resolved.assist?.referenceMode,
+              requestId: body.requestId,
+              sourceContext: { ...body.sourceContext, source: body.source, project: body.project },
               system: body.promptOverride?.system,
               userTemplate: body.promptOverride?.userTemplate,
             });
@@ -483,6 +535,9 @@ export function localDataPlugin({ store, stores, config, liveStores } = {}) {
               model: result.model,
               result: result.value,
               raw: result.raw,
+              citationContext: result.citationContext,
+              timings: result.timings,
+              usage: result.usage,
             }));
             return;
           }

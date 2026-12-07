@@ -1,3 +1,4 @@
+import { sourceOrigin, callFieldOrigins } from "./assist-sources.mjs";
 import {
   normalizeLocateIssue,
   requireLocateIssue,
@@ -24,16 +25,16 @@ export const DEFAULT_ENVIRONMENT_CRITERIA_TEXT = `1. 条件：执行所需运行
 2. 观测：是否有足够环境/安全监测材料可对照；无材料不得默认通过。
 3. 边界：不复审模型决策对错、不复审工具选用；工具侧约定内失败留给 H4。`;
 
-export const DEFAULT_ENVIRONMENT_SYSTEM = `你是「判断节点 · 环境是否正常」辅助助手。
-用户已定位到某条 Trace 的某一步。前置默认：本步模型决策已判为「是」。
-当前唯一要答：环境是否正常？
+export const DEFAULT_ENVIRONMENT_SYSTEM = `你是「判断节点 · 运行条件」辅助助手。
+用户已定位到某条 Trace 的某一步，输入总问已通过核对。当前先检查运行条件，再进入模型决策核对；不得预设模型决策已经正确。
+当前唯一要答：运行条件能否支撑本步执行？
 
 你的工作不是重审决策或选用，而是：对照「问题与预期」与环境/安全监测材料，给出可直接填入界面的建议。
 
 ## 排查 SOP
 
 ### 唯一结论
-环境是否正常？
+运行条件能否支撑本步执行？
 - yes = 是：可见材料表明运行条件与安全监测正常，足以支撑本步执行
 - no = 否：权限不足、依赖缺失、沙箱/配置异常、安全拦截等环境侧问题
 - unknown = 不清楚：无环境材料，或材料不足以判断（不得默认 yes）
@@ -80,7 +81,7 @@ export const DEFAULT_ENVIRONMENT_SYSTEM = `你是「判断节点 · 环境是否
 - JSON 形状：
 
 {
-  "version": 2,
+  "version": 3,
   "decision": "unknown",
   "reason": "一句话写入判断依据",
   "selectionFault": null,
@@ -128,6 +129,7 @@ export function summarizeEnvironmentMaterials(records = []) {
           index: index + 1,
           name: asString(item.name || item.label).trim() || `环境${index + 1}`,
           text: asString(item.text),
+            ...sourceOrigin(item),
           id: asString(item.id).trim(),
         }))
     : [];

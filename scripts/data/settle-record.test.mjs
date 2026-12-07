@@ -21,11 +21,11 @@ try {
     const record = deskSettleRecord({
       submitted: true,
       verdicts: yes,
-      answers: { D2: "no" },
+      answers: { E1: "yes", D2: "no" },
       gate: "yes",
       issueBrief: "我希望直接前台就打开",
       pending: "",
-      decisionNotes: { D2: "不该先查再开，应直接打开" },
+      decisionNotes: { E1: "运行条件可用", D2: "不该先查再开，应直接打开" },
       reviewMode: "llm",
       locationLabel: "步骤 1",
       modelLabel: "ChatOpenAI",
@@ -56,6 +56,7 @@ try {
       record.path.map((item) => [item.id, item.answerLabel, item.note]),
       [
         ["D1", "是", ""],
+        ["E1", "是", "运行条件可用"],
         ["D2", "否", "不该先查再开，应直接打开"],
       ],
     );

@@ -1,3 +1,4 @@
+import type { SourceReference } from "./assist-sources.mjs";
 export const ASSIST_SELECTION_PROMPT_KEY: string;
 export const ASSIST_SELECTION_SCHEMA_VERSION: number;
 export const DEFAULT_SELECTION_CRITERIA_TEXT: string;
@@ -10,6 +11,7 @@ export type SelectionAssistResult = {
   reason: string;
   selectionFault: "skill" | "tool" | null;
   askUser: string | null;
+  references?: SourceReference[];
 };
 
 export type SelectionAssistParseOk = { ok: true; value: SelectionAssistResult };
@@ -55,7 +57,12 @@ export {
 export function summarizeSelectionMaterials(...args: unknown[]): SelectionMaterialsSummary;
 export function buildSelectionPrompt(input?: Record<string, unknown>): { system: string; user: string };
 export function parseSelectionResult(raw: unknown): SelectionAssistParseResult;
-export function applySelectionAssistToForm(result: SelectionAssistResult | null | undefined): Record<string, unknown>;
+export function applySelectionAssistToForm(result: SelectionAssistResult | null | undefined): {
+  draft: SelectionAssistResult["decision"] | "";
+  note: string;
+  selectionFault: "" | "skill" | "tool";
+  applied: boolean;
+};
 export function readSelectionPromptConfig(storage?: PromptStorage | null): SelectionPromptConfig;
 export function writeSelectionPromptConfig(storage: PromptStorage, input: { system: string; userTemplate: string }): void;
 export function restoreSelectionPromptConfig(storage: PromptStorage): SelectionPromptConfig;

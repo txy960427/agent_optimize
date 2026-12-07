@@ -1,3 +1,4 @@
+import type { SourceReference } from "./assist-sources.mjs";
 export const ASSIST_EXECUTION_PROMPT_KEY: string;
 export const ASSIST_EXECUTION_SCHEMA_VERSION: number;
 export const DEFAULT_EXECUTION_CRITERIA_TEXT: string;
@@ -10,6 +11,7 @@ export type ExecutionAssistResult = {
   reason: string;
   selectionFault: "skill" | "tool" | null;
   askUser: string | null;
+  references?: SourceReference[];
 };
 
 export type ExecutionAssistParseOk = { ok: true; value: ExecutionAssistResult };
@@ -51,7 +53,11 @@ export {
 export function summarizeExecutionMaterials(...args: unknown[]): ExecutionMaterialsSummary;
 export function buildExecutionPrompt(input?: Record<string, unknown>): { system: string; user: string };
 export function parseExecutionResult(raw: unknown): ExecutionAssistParseResult;
-export function applyExecutionAssistToForm(result: ExecutionAssistResult | null | undefined): Record<string, unknown>;
+export function applyExecutionAssistToForm(result: ExecutionAssistResult | null | undefined): {
+  draft: ExecutionAssistResult["decision"] | "";
+  note: string;
+  applied: boolean;
+};
 export function readExecutionPromptConfig(storage?: PromptStorage | null): ExecutionPromptConfig;
 export function writeExecutionPromptConfig(storage: PromptStorage, input: { system: string; userTemplate: string }): void;
 export function restoreExecutionPromptConfig(storage: PromptStorage): ExecutionPromptConfig;

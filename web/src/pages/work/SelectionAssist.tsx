@@ -1,4 +1,8 @@
+import { canApplyCitations, type CitationContext } from "../../../../shared/assist-sources.mjs";
+import { AssistReferences } from "../../components/AssistReferences";
+import { useAssistRequestScope } from "../../components/useAssistRequestScope";
 import { useEffect, useMemo, useRef, useState } from "react";
+import type { AssistContextProps } from "../../../../shared/assist-verdict.mjs";
 import { Settings2, Sparkles } from "lucide-react";
 import {
   DEFAULT_SELECTION_CRITERIA_TEXT,
@@ -33,7 +37,7 @@ const faultLabels: Record<string, string> = {
   tool: "直连工具源内容",
 };
 
-type Props = {
+type Props = AssistContextProps & {
   enabled: boolean;
   issueBrief: string;
   sessionId?: string;
@@ -60,6 +64,13 @@ export function SelectionAssist({
   stepIndex = "",
   stepCount = "",
   observationName = "",
+  sourceContext,
+  onCitationAccepted,
+  onLocateSource,
+  canLocateSource,
+  traceStepsJson = [],
+  sessionNeighborsJson = [],
+  cascadePriorJson = [],
   selectionBreakdown,
   autoStart = false,
   onApply,
@@ -70,6 +81,8 @@ export function SelectionAssist({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [askUser, setAskUser] = useState("");
+  const [citation, setCitation] = useState<CitationContext | undefined>();
+  const [applied, setApplied] = useState(false);
   const [assist, setAssist] = useState<SelectionAssistResult | null>(null);
   const [system, setSystem] = useState(DEFAULT_SELECTION_SYSTEM);
   const [userTemplate, setUserTemplate] = useState(DEFAULT_SELECTION_USER_TEMPLATE);
@@ -100,6 +113,24 @@ export function SelectionAssist({
     ? ""
     : "LLM辅助判断尚未配置。可在仓库根 .env 设置 ASSIST_LLM_MODE=mock，或配置 ASSIST_LLM_BASE_URL / ASSIST_LLM_API_KEY / ASSIST_LLM_MODEL 后重启服务。";
 
+  const scope = JSON.stringify([issueBrief, traceId, sessionId, stepIndex, stepLabel, sourceContext, materials]);
+  const requestScope = useAssistRequestScope(scope);
+  useEffect(() => { setAssist(null); setCitation(undefined); setApplied(false); setAskUser(""); setLoading(false); }, [scope]);
+
+  function applyResult(result: SelectionAssistResult, context?: CitationContext, manual = false) {
+    if (result.askUser || (!manual && !canApplyCitations(context))) return;
+      const form = applySelectionAssistToForm(result);
+      if (form.applied && form.draft) {
+        onApply({
+          draft: form.draft,
+          note: form.note,
+          selectionFault: form.selectionFault,
+        });
+        setApplied(true);
+        if (context && context.mode !== "off") onCitationAccepted?.("H3", context, manual ? "manual" : "automatic");
+      }
+  }
+
   async function runJudge() {
     if (!configured || !enabled) return;
     const issueError = requireLocateIssue(issueBrief);
@@ -107,6 +138,9 @@ export function SelectionAssist({
       setError(issueError);
       return;
     }
+    const ticket = requestScope.begin();
+    setApplied(false);
+    setCitation(undefined);
     setLoading(true);
     setError("");
     setAskUser("");
@@ -121,6 +155,11 @@ export function SelectionAssist({
         stepIndex,
         stepCount,
         observationName,
+        sourceContext,
+        signal: ticket.signal,
+        traceStepsJson,
+        sessionNeighborsJson,
+        cascadePriorJson,
         criteriaText: DEFAULT_SELECTION_CRITERIA_TEXT,
         materials,
         promptOverride:
@@ -128,27 +167,22 @@ export function SelectionAssist({
             ? { system: prompt.system, userTemplate: prompt.userTemplate }
             : undefined,
       });
+      if (!requestScope.isCurrent(ticket)) return;
       if (!response.ok) {
         setError(response.error);
         return;
       }
       setAssist(response.result);
+      setCitation(response.citationContext);
       if (response.result.askUser) {
         setAskUser(response.result.askUser);
         return;
       }
-      const form = applySelectionAssistToForm(response.result);
-      if (form.applied && form.draft) {
-        onApply({
-          draft: form.draft,
-          note: form.note,
-          selectionFault: form.selectionFault,
-        });
-      }
+      applyResult(response.result, response.citationContext);
     } catch (reason) {
-      setError(String((reason as Error)?.message ?? reason));
+      if (requestScope.isCurrent(ticket)) setError(String((reason as Error)?.message ?? reason));
     } finally {
-      setLoading(false);
+      if (requestScope.isCurrent(ticket)) setLoading(false);
     }
   }
 
@@ -225,6 +259,8 @@ export function SelectionAssist({
             </>
           )}
           {error && <p className="pt-assist-error">{error}</p>}
+          {assist && <AssistReferences context={citation} onLocate={onLocateSource} canLocate={canLocateSource}/>}
+          {assist && !assist.askUser && !applied && <Button type="button" variant="secondary" onClick={() => applyResult(assist, citation, true)}>人工核对后采用</Button>}
           {askUser && <p className="pt-assist-ask">需要补充：{askUser}</p>}
           {assist && !assist.askUser ? (
             <p className="pt-gate-assist-verdict" aria-live="polite">
@@ -233,7 +269,7 @@ export function SelectionAssist({
               {assist.decision === "no" && assist.selectionFault ? (
                 <span>· {faultLabels[assist.selectionFault] ?? assist.selectionFault}</span>
               ) : null}
-              <span>· 理由已填入判断依据</span>
+              <span>{applied ? "· 理由已填入判断依据" : "· 请先核对依据"}</span>
             </p>
           ) : null}
         </section>

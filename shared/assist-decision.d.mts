@@ -1,3 +1,4 @@
+import type { SourceReference } from "./assist-sources.mjs";
 export const ASSIST_DECISION_PROMPT_KEY: string;
 export const ASSIST_DECISION_SCHEMA_VERSION: number;
 export const DEFAULT_DECISION_CRITERIA_TEXT: string;
@@ -6,10 +7,11 @@ export const DEFAULT_DECISION_USER_TEMPLATE: string;
 
 export type DecisionAssistResult = {
   version: number;
-  decision: "yes" | "no" | "unknown" | "na";
+  decision: "yes" | "no" | "unknown";
   reason: string;
   selectionFault: "skill" | "tool" | null;
   askUser: string | null;
+  references?: SourceReference[];
 };
 
 export type DecisionAssistParseOk = { ok: true; value: DecisionAssistResult };
@@ -62,7 +64,11 @@ export {
 export function summarizeDecisionMaterials(...args: unknown[]): DecisionMaterialsSummary;
 export function buildDecisionPrompt(input?: Record<string, unknown>): { system: string; user: string };
 export function parseDecisionResult(raw: unknown): DecisionAssistParseResult;
-export function applyDecisionAssistToForm(result: DecisionAssistResult | null | undefined): Record<string, unknown>;
+export function applyDecisionAssistToForm(result: DecisionAssistResult | null | undefined): {
+  draft: DecisionAssistResult["decision"] | "";
+  note: string;
+  applied: boolean;
+};
 export function readDecisionPromptConfig(storage?: PromptStorage | null): DecisionPromptConfig;
 export function writeDecisionPromptConfig(storage: PromptStorage, input: { system: string; userTemplate: string }): void;
 export function restoreDecisionPromptConfig(storage: PromptStorage): DecisionPromptConfig;

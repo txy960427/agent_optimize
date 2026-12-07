@@ -3820,26 +3820,6 @@
     grid-template-columns: minmax(0, 1fr) minmax(300px, 0.9fr);
   }
 }
-@media (max-width: 960px) {
-  .pt-cascade-body {
-    grid-template-columns: 1fr;
-    height: auto;
-    min-height: 0;
-  }
-  .pt-cascade-map {
-    height: min(58vh, 560px);
-  }
-  .pt-cascade-side {
-    height: auto;
-  }
-  .pt-cascade-log {
-    min-height: 200px;
-    max-height: 42vh;
-  }
-  .pt-cascade-objects {
-    max-height: none;
-  }
-}
 .pt-cascade-map {
   min-width: 0;
   min-height: 0;
@@ -3889,6 +3869,28 @@
   flex: 0 0 auto;
   max-height: 38%;
   overflow: auto;
+}
+/* Stacked panels need a definite map height. Keep these rules after the base
+   percentages so an auto-height grid cannot collapse the React Flow canvas. */
+@media (max-width: 960px) {
+  .pt-cascade-body {
+    grid-template-columns: 1fr;
+    height: auto;
+    min-height: 0;
+  }
+  .pt-cascade-map {
+    height: clamp(320px, 58vh, 560px);
+  }
+  .pt-cascade-side {
+    height: auto;
+  }
+  .pt-cascade-log {
+    min-height: 200px;
+    max-height: 42vh;
+  }
+  .pt-cascade-objects {
+    max-height: none;
+  }
 }
 .pt-cascade-log > header {
   display: flex;

@@ -1,3 +1,4 @@
+import { sourceOrigin, callFieldOrigins } from "./assist-sources.mjs";
 import {
   normalizeLocateIssue,
   requireLocateIssue,
@@ -82,7 +83,7 @@ export const DEFAULT_EXECUTION_SYSTEM = `你是「判断节点 · 工具是否�
 - JSON 形状：
 
 {
-  "version": 2,
+  "version": 3,
   "decision": "no",
   "reason": "一句话写入判断依据",
   "selectionFault": null,
@@ -133,6 +134,8 @@ export function summarizeExecutionMaterials(executionBreakdown = {}) {
     ? executionBreakdown.calls.map((call, index) => ({
         index: index + 1,
         name: asString(call.name).trim() || "未命名",
+        ...sourceOrigin(call),
+        fieldOrigins: callFieldOrigins(call),
         argsText: asString(call.argsText),
         catalogText: asString(call.catalog?.text),
         resultText: asString(call.result?.text),
@@ -149,6 +152,7 @@ export function summarizeExecutionMaterials(executionBreakdown = {}) {
           index: index + 1,
           label: asString(item.label).trim() || asString(item.name).trim() || `返回${index + 1}`,
           text: asString(item.text),
+            ...sourceOrigin(item),
         }))
     : [];
   return {

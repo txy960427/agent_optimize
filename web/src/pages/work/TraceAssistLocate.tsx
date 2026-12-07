@@ -1,3 +1,9 @@
+import type { LocateStepResult } from "../../../../shared/assist-locate-step.mjs";
+import { canApplyCitations, citationsForCandidate, type CitationContext } from "../../../../shared/assist-sources.mjs";
+import { AssistReferences } from "../../components/AssistReferences";
+import { useAssistRequestScope } from "../../components/useAssistRequestScope";
+import { archiveLocatorCitation } from "../../domain/assist-source-storage";
+import { sourceQuery } from "../../api/realData";
 import { useEffect, useMemo, useState } from "react";
 import { Settings2, Sparkles } from "lucide-react";
 import {
@@ -22,6 +28,8 @@ import {
 import { Button, Modal } from "../../components/ui";
 
 export type StepAssistRecommend = {
+  citationContext?: CitationContext;
+  acceptedBy?: "manual" | "automatic";
   positionKey: string;
   reason: string;
   entryUsed: string;
@@ -53,6 +61,8 @@ export function TraceAssistLocate({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [askUser, setAskUser] = useState("");
+  const [result,setResult]=useState<LocateStepResult>();
+  const [citation,setCitation]=useState<CitationContext>();
   const [system, setSystem] = useState(DEFAULT_LOCATE_STEP_SYSTEM);
   const [userTemplate, setUserTemplate] = useState(DEFAULT_LOCATE_STEP_USER_TEMPLATE);
   const [promptSource, setPromptSource] = useState<"default" | "local">("default");
@@ -88,6 +98,23 @@ export function TraceAssistLocate({
     setPromptSource(config.source);
   }, [configOpen]);
 
+  const scope=JSON.stringify([issue,traceId,summary,requestPreview,outputPreview]);
+  const requestScope=useAssistRequestScope(scope);
+  useEffect(()=>{setResult(undefined);setCitation(undefined);setAskUser("");setLoading(false);},[scope]);
+  async function recommend(candidate: LocateStepResult["candidates"][number], index:number, manual=false, context=citation, ticket=requestScope.begin()) {
+    if(!manual && !canApplyCitations(context,index)) return;
+    const selected=citationsForCandidate(context,index);
+    setLoading(true);
+    const record=selected && selected.mode!=="off" ? await archiveLocatorCitation(traceId,sourceQuery(),"locate-step",selected,manual?"manual":"automatic") : null;
+    if(!requestScope.isCurrent(ticket)) return;
+    setLoading(false);
+    if(record?.error) setError(record.error);
+    onRecommendStep({
+      positionKey:candidate.positionKey,reason:candidate.reason || "模型未给出单独理由。",
+      citationContext:selected,acceptedBy:manual?"manual":"automatic",entryUsed:result?.entryUsed || "compare",
+    });
+  }
+
   const configured = !!status?.configured;
   const disabledReason = configured
     ? ""
@@ -102,6 +129,8 @@ export function TraceAssistLocate({
     }
     const issueText = normalizeLocateIssue(issue);
     writeAssistIssue(window.localStorage, { sessionId, issue: issueText });
+    const ticket=requestScope.begin();
+    setResult(undefined);setCitation(undefined);
     setLoading(true);
     setError("");
     setAskUser("");
@@ -109,6 +138,7 @@ export function TraceAssistLocate({
       const prompt = readLocateStepPromptConfig(window.localStorage);
       const response = await locateTraceStep({
         traceId,
+        signal:ticket.signal,
         issue: issueText,
         steps: summary,
         requestPreview,
@@ -118,10 +148,12 @@ export function TraceAssistLocate({
             ? { system: prompt.system, userTemplate: prompt.userTemplate }
             : undefined,
       });
+      if(!requestScope.isCurrent(ticket)) return;
       if (!response.ok) {
         setError(response.error);
         return;
       }
+      setResult(response.result);setCitation(response.citationContext);
       if (response.result.askUser) {
         setAskUser(response.result.askUser);
         return;
@@ -135,15 +167,14 @@ export function TraceAssistLocate({
         response.result.candidates.find(
           (item) => item.positionKey === focus.positionKey,
         ) ?? response.result.candidates[0];
-      onRecommendStep({
-        positionKey: focus.positionKey,
-        reason: (matched?.reason || "").trim() || "模型未给出单独理由。",
-        entryUsed: response.result.entryUsed || "",
-      });
+      const index=response.result.candidates.indexOf(matched!);
+      if(matched && canApplyCitations(response.citationContext,index) && requestScope.isCurrent(ticket)) {
+        await recommend(matched,index,false,response.citationContext,ticket);
+      }
     } catch (reason) {
-      setError(String((reason as Error)?.message ?? reason));
+      if(requestScope.isCurrent(ticket)) setError(String((reason as Error)?.message ?? reason));
     } finally {
-      setLoading(false);
+      if(requestScope.isCurrent(ticket)) setLoading(false);
     }
   }
 
@@ -221,6 +252,11 @@ export function TraceAssistLocate({
           )}
           {error && <p className="tw-assist-error">{error}</p>}
           {askUser && <p className="tw-assist-ask">需要补充：{askUser}</p>}
+          {result?.candidates.map((candidate,index)=><section key={index} className="assist-locate-candidate">
+            <h4>候选 {index+1} · {({first_fault:"关键步骤",first_unexpected:"优先核查",related:"相关位置",cascade:"后续影响"} as Record<string,string>)[candidate.role] || "建议核查"}</h4><p>{candidate.reason}</p>
+            <AssistReferences context={citation} candidateIndex={index}/>
+            {!result.askUser && <Button type="button" variant="secondary" disabled={loading} onClick={()=>void recommend(candidate,index,true)}>人工核对后定位此候选</Button>}
+          </section>)}
         </section>
       )}
 

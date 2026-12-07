@@ -1,3 +1,4 @@
+import type { SourceReference } from "./assist-sources.mjs";
 export const ASSIST_HISTORY_PROMPT_KEY: string;
 export const ASSIST_HISTORY_SCHEMA_VERSION: number;
 export const DEFAULT_HISTORY_CRITERIA_TEXT: string;
@@ -10,6 +11,7 @@ export type HistoryAssistResult = {
   reason: string;
   selectionFault: "skill" | "tool" | null;
   askUser: string | null;
+  references?: SourceReference[];
 };
 
 export type HistoryAssistParseOk = { ok: true; value: HistoryAssistResult };
@@ -44,7 +46,11 @@ export {
 export function summarizeHistoryMaterials(...args: unknown[]): HistoryMaterialsSummary;
 export function buildHistoryPrompt(input?: Record<string, unknown>): { system: string; user: string };
 export function parseHistoryResult(raw: unknown): HistoryAssistParseResult;
-export function applyHistoryAssistToForm(result: HistoryAssistResult | null | undefined): Record<string, unknown>;
+export function applyHistoryAssistToForm(result: HistoryAssistResult | null | undefined): {
+  draft: HistoryAssistResult["decision"] | "";
+  note: string;
+  applied: boolean;
+};
 export function readHistoryPromptConfig(storage?: PromptStorage | null): HistoryPromptConfig;
 export function writeHistoryPromptConfig(storage: PromptStorage, input: { system: string; userTemplate: string }): void;
 export function restoreHistoryPromptConfig(storage: PromptStorage): HistoryPromptConfig;

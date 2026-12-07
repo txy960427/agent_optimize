@@ -220,7 +220,7 @@ test("judgeGateInput mock 可灌入 yes，并走通 HTTP", async () => {
   assert.equal(response.json.result.gate, "yes");
 });
 
-test("judgeDecisionInput mock 可灌入 no，并走通 HTTP", async () => {
+test("judgeDecisionInput mock 返回固定合同样例，并走通 HTTP", async () => {
   const materials = {
     decision: {
       reply: "",
@@ -237,7 +237,7 @@ test("judgeDecisionInput mock 可灌入 no，并走通 HTTP", async () => {
     materials,
   });
   assert.equal(judged.ok, true);
-  assert.equal(judged.value.decision, "no");
+  assert.equal(judged.value.decision, "yes");
   assert.match(judged.value.reason, /mock/);
 
   const store = {
@@ -265,10 +265,10 @@ test("judgeDecisionInput mock 可灌入 no，并走通 HTTP", async () => {
   });
   assert.equal(response.status, 200);
   assert.equal(response.json.ok, true);
-  assert.equal(response.json.result.decision, "no");
+  assert.equal(response.json.result.decision, "yes");
 });
 
-test("judgeSelectionInput mock 可灌入 no+fault，并走通 HTTP", async () => {
+test("judgeSelectionInput mock 返回固定合同样例，并走通 HTTP", async () => {
   const materials = {
     selection: {
       scene: "未见 Skill 说明，按直连工具选用核对",
@@ -291,8 +291,8 @@ test("judgeSelectionInput mock 可灌入 no+fault，并走通 HTTP", async () =>
     materials,
   });
   assert.equal(judged.ok, true);
-  assert.equal(judged.value.decision, "no");
-  assert.equal(judged.value.selectionFault, "tool");
+  assert.equal(judged.value.decision, "yes");
+  assert.equal(judged.value.selectionFault, null);
   assert.match(judged.value.reason, /mock/);
 
   const store = {
@@ -320,11 +320,11 @@ test("judgeSelectionInput mock 可灌入 no+fault，并走通 HTTP", async () =>
   });
   assert.equal(response.status, 200);
   assert.equal(response.json.ok, true);
-  assert.equal(response.json.result.decision, "no");
-  assert.equal(response.json.result.selectionFault, "tool");
+  assert.equal(response.json.result.decision, "yes");
+  assert.equal(response.json.result.selectionFault, null);
 });
 
-test("judgeAssemblyInput mock 可灌入 unknown，并走通 HTTP", async () => {
+test("judgeAssemblyInput mock 返回固定合同样例，并走通 HTTP", async () => {
   const materials = {
     assembly: {
       summary: "系统提示词 → 历史相关 → 任务与反馈 → Skill·工具",
@@ -350,7 +350,7 @@ test("judgeAssemblyInput mock 可灌入 unknown，并走通 HTTP", async () => {
     materials,
   });
   assert.equal(judged.ok, true);
-  assert.equal(judged.value.assembly, "unknown");
+  assert.equal(judged.value.assembly, "yes");
   assert.match(judged.value.reason, /mock/);
 
   const store = {
@@ -378,7 +378,7 @@ test("judgeAssemblyInput mock 可灌入 unknown，并走通 HTTP", async () => {
   });
   assert.equal(response.status, 200);
   assert.equal(response.json.ok, true);
-  assert.equal(response.json.result.assembly, "unknown");
+  assert.equal(response.json.result.assembly, "yes");
 });
 
 test("未配置时 status.configured=false，locate 返回 503", async () => {

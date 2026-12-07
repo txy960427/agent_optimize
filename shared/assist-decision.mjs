@@ -1,3 +1,4 @@
+import { sourceOrigin, callFieldOrigins } from "./assist-sources.mjs";
 import {
   normalizeLocateIssue,
   requireLocateIssue,
@@ -24,7 +25,7 @@ export const DEFAULT_DECISION_CRITERIA_TEXT = `1. 决策：对照问题与预期
 2. 选型：对照工具目录，该不该调、调哪个是否合理。
 3. 边界：输入默认已够用；工具执行失败留给环境节点，不在此判否。`;
 
-export const DEFAULT_DECISION_SYSTEM = `你是「判断节点 · 本步模型决策」辅助助手。用户已定位到某条 Trace 的某一步，且上一问已判定：本步模型输入足够。
+export const DEFAULT_DECISION_SYSTEM = `你是「判断节点 · 本步模型决策」辅助助手。用户已定位到某条 Trace 的某一步，输入总问与运行条件均已通过核对。
 
 当前唯一要答：本步模型做出的决策是否正确？
 你的工作不是归因 Harness / 环境，也不是重审输入缺不缺，而是：对照「问题与预期」与本步决策材料，给出可直接填入界面的建议。
@@ -75,7 +76,7 @@ export const DEFAULT_DECISION_SYSTEM = `你是「判断节点 · 本步模型决
 - JSON 形状：
 
 {
-  "version": 2,
+  "version": 3,
   "decision": "yes",
   "reason": "一句话写入判断依据",
   "selectionFault": null,
@@ -147,6 +148,8 @@ export function summarizeDecisionMaterials(decisionBreakdown = {}) {
     ? decisionBreakdown.calls.map((call, index) => ({
         index: index + 1,
         name: asString(call.name).trim() || "未命名",
+        ...sourceOrigin(call),
+        fieldOrigins: callFieldOrigins(call),
         argsText: asString(call.argsText),
         catalogNote: call.catalog ? asString(call.catalog.text) : "",
         paramsNote: call.catalog ? paramNote(call.catalog.parameters) : "",
@@ -164,6 +167,7 @@ export function summarizeDecisionMaterials(decisionBreakdown = {}) {
             kind: item.kind === "skill" ? "skill" : "tool",
             label,
             text: asString(item.text),
+            ...sourceOrigin(item),
             paramsNote: paramNote(item.parameters),
             usedInStep: !!item.usedInStep,
             usedInRound: !!item.usedInRound,
@@ -244,7 +248,7 @@ export function buildDecisionPrompt({
 export function parseDecisionResult(raw) {
   return parseAssistVerdict(raw, {
     nodeId: "D2",
-    allowNa: true,
+    allowNa: false,
     requireSelectionFault: false,
     schemaVersion: ASSIST_DECISION_SCHEMA_VERSION,
   });

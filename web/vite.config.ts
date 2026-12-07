@@ -3,6 +3,8 @@ import react from '@vitejs/plugin-react';
 import { localDataPlugin } from '../server/plugin.mjs';
 
 export default defineConfig({
+  // Keep running app dependencies isolated from configFile:false SSR test loaders.
+  cacheDir: 'node_modules/.vite-app',
   plugins: [react(), localDataPlugin()],
   base: './',
   server: {

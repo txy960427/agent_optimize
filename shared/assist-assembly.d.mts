@@ -1,3 +1,4 @@
+import type { SourceReference } from "./assist-sources.mjs";
 export const ASSIST_ASSEMBLY_PROMPT_KEY: string;
 export const ASSIST_ASSEMBLY_SCHEMA_VERSION: number;
 export const DEFAULT_ASSEMBLY_CRITERIA_TEXT: string;
@@ -10,6 +11,7 @@ export type AssemblyAssistResult = {
   reason: string;
   assembly?: "yes" | "no" | "unknown" | "na";
   askUser: string | null;
+  references?: SourceReference[];
 };
 
 export type AssemblyAssistParseOk = { ok: true; value: AssemblyAssistResult };
@@ -74,7 +76,11 @@ export {
 export function summarizeAssemblyMaterials(...args: unknown[]): AssemblyMaterialsSummary;
 export function buildAssemblyPrompt(input?: Record<string, unknown>): { system: string; user: string };
 export function parseAssemblyResult(raw: unknown): AssemblyAssistParseResult;
-export function applyAssemblyAssistToForm(result: AssemblyAssistResult | null | undefined): Record<string, unknown>;
+export function applyAssemblyAssistToForm(result: AssemblyAssistResult | null | undefined): {
+  draft: AssemblyAssistResult["decision"] | "";
+  note: string;
+  applied: boolean;
+};
 export function readAssemblyPromptConfig(storage?: PromptStorage | null): AssemblyPromptConfig;
 export function writeAssemblyPromptConfig(storage: PromptStorage, input: { system: string; userTemplate: string }): void;
 export function restoreAssemblyPromptConfig(storage: PromptStorage): AssemblyPromptConfig;

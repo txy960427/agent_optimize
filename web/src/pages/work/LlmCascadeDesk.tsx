@@ -1,3 +1,8 @@
+import { AssistSourceLocation } from "../../components/AssistSourceLocation";
+import { locateCitationSource } from "../../domain/assist-source-location";
+import type { SourceEntry } from "../../../../shared/assist-sources.mjs";
+import { AssistReferences } from "../../components/AssistReferences";
+import { useCitationArchive } from "../../components/useCitationArchive";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ChevronDown, Sparkles, StopCircle } from "lucide-react";
 import {
@@ -33,6 +38,7 @@ import {
   buildTraceStepsJson,
   formatCascadePriorJson,
 } from "../../../../shared/assist-verdict.mjs";
+import { readNodePromptOverride } from "../../../../shared/assist-node-prompt.mjs";
 import {
   decisionQuestionIndex,
   decisionQuestionLabel,
@@ -448,7 +454,11 @@ function buildNodeMaterials(input: {
 function CascadeStepDetailView({
   step,
   materials,
+  onLocateSource,
+  canLocateSource,
 }: {
+  onLocateSource?: (source:SourceEntry)=>void;
+  canLocateSource?: (source:SourceEntry)=>boolean;
   step: CascadeStepRecord;
   materials: DetailMaterialBlock[];
 }) {
@@ -501,6 +511,8 @@ function CascadeStepDetailView({
         </section>
       ) : null}
 
+      <AssistReferences context={step.detail?.citationContext} onLocate={onLocateSource} canLocate={canLocateSource}/>
+
       <section className="pt-cascade-detail-materials" aria-label="本步输入">
         <h3>本步输入</h3>
         <div className="pt-cascade-detail-blocks">
@@ -549,7 +561,7 @@ function CascadeStepDetailView({
         </div>
       </section>
 
-      <section className="pt-cascade-detail-evidence" aria-label="模型点出的依据">
+      {!step.detail?.citationContext && <section className="pt-cascade-detail-evidence" aria-label="模型点出的依据">
         <h3>模型点出的依据</h3>
         {evidence.length ? (
           <ul>
@@ -566,7 +578,7 @@ function CascadeStepDetailView({
         ) : (
           <p className="pt-cascade-detail-empty">这一步没有单独摘录依据。</p>
         )}
-      </section>
+      </section>}
 
       <section className="pt-cascade-detail-raw">
         <button type="button" aria-expanded={rawOpen} onClick={() => setRawOpen((value) => !value)}>
@@ -584,6 +596,7 @@ function CascadeStepDetailView({
 type NodeVerdict = {
   decision: Answer;
   reason: string;
+  askUser?: string | null;
   selectionFault?: "" | "skill" | "tool";
   detail: CascadeStepDetail;
 };
@@ -621,6 +634,8 @@ async function stubNodeVerdict(nodeId: string): Promise<NodeVerdict> {
 }
 
 export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
+  const [locatedSource,setLocatedSource]=useState<SourceEntry|null>(null);
+  const citationArchive = useCitationArchive(inv, update);
   const practice = practiceState(inv);
   const brief = issueBriefOf(inv);
   const entry = inv.location?.entry === "H4" ? "H4" : "D1";
@@ -715,17 +730,16 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
     if (run.findings.length > 0) setObjectsOpen(true);
   }, [run.findings.length]);
 
+  const citationScope = JSON.stringify([brief, trace.id, trace.source.fingerprint, inv.location?.key, inv.loop]);
+  useEffect(() => () => { stopRef.current = true; runAbortRef.current?.abort(); }, [citationScope]);
+
   async function judgeNode(
     nodeId: string,
     cascadePriorJson: unknown[],
     signal: AbortSignal,
   ): Promise<NodeVerdict> {
     const traceStepsJson = buildTraceStepsJson(
-      stepsFor(trace, inv).map((step) => ({
-        index: step.index,
-        label: step.title,
-        agentName: step.owner,
-      })),
+      stepsFor(trace, inv),
       inv.loop,
     );
     const sessionNeighborsJson = buildSessionNeighborsJson(
@@ -745,6 +759,7 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
     );
     const common = {
       issueBrief: brief,
+      sourceContext: {sourceFingerprint:trace.source.fingerprint,sourceVersion:trace.source.version,positionKey:inv.location?.key,modelObservationId:model?.id},
       sessionId: trace.sessionId,
       traceId: trace.id,
       stepLabel,
@@ -754,6 +769,7 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
       traceStepsJson,
       sessionNeighborsJson,
       cascadePriorJson,
+      promptOverride: readNodePromptOverride(window.localStorage, nodeId),
       signal,
     };
 
@@ -771,9 +787,11 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
       return {
         decision: asAnswer(response.result.decision ?? response.result.gate),
         reason: response.result.reason || "",
+        askUser: response.result.askUser,
         detail: {
           source: "api",
           parsed: response.result,
+          citationContext: response.citationContext,
           raw: response.raw || JSON.stringify(response.result, null, 2),
         },
       };
@@ -790,9 +808,11 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
       return {
         decision: asAnswer(response.result.decision),
         reason: response.result.reason || "",
+        askUser: response.result.askUser,
         detail: {
           source: "api",
           parsed: response.result,
+          citationContext: response.citationContext,
           raw: response.raw || JSON.stringify(response.result, null, 2),
         },
       };
@@ -811,9 +831,11 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
       return {
         decision: asAnswer(response.result.decision ?? response.result.assembly),
         reason: response.result.reason || "",
+        askUser: response.result.askUser,
         detail: {
           source: "api",
           parsed: response.result,
+          citationContext: response.citationContext,
           raw: response.raw || JSON.stringify(response.result, null, 2),
         },
       };
@@ -831,10 +853,12 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
       return {
         decision: asAnswer(response.result.decision),
         reason: response.result.reason || "",
+        askUser: response.result.askUser,
         selectionFault: fault === "tool" || fault === "skill" ? fault : "",
         detail: {
           source: "api",
           parsed: response.result,
+          citationContext: response.citationContext,
           raw: response.raw || JSON.stringify(response.result, null, 2),
         },
       };
@@ -851,9 +875,11 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
       return {
         decision: asAnswer(response.result.decision),
         reason: response.result.reason || "",
+        askUser: response.result.askUser,
         detail: {
           source: "api",
           parsed: response.result,
+          citationContext: response.citationContext,
           raw: response.raw || JSON.stringify(response.result, null, 2),
         },
       };
@@ -870,9 +896,11 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
       return {
         decision: asAnswer(response.result.decision),
         reason: response.result.reason || "",
+        askUser: response.result.askUser,
         detail: {
           source: "api",
           parsed: response.result,
+          citationContext: response.citationContext,
           raw: response.raw || JSON.stringify(response.result, null, 2),
         },
       };
@@ -889,9 +917,11 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
       return {
         decision: asAnswer(response.result.decision),
         reason: response.result.reason || "",
+        askUser: response.result.askUser,
         detail: {
           source: "api",
           parsed: response.result,
+          citationContext: response.citationContext,
           raw: response.raw || JSON.stringify(response.result, null, 2),
         },
       };
@@ -938,6 +968,7 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
           nodeId: work.nodeId,
           decision: verdict.decision,
           reason: verdict.reason,
+          askUser: verdict.askUser,
           selectionFault: verdict.selectionFault,
           detail: verdict.detail,
         });
@@ -1004,6 +1035,9 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
   }
 
   function applyFindingsToInvestigation() {
+    for (const step of run.steps) {
+      if (step.detail?.citationContext && step.decision && step.threadId === "main") citationArchive.accept(step.nodeId, step.detail.citationContext);
+    }
     const primary = run.findings.find((f) => f.primary) ?? run.findings[0];
     if (!primary) {
       notify("尚未发现待优化对象");
@@ -1316,6 +1350,8 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
         {detailStep ? (
           <CascadeStepDetailView
             key={detailStep.id}
+            onLocateSource={source=>{setDetailStep(null);setLocatedSource(source);}}
+            canLocateSource={source=>locateCitationSource(source,trace)!==null}
             step={detailStep}
             materials={buildNodeMaterials({
               nodeId: detailStep.nodeId,
@@ -1332,7 +1368,10 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
         ) : null}
       </Modal>
 
+      <AssistSourceLocation source={locatedSource} trace={trace} onClose={()=>setLocatedSource(null)}/>
       <SettleRecordModal
+        citations={inv.assistCitations}
+        onImportCitations={citationArchive.merge}
         open={settleOpen}
         onOpenChange={setSettleOpen}
         record={settleRecord}

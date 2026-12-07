@@ -75,6 +75,7 @@ function readAssist(env) {
     apiKey,
     model,
     timeoutMs: positiveInt(env, 'ASSIST_LLM_TIMEOUT_MS', 300000),
+    referenceMode: ['short_quote', 'source_only', 'off'].includes(env.ASSIST_REFERENCE_MODE) ? env.ASSIST_REFERENCE_MODE : 'short_quote',
   };
 }
 

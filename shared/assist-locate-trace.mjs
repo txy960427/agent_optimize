@@ -1,5 +1,6 @@
+import { parseSourceReferences } from "./assist-sources.mjs";
 export const ASSIST_LOCATE_PROMPT_KEY = "agent-tuning-assist-locate-prompt";
-export const ASSIST_LOCATE_SCHEMA_VERSION = 1;
+export const ASSIST_LOCATE_SCHEMA_VERSION = 2;
 const SUMMARY_LIMIT = 180;
 
 export const DEFAULT_LOCATE_SYSTEM = `你是 Session 排查助手。用户会给出一段「要查的问题」（里面通常同时包含哪里不对、以及期望怎样），以及同一 Session 内按时间排列的 Trace 摘要。你的工作不是拆解单条 Trace 内部步骤，而是先定位：用户要查的是哪一段任务，以及该任务里「第一条不符合预期」的 Trace。
@@ -74,7 +75,7 @@ export const DEFAULT_LOCATE_SYSTEM = `你是 Session 排查助手。用户会给
 - JSON 形状固定如下：
 
 {
-  "version": 1,
+  "version": 2,
   "tasks": [
     { "id": "T1", "title": "任务短标题", "traceIndexes": [1, 2], "summary": "一段话说明这段在做什么" }
   ],
@@ -132,6 +133,7 @@ export function summarizeTracesForAssist(traces = [], limit = SUMMARY_LIMIT) {
   return traces.map((trace, index) => ({
     index: index + 1,
     id: trace.id,
+    ...(trace.sourceId ? { sourceId: trace.sourceId } : {}),
     startTime: trace.startTime ?? "",
     duration: trace.duration ?? null,
     errorCount: Number(trace.errorCount ?? 0),
@@ -188,6 +190,7 @@ function normalizeCandidate(candidate) {
     role,
     confidence: asString(candidate.confidence).trim() || "medium",
     reason: asString(candidate.reason).trim(),
+    ...(candidate.references === undefined ? {} : { references: parseSourceReferences(candidate.references) }),
     evidence: Array.isArray(candidate.evidence)
       ? candidate.evidence.map((item) => asString(item).trim()).filter(Boolean)
       : [],
