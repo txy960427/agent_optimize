@@ -55,7 +55,7 @@
 .decision-card{height:100%;width:100%;display:flex;align-items:center;gap:10px;padding:11px 14px;border:1px solid #bdcce3;border-radius:8px;background:#fff;color:#3e577c;position:relative;transition:border-color .25s,background .25s,color .25s}
 .decision-card>svg{flex-shrink:0;color:#617daf}
 .decision-card>div{min-width:0}
-.decision-card strong{display:block;font-size:15px;font-weight:500;line-height:1.65;word-break:normal;white-space:pre-line}
+.decision-card strong{display:block;font-size:15px;font-weight:500;line-height:1.55;word-break:keep-all;overflow-wrap:normal;white-space:pre-line}
 .decision-return-label{position:absolute;pointer-events:none;font-size:13px;line-height:1.5;color:#556982;background:#f7f9fd;padding:1px 5px}
 .decision-card .react-flow__handle{opacity:0;pointer-events:none}
 .decision-card .decision-card-check{position:absolute;right:5px;top:5px;width:12px;height:12px;color:#5171b5}

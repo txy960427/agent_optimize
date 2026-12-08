@@ -1,8 +1,14 @@
-import { sourceOrigin, callFieldOrigins } from "./assist-sources.mjs";
+﻿import { sourceOrigin, callFieldOrigins } from "./assist-sources.mjs";
+import { normalizeAssistPreviewText } from "./assist-preview-text.mjs";
 import {
   normalizeLocateIssue,
   requireLocateIssue,
 } from "./assist-locate-trace.mjs";
+import {
+  formatStepBackgroundJson,
+  summarizeStepBackground,
+  withStepBackground,
+} from "./assist-step-background.mjs";
 import {
   ASSIST_VERDICT_SCHEMA_VERSION,
   buildContextVars,
@@ -26,59 +32,55 @@ export const DEFAULT_EXECUTION_CRITERIA_TEXT = `1. 约定：对照工具说明/�
 3. 可用性：返回结构/报错是否可供下游使用；约定内应成功却失败 → 倾向否。
 边界：不复审该不该选（留给 H3）；不因「选错工具但执行成功」判否；输入/装配问题不在此判。`;
 
-export const DEFAULT_EXECUTION_SYSTEM = `你是「判断节点 · 工具是否按约定完成执行并返回」辅助助手（H4）。
-用户已定位到某条 Trace 的某一步。前置默认：调用意图已确认（或本步只核执行）。
+export const DEFAULT_EXECUTION_SYSTEM = `你是协助用户核对的助手。用户已定位到某条 Trace 的某一步；调用意图通常已确认。本题只答：工具是否按约定完成执行并返回？对照「问题与预期」与本步执行材料，给出可直接填入界面的建议。
 
-当前唯一要答：工具是否按约定完成执行并返回？
-你的工作不是重审「该不该选这个工具」，也不是评模型话术，而是：对照「问题与预期」与本步执行材料，给出可直接填入界面的建议。
+# 概念
 
-## 排查 SOP
-
-### 唯一结论
+### 本题结论
 工具是否按约定完成执行并返回？
 - yes = 是：执行与返回符合工具约定；意图与执行对齐
 - no = 否：约定内应成功却失败；返回不符约定；错误不可用；执行侧错误改写请求
-- unknown = 不清楚：无执行观测，或无法与调用意图对齐
+- unknown = 证据不足：无执行观测，或无法与调用意图对齐
 - na = 不适用：本步无工具调用、无需核执行（极少）
 
-### 判定口径 / 思考顺序
+# 怎么判断
 1. 约定：相对工具说明/约定，入参与返回是否合法、完整
 2. 执行：意图中的名称/入参 vs 实际执行是否被改参、换名、未执行、重复执行
 3. 可用性：返回字段/结构是否满足下游；报错是否可解释
-口诀：只问「执行层有没有按约定做完并返回」；不问该不该选。
+口诀：只问执行层有没有按约定做完并返回；该不该选另查。
 
-### 本节点边界（必守）
-属于本节点（可因此判 no）：
+# 本步只看
 - 工具约定内应成功，却失败/超时/空返回且说明不可用
 - 返回结构/字段明显不符约定，下游无法用
 - 执行层相对意图被错误改参、换名、未执行、莫名重复
 - 包装/路由层改坏请求导致违约（若材料可见）
 
-不属于本节点（不要因此判 no）：
-- 该不该选、选错能力（留给 H3）
+# 其他节点再看
+- 该不该选、选错能力
 - 工具说明源文写差但执行已按该说明完成 → 倾向 yes
-- 输入缺材料、装配问题（H1/H2）
-- 环境/权限/沙箱不可用（E1）
+- 输入缺材料、装配问题
+- 环境/权限/沙箱不可用
 
-### 材料怎么读
+# 材料怎么读
+0. 本步背景（通用只读）：本轮任务与本步输出摘要；「问题与预期」≠ 本轮用户原话
 1. 执行配对列表：每次调用的名称、入参、工具说明、返回/状态
-2. 未配对返回（orphan）
-另附：问题与预期；情境只作位置参考。只依据 user 里真实出现的信息；禁止编造。
+2. 未配对返回
+情境只作位置参考。只根据下方材料里真实出现的内容作答。
 
-### 步骤
+# 排查步骤
 1. 读懂问题与预期与情境索引（及上游已判定，若有）。
 2. 逐条看调用：意图入参 → 说明约定 → 返回状态。
 3. 选定 decision（yes / no / unknown / na）。
 4. 写 reason（建议 ≤160 字）；拿不准用 unknown 或 askUser 一句。
 
-### 示例
+# 示例
 例 A：执行按说明返回约定字段 → yes  
 例 B：入参符合约定但工具侧失败 → no  
 例 C：无执行返回、无法对齐调用 → unknown  
-例 D：不该选该工具但执行成功符合说明 → yes（选用归 H3）
+例 D：不该选该工具但执行成功符合说明 → yes（选用另查）
 
-## 输出约束
-- 只输出一个 JSON；不要 Markdown 围栏
+# 输出格式
+- 只输出一个 JSON 对象（不加说明文字或代码围栏）
 - decision 只能是 yes / no / unknown / na
 - JSON 形状：
 
@@ -90,7 +92,7 @@ export const DEFAULT_EXECUTION_SYSTEM = `你是「判断节点 · 工具是否�
   "askUser": null
 }
 
-灌入界面：decision→是/否/不适用/不清楚；reason→判断依据。`;
+灌入界面：decision→是/否/不适用/证据不足；reason→判断依据。`;
 
 export const DEFAULT_EXECUTION_USER_TEMPLATE = `## 问题与预期
 {{issueBrief}}
@@ -103,17 +105,18 @@ export const DEFAULT_EXECUTION_USER_TEMPLATE = `## 问题与预期
 - stepIndex / stepCount：{{stepIndex}} / {{stepCount}}
 - observationName：{{observationName}}
 
-### 本 Trace 步骤一览
+### 本 Trace 位置
 {{traceStepsJson}}
 
-### 同 Session 邻 Trace（结构名册，无正文）
+### 同 Session
 {{sessionNeighborsJson}}
-
-## 判断标准（界面原文）
-{{criteriaText}}
 
 ## 上游已判定（只读；级联时才有）
 {{cascadePriorJson}}
+
+## 本步背景（通用只读）
+说明：「问题与预期」是排查简述，不等于本轮用户原话。本块仅帮助理解本步在干什么；不替代下方本节点材料，也不在本题里重评输入齐全。
+{{stepBackgroundJson}}
 
 ## 执行摘要
 {{executionSummary}}
@@ -137,8 +140,8 @@ export function summarizeExecutionMaterials(executionBreakdown = {}) {
         ...sourceOrigin(call),
         fieldOrigins: callFieldOrigins(call),
         argsText: asString(call.argsText),
-        catalogText: asString(call.catalog?.text),
-        resultText: asString(call.result?.text),
+        catalogText: normalizeAssistPreviewText(call.catalog?.text),
+        resultText: normalizeAssistPreviewText(call.result?.text),
         status:
           call.status === "returned" || call.status === "empty" || call.status === "missing"
             ? call.status
@@ -151,7 +154,7 @@ export function summarizeExecutionMaterials(executionBreakdown = {}) {
         .map((item, index) => ({
           index: index + 1,
           label: asString(item.label).trim() || asString(item.name).trim() || `返回${index + 1}`,
-          text: asString(item.text),
+          text: normalizeAssistPreviewText(item.text),
             ...sourceOrigin(item),
         }))
     : [];
@@ -179,10 +182,20 @@ export function buildExecutionPrompt({
   criteriaText = DEFAULT_EXECUTION_CRITERIA_TEXT,
   materials,
   executionBreakdown,
+  inputBreakdown,
+  stepOutput,
+  stepBackground,
   system = DEFAULT_EXECUTION_SYSTEM,
   userTemplate = DEFAULT_EXECUTION_USER_TEMPLATE,
 } = {}) {
-  const summary = materials || summarizeExecutionMaterials(executionBreakdown || {});
+  const background =
+    stepBackground ||
+    materials?.stepBackground ||
+    summarizeStepBackground({ inputBreakdown, stepOutput });
+  const summary = withStepBackground(
+    materials || summarizeExecutionMaterials(executionBreakdown || {}),
+    background,
+  );
   const context = buildContextVars({
     sessionId,
     traceId,
@@ -198,6 +211,7 @@ export function buildExecutionPrompt({
   const user = fillTemplate(userTemplate, {
     ...context,
     issueBrief: normalizeLocateIssue(issueBrief) || "（未填写）",
+    stepBackgroundJson: formatStepBackgroundJson(background),
     executionSummary: summary.summary || "（无）",
     executionCallsJson: JSON.stringify(summary.calls ?? [], null, 2),
     orphanResultsJson: JSON.stringify(summary.orphanResults ?? [], null, 2),

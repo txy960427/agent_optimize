@@ -55,12 +55,15 @@ export function promptSections(text) {
   return sections.filter((section) => section.title || section.body);
 }
 
-export function systemSections(input) {
-  const text = classifyInput(input)
+export function systemPromptText(input) {
+  return classifyInput(input)
     .groups.system.map(({ message }) => contentText(messageContent(message)))
     .filter((part) => part.trim())
     .join("\n\n");
-  return promptSections(text);
+}
+
+export function systemSections(input) {
+  return promptSections(systemPromptText(input));
 }
 
 function definitionNode(raw) {

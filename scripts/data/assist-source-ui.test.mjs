@@ -30,15 +30,17 @@ try {
     assert.equal(locateCitationSource({...source,sourceFingerprint:"changed"},trace),null);
     assert.equal(locateCitationSource({...source,origin:{path:"tools.0"}},trace),null);
   });
-  test("引用组件展示短句与完整原文，高亮原文并转义 HTML", () => {
+  test("引用组件以表格展示摘录、核对与材料", () => {
     const bundle=prepareSourceBundle({nodeId:"D2",materials:{tools:[{label:"open_config",text:'只打开配置，不保存。<script>alert(1)</script>'}]}});
     bindSourcePrompt({system:"",user:JSON.stringify(bundle.materials)},bundle);
     const source=bundle.sources[0];
     const context=resolveSourceReferences({decision:"no",references:[{sourceId:source.sourceId,quote:"不保存"}]},bundle);
     const html=renderToStaticMarkup(createElement(AssistReferences,{context}));
-    assert.match(html,/展开完整材料/);
-    assert.match(html,/<mark>不保存<\/mark>/);
-    assert.match(html,/&lt;script&gt;/);
+    assert.match(html,/不保存/);
+    assert.match(html,/citation-ref-table/);
+    assert.match(html,/原文匹配/);
+    assert.match(html,/能力说明/);
+    assert.doesNotMatch(html,/>查看</);
     assert.doesNotMatch(html,/<script>/);
   });
   test("无效引用显示待核实，不能宣称已写入或已保存", () => {

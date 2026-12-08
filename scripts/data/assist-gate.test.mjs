@@ -57,15 +57,19 @@ test("材料全文保留四 Tab，并带上本步决策", () => {
 });
 
 test("提示词含 SOP 层级、情境与统一输出", () => {
-  assert.match(DEFAULT_GATE_SYSTEM, /## 排查 SOP/);
-  assert.match(DEFAULT_GATE_SYSTEM, /### 唯一结论/);
-  assert.match(DEFAULT_GATE_SYSTEM, /不属于本节点/);
-  assert.match(DEFAULT_GATE_SYSTEM, /"decision": "yes"/);
+  assert.match(DEFAULT_GATE_SYSTEM, /# 概念/);
+  assert.match(DEFAULT_GATE_SYSTEM, /### 本题结论/);
+  assert.match(DEFAULT_GATE_SYSTEM, /# 其他节点再看/);
+  assert.match(DEFAULT_GATE_SYSTEM, /名称对照（必做）/);
+  assert.match(DEFAULT_GATE_SYSTEM, /不合格主要在本步输入材料|输入侧未见硬伤/);
+  assert.match(DEFAULT_GATE_SYSTEM, /不做整案根因裁定|不得写成对工具/);
+  assert.match(DEFAULT_GATE_SYSTEM, /"decision": "no"/);
   assert.equal(DEFAULT_GATE_SYSTEM.includes('"checks"'), false);
   assert.equal(DEFAULT_GATE_SYSTEM.includes('"evidence"'), false);
   assert.match(DEFAULT_GATE_USER_TEMPLATE, /\{\{taskFeedbackJson\}\}/);
   assert.match(DEFAULT_GATE_USER_TEMPLATE, /\{\{traceStepsJson\}\}/);
   assert.match(DEFAULT_GATE_USER_TEMPLATE, /\{\{cascadePriorJson\}\}/);
+  assert.doesNotMatch(DEFAULT_GATE_USER_TEMPLATE, /## 判断标准/);
   const prompt = buildGatePrompt({
     issueBrief: "应前台打开，不要只后台加载",
     traceId: "tr-1",

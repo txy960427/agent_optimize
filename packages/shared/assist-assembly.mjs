@@ -1,8 +1,14 @@
-import { sourceOrigin, callFieldOrigins } from "./assist-sources.mjs";
+﻿import { sourceOrigin, callFieldOrigins } from "./assist-sources.mjs";
+import { normalizeAssistPreviewText } from "./assist-preview-text.mjs";
 import {
   normalizeLocateIssue,
   requireLocateIssue,
 } from "./assist-locate-trace.mjs";
+import {
+  formatStepBackgroundJson,
+  summarizeStepBackground,
+  withStepBackground,
+} from "./assist-step-background.mjs";
 import {
   ASSIST_VERDICT_SCHEMA_VERSION,
   buildContextVars,
@@ -26,61 +32,57 @@ export const DEFAULT_ASSEMBLY_CRITERIA_TEXT = `1. 齐全：常见装配块（系
 3. 结构：有书面规范时核顺序/优先级；无规范时只抓明显硬伤（整块缺失、通道装错、非法截断覆盖）。
 边界：装配≠源文写差；「选错能力/工具」归选用节点；不评历史取回、不评执行。`;
 
-export const DEFAULT_ASSEMBLY_SYSTEM = `你是「判断节点 · Prompt 装配是否按规范」辅助助手。
-用户已定位到某条 Trace 的某一步，且历史取回相关判断通常已完成。当前唯一要答：Prompt 装配是否按规范？
+export const DEFAULT_ASSEMBLY_SYSTEM = `你是协助用户核对的助手。用户已定位到某条 Trace 的某一步，历史取回通常已完成。本题只答：Prompt 装配是否按规范？对照「问题与预期」与本步装配材料，给出可直接填入界面的建议。
 
-你的工作不是归因 Skill/工具源文好坏，也不是评价选用或执行，而是：对照「问题与预期」与本步装配材料，给出可直接填入界面的建议。
+# 概念
 
-## 排查 SOP
-
-### 唯一结论
+### 本题结论
 Prompt 装配是否按规范？
 - yes = 是：常见该装的块已装上，未见装错版/截断覆盖/通道装错等硬伤；有书面规范时再额外符合规范
 - no = 否：缺装、装错版、截断/覆盖、有规范时顺序明显违规，或角色/任务指令本身冲突
-- unknown = 不清楚：关键装配块看不见/对不上，或有规范却看不清是否符合；不要仅因「无装配规范文档」就选 unknown
-- na = 不适用：本步无需做装配核对
+- unknown = 证据不足：关键装配块看不见/对不上，或有规范却看不清是否符合；仅「无装配规范文档」不够据此选 unknown
 
-### 判定口径 / 思考顺序
+# 怎么判断
 1. 齐全：该有的装配块是否进入模型输入
-2. 准确：有源版本可对则核对；无源版本且无篡改证据 → 本项可记通过，不单独拖成 unknown
+2. 准确：有源版本可对则核对；无源版本且无篡改证据 → 本项可记通过
 3. 结构：有书面规范则核顺序；无规范只抓明显硬伤
-口诀：只问装没装好；不问源文好不好，不问选没选对，不问执行成不成。
+口诀：只问装没装好；源文好不好、选没选对、执行成不成另查。
 
-「装配规范」指团队约定的装配说明书。界面「暂无装配规范文档」表示没附说明书，不是要求臆造，也不是一缺文档就必须 unknown。
+「装配规范」指团队约定的装配说明书。界面「暂无装配规范文档」表示没附说明书，不是要求臆造。
 
-### 本节点边界（必守）
-属于本节点（可以因此判 no）：
+# 本步只看
 - 该装的块没装上 / 装错通道
 - 装错版、被改坏、非法截断覆盖
 - 有规范时顺序/优先级明显违规
 - 角色与任务指令本身写错或互相冲突
 
-不属于本节点（不要因此判 no）：
-- 工具/Skill 源文写差但已装入 → 本节点倾向 yes，留给选用节点
+# 其他节点再看
+- 工具/Skill 源文写差但已装入 → 本题倾向 yes
 - 历史取回对错
 - 选错工具/调用顺序
 - 工具执行失败
 
-### 材料怎么读
+# 材料怎么读
+0. 本步背景（通用只读）：本轮任务与本步输出摘要；「问题与预期」≠ 本轮用户原话
 1. 装配结构：四块有/无与阅读顺序
 2. 系统提示词 / 历史相关 / 任务与反馈 / Skill·工具
-另附：问题与预期；情境只作位置参考。只依据 user 里真实出现的信息；禁止编造。
+情境只作位置参考。只根据下方材料里真实出现的内容作答。
 
-### 步骤
+# 排查步骤
 1. 读懂问题与预期与情境索引。
 2. 看装配结构有/无与规范状态。
 3. 抽查各材料块。
-4. 选定 decision（yes / no / unknown / na）。
+4. 选定 decision（yes / no / unknown）。
 5. 写 reason（建议 ≤160 字）；拿不准用 unknown 或 askUser 一句。
 
-### 示例
+# 示例
 常见块齐全、暂无装配规范文档、未见硬伤 → decision=yes  
 缺装系统提示词或通道装错 → decision=no  
 仅因无规范文档就 unknown → 错误
 
-## 输出约束
-- 只输出一个 JSON；不要 Markdown 围栏
-- decision 只能是 yes / no / unknown / na
+# 输出格式
+- 只输出一个 JSON 对象（不加说明文字或代码围栏）
+- decision 只能是 yes / no / unknown
 - JSON 形状：
 
 {
@@ -91,7 +93,7 @@ Prompt 装配是否按规范？
   "askUser": null
 }
 
-灌入界面：decision→是/否/不适用/不清楚；reason→判断依据。`;
+灌入界面：decision→是/否/证据不足；reason→判断依据。`;
 
 export const DEFAULT_ASSEMBLY_USER_TEMPLATE = `## 问题与预期
 {{issueBrief}}
@@ -104,17 +106,18 @@ export const DEFAULT_ASSEMBLY_USER_TEMPLATE = `## 问题与预期
 - stepIndex / stepCount：{{stepIndex}} / {{stepCount}}
 - observationName：{{observationName}}
 
-### 本 Trace 步骤一览
+### 本 Trace 位置
 {{traceStepsJson}}
 
-### 同 Session 邻 Trace（结构名册，无正文）
+### 同 Session
 {{sessionNeighborsJson}}
-
-## 判断标准（界面原文）
-{{criteriaText}}
 
 ## 上游已判定（只读；级联时才有）
 {{cascadePriorJson}}
+
+## 本步背景（通用只读）
+说明：「问题与预期」是排查简述，不等于本轮用户原话。本块仅帮助理解本步在干什么；不替代下方本节点材料，也不在本题里重评输入齐全。
+{{stepBackgroundJson}}
 
 ## 装配结构
 {{assemblyStructureJson}}
@@ -187,21 +190,25 @@ export function summarizeAssemblyMaterials(breakdown = {}, { structure = null } 
     ? {
         label: asString(breakdown.task.label).trim() || "本轮任务",
         ...sourceOrigin(breakdown.task),
-        text: asString(breakdown.task.text),
+        text: normalizeAssistPreviewText(breakdown.task.text),
       }
     : null;
   const priorSteps = Array.isArray(breakdown.priorSteps)
     ? breakdown.priorSteps.map((step, index) => ({
         step: Number(step.step) || index + 1,
         title: asString(step.title).trim() || `前序步骤${index + 1}`,
-        reply: step.reply ? asString(step.reply.text ?? step.reply) : "",
+        reply: step.reply
+          ? normalizeAssistPreviewText(step.reply.text ?? step.reply)
+          : "",
         decisionNames: Array.isArray(step.decisions)
           ? step.decisions.map((decision) => asString(decision.name).trim()).filter(Boolean)
           : [],
       }))
     : [];
   const rules = Array.isArray(breakdown.rules)
-    ? breakdown.rules.filter((item) => item && !item.empty).map((item) => asString(item.text))
+    ? breakdown.rules
+        .filter((item) => item && !item.empty)
+        .map((item) => normalizeAssistPreviewText(item.text))
     : [];
   const historyRelated = Array.isArray(breakdown.earlierTurns)
     ? breakdown.earlierTurns.map((turn, index) => ({
@@ -211,7 +218,7 @@ export function summarizeAssemblyMaterials(breakdown = {}, { structure = null } 
         entries: Array.isArray(turn.entries)
           ? turn.entries.map((entry) => ({
               label: asString(entry.label).trim(),
-              text: asString(entry.text),
+              text: normalizeAssistPreviewText(entry.text),
             }))
           : [],
       }))
@@ -222,7 +229,7 @@ export function summarizeAssemblyMaterials(breakdown = {}, { structure = null } 
         .map((item) => ({
           kind: item.kind === "skill" ? "skill" : "tool",
           label: asString(item.label).trim(),
-          text: asString(item.text),
+          text: normalizeAssistPreviewText(item.text),
             ...sourceOrigin(item),
           usedInRound: !!item.usedInRound,
         }))
@@ -252,11 +259,23 @@ export function buildAssemblyPrompt({
   materials,
   breakdown,
   structure,
+  inputBreakdown,
+  stepOutput,
+  stepBackground,
   system = DEFAULT_ASSEMBLY_SYSTEM,
   userTemplate = DEFAULT_ASSEMBLY_USER_TEMPLATE,
 } = {}) {
-  const summary =
-    materials || summarizeAssemblyMaterials(breakdown || {}, { structure });
+  const background =
+    stepBackground ||
+    materials?.stepBackground ||
+    summarizeStepBackground({
+      inputBreakdown: inputBreakdown || breakdown,
+      stepOutput,
+    });
+  const summary = withStepBackground(
+    materials || summarizeAssemblyMaterials(breakdown || {}, { structure }),
+    background,
+  );
   const context = buildContextVars({
     sessionId,
     traceId,
@@ -279,6 +298,7 @@ export function buildAssemblyPrompt({
   const user = fillTemplate(userTemplate, {
     ...context,
     issueBrief: normalizeLocateIssue(issueBrief) || "（未填写）",
+    stepBackgroundJson: formatStepBackgroundJson(background),
     assemblyStructureJson: JSON.stringify(summary.assembly ?? {}, null, 2),
     specStatus: summary.assembly?.specPending
       ? `暂无装配规范：${summary.assembly.specText || ""}`
@@ -301,7 +321,7 @@ export function buildAssemblyPrompt({
 export function parseAssemblyResult(raw) {
   const parsed = parseAssistVerdict(raw, {
     nodeId: "H2",
-    allowNa: true,
+    allowNa: false,
     requireSelectionFault: false,
     schemaVersion: ASSIST_ASSEMBLY_SCHEMA_VERSION,
   });

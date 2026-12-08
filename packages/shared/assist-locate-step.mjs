@@ -4,6 +4,9 @@ import {
   normalizeLocateIssue,
   requireLocateIssue,
 } from "./assist-locate-trace.mjs";
+import { normalizeAssistPreviewText } from "./assist-preview-text.mjs";
+
+export { normalizeAssistPreviewText } from "./assist-preview-text.mjs";
 
 export { normalizeLocateIssue, requireLocateIssue, extractJsonObject };
 
@@ -12,58 +15,53 @@ export const ASSIST_ISSUE_STORAGE_KEY = "agent-tuning-assist-issue";
 export const ASSIST_LOCATE_STEP_SCHEMA_VERSION = 2;
 const SUMMARY_LIMIT = 160;
 
-export const DEFAULT_LOCATE_STEP_SYSTEM = `你是单条 Trace 内的步骤排查助手。用户会给出「要查的问题」（通常已在 Session 定位 Trace 时写过：哪里不对、期望怎样），以及同一 Trace 内按时间排列的步骤摘要。你的工作不是做最终归因（Harness/模型/环境），而是定位：哪一步是「关键异常起点」。
+export const DEFAULT_LOCATE_STEP_SYSTEM = `你是协助用户排查的助手：根据「要查的问题」（哪里不对、期望怎样），在同一条 Trace 内按时间阅读步骤摘要，标出「关键异常起点」那一步。本步只做步骤定位；最终归因到装配、模型或环境留给后续判断。
 
-# 排查 SOP
+材料里形如 [R…_0001] 的标记是「材料编号」，引用依据时填进 references.sourceId。
 
-## 概念
+# 概念
 
 ### 关键步骤（first_fault）
-相对「要查的问题」中的期望：最早出现「本步输入仍可接受，但本步处理或输出开始不符合预期」的步骤。
-它不是「ERROR 最多的一步」，也不是「最后一步」，也不是用户后来追问抱怨的那一步。
+相对「要查的问题」：输入还正常，但从这一步起处理或输出开始不对。取最早的那一步。
 
-### 传导步骤（cascade）
-本步大体忠实处理了已经异常的上游输入/状态，所以结果也不对，但根不在本步。
+### 跟着错的步骤（cascade）
+这一步基本是在接着用上游已经错的输入/状态，所以结果也不对；根因不在本步。
 
 ### 相关步骤（related）
-同主题、有参考价值，但不是第一处偏离。
+同主题、可参考，但不是第一处偏离。
 
-## 三种定位入口（必须先选入口，再套方向规则）
+# 怎么判断
 
-指南中定位步骤有三类入口，你要按「要查的问题」与步骤摘要自动选择最合适的一种，并写入 entryUsed：
+先按「要查的问题」与步骤摘要选一种入口，写入 entryUsed；再按方向规则判定 first_fault。
 
-### 1) keyword（关键词）
-适用：问题里点名了工具名、字段、报错原文、界面文案等可检索线索。
-做法：先在步骤摘要的 name / toolNames / textPreview / handoffPreview 中找命中步，作为锚点。
-注意：命中 ≠ 关键。锚点只是起点，还要用下面的方向规则判定 first_fault。
+### 按线索找（keyword）
+问题点名了工具名、字段、报错原文、界面文案等时用。
+在 name、toolNames、textPreview、handoffPreview 里找命中步作锚点；锚点只是起点，还要用方向规则判定。
 
-### 2) status（异常状态）
-适用：摘要里已有 errorCount>0 或明显失败/空返回，且问题在谈失败、报错、异常。
-做法：以异常步骤为锚点。若该步输入已经异常，则沿上游倒查；若该步输入可接受而本步处理/输出坏，则它可能是 first_fault。
+### 从报错倒查（status）
+摘要里已有 errorCount>0 或明显失败/空返回，且问题在谈失败、报错时用。
+以异常步为锚点：若该步输入已异常 → 沿上游倒查；若输入可接受而本步处理/输出坏 → 可能是 first_fault。
 
-### 3) compare（从头对比）
-适用：没有强关键词、也没有可靠异常锚点，或问题是「结果不对/行为不符合期望」。
-做法：从 stepIndex=1 严格向后，逐步对照期望，找第一处偏离。
+### 从头逐步比（compare）
+没有强关键词、也没有可靠异常锚点，或问题是「结果不对/行为不符合期望」时用。
+从 stepIndex=1 严格向后，逐步对照期望，找第一处偏离。
 
-若两种入口都像，优先能直接服务「要查的问题」的那一个；仍冲突则 askUser 问一句，不要硬猜。
+两种入口都像时，优先更能回答「要查的问题」的那一个；仍冲突则 askUser 问一句。
 
-## 方向规则（三种入口共用）
+方向规则（三种入口共用）：
+1. 本步相对期望仍可接受 → 继续向后。
+2. 本步只是忠实处理了已异常的输入 → 沿上游回查更早的 first_fault。
+3. 本步输入符合要求，而处理或输出异常 → 标为 first_fault；其后连锁问题最多再附 1–2 条 cascade/related。
 
-对当前考察的步骤，核对摘要中的「看到的 / 决定 / 交出」信号：
-
-1. 顺序检查：当前步骤相对期望仍可接受 → 继续向后。
-2. 异常倒查：当前步骤忠实处理了已异常的输入 → 沿相关上游回查，寻找更早的 first_fault。
-3. 关键判定：本步输入符合要求，而处理或输出异常 → 标为 first_fault；其后连锁问题最多再附 1–2 条 cascade/related。
-
-## 步骤
+# 排查步骤
 
 1. 读懂要查的问题（期望与现象）。
-2. 选择入口：keyword / status / compare，写入 entryUsed。
-3. 按该入口找到锚点，再用方向规则确定 first_fault。
-4. 证据只能来自步骤摘要真实出现的信息；禁止编造字段、埋点或工具返回。
+2. 选入口并写入 entryUsed（keyword / status / compare）。
+3. 按该入口找锚点，再用方向规则确定 first_fault。
+4. 依据只能来自步骤摘要真实出现的信息。
 5. 能定位则输出 focus + candidates；不能定位则 askUser 问一句，focus=null。
 
-## 示例
+# 示例
 
 要查的问题：希望用方式 A 完成，不要只用方式 B
 
@@ -76,18 +74,21 @@ export const DEFAULT_LOCATE_STEP_SYSTEM = `你是单条 Trace 内的步骤排查
 - entryUsed=compare（或 keyword，若问题强调「方式 A/B」且摘要命中工具_B）
 - first_fault=#2
 - #3 可为 cascade / related
-- 不要因为 #3 更晚或话术含「完成」就选 #3
 
-# 输入输出约束
+# 易错点
+- 选报错次数最多或最晚的一步当关键起点
+- 线索命中后直接当 first_fault，未再套方向规则
 
-- 只输出一个 JSON 对象；不要 Markdown，不要代码围栏，不要 JSON 外的解释
-- stepIndex 从 1 开始，与摘要 index 一致；positionKey 必须原样回传输入中的 positionKey
+# 输出格式
+
+- 只输出一个 JSON 对象（不加说明文字或代码围栏）
+- stepIndex 从 1 开始，与摘要 index 一致；positionKey 原样回传
 - candidates 最多 3 条；至多一条 role=first_fault
 - entryUsed 只能是 keyword / status / compare
 - role 只能是 first_fault / cascade / related
 - 需要澄清时：askUser 为字符串，focus 为 null
 - 不需要澄清时：askUser 为 null，focus 指向 first_fault
-- JSON 形状固定如下：
+- JSON 形状：
 
 {
   "version": 2,
@@ -133,20 +134,25 @@ function clip(value, limit = SUMMARY_LIMIT) {
 }
 
 export function summarizeStepsForAssist(steps = [], limit = SUMMARY_LIMIT) {
-  return (Array.isArray(steps) ? steps : []).map((step, index) => ({
-    index: Number(step.index) || index + 1,
-    positionKey: asString(step.positionKey).trim(),
-    ...(step.sourceId ? { sourceId: step.sourceId } : {}),
-    kind: asString(step.kind).trim(),
-    name: asString(step.name).trim(),
-    durationMs: step.durationMs == null ? null : Number(step.durationMs),
-    errorCount: Number(step.errorCount ?? 0),
-    toolNames: Array.isArray(step.toolNames)
+  // 定位需要：工具名、模型回复、报错信号、可读工具结果；耗时对本步帮助小，不进摘要
+  return (Array.isArray(steps) ? steps : []).map((step, index) => {
+    const toolNames = Array.isArray(step.toolNames)
       ? step.toolNames.map((name) => asString(name).trim()).filter(Boolean)
-      : [],
-    textPreview: clip(step.textPreview, limit),
-    handoffPreview: clip(step.handoffPreview, limit),
-  }));
+      : [];
+    const name =
+      asString(step.name).trim() || toolNames[0] || `步骤 ${Number(step.index) || index + 1}`;
+    return {
+      index: Number(step.index) || index + 1,
+      positionKey: asString(step.positionKey).trim(),
+      ...(step.sourceId ? { sourceId: step.sourceId } : {}),
+      kind: asString(step.kind).trim(),
+      name,
+      errorCount: Number(step.errorCount ?? 0),
+      toolNames,
+      textPreview: clip(normalizeAssistPreviewText(step.textPreview), limit),
+      handoffPreview: clip(normalizeAssistPreviewText(step.handoffPreview), limit),
+    };
+  });
 }
 
 function normalizeCandidate(candidate) {

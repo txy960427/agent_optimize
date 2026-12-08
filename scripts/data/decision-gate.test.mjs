@@ -57,12 +57,12 @@ const deskServer = await (await import("../../apps/web/node_modules/vite/dist/no
 });
 try {
   const { deskSubmitError } = await deskServer.ssrLoadModule("/src/domain/decision-desk.ts");
-  test("总问提交：未选/缺依据会拦截；H3 否须选 fault", () => {
+  test("总问提交：未选会拦截；依据不必填；H3 否须选 fault", () => {
     assert.match(deskSubmitError({ kind: "gate", gate: "" }) ?? "", /先回答/);
-    assert.match(deskSubmitError({ kind: "gate", gate: "no", note: "" }) ?? "", /依据|缺/);
+    assert.equal(deskSubmitError({ kind: "gate", gate: "no", note: "" }), null);
     assert.equal(deskSubmitError({ kind: "gate", gate: "yes" }), null);
     assert.match(
-      deskSubmitError({ kind: "node", answer: "no", nodeId: "H3", note: "x" }) ?? "",
+      deskSubmitError({ kind: "node", answer: "no", nodeId: "H3", note: "" }) ?? "",
       /Skill|直连|选用/,
     );
     assert.equal(
@@ -70,7 +70,7 @@ try {
         kind: "node",
         answer: "no",
         nodeId: "H3",
-        note: "x",
+        note: "",
         selectionFault: "tool",
       }),
       null,

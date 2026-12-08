@@ -62,8 +62,8 @@ test("决策材料摘要含发言、调用、目录", () => {
 
 test("提示词含边界与决策口径，不含具体 case 工具硬编码到 system 约束外示例之外的 open-app", () => {
   assert.match(DEFAULT_DECISION_SYSTEM, /本步模型做出的决策是否正确/);
-  assert.match(DEFAULT_DECISION_SYSTEM, /不属于本节点/);
-  assert.match(DEFAULT_DECISION_SYSTEM, /decision→是\/否\/不清楚/);
+  assert.match(DEFAULT_DECISION_SYSTEM, /# 其他节点再看/);
+  assert.match(DEFAULT_DECISION_SYSTEM, /decision→是\/否\/证据不足/);
   assert.equal(DEFAULT_DECISION_SYSTEM.includes("open-app"), false);
   assert.match(DEFAULT_DECISION_USER_TEMPLATE, /\{\{decisionJson\}\}/);
   const prompt = buildDecisionPrompt({

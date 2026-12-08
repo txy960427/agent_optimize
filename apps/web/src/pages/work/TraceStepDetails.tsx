@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import Markdown from "react-markdown";
 import type { Observation } from "../../domain/data";
 import type {
   WorkspacePosition,
@@ -19,7 +20,7 @@ import {
   parsePayload,
   reasoningText,
   skillHeading,
-  systemSections,
+  systemPromptText,
   toolCatalog,
   type ToolDefinition,
 } from '@agent-optimize/shared/step-reading.mjs';
@@ -304,26 +305,13 @@ function CallRows({ card }: { card: Card }) {
   );
 }
 
-function SystemPromptSections({ sections }: { sections: { title: string; body: string }[] }) {
-  const [active, setActive] = useState(0);
-  const current = sections[Math.min(active, sections.length - 1)] ?? sections[0];
+function SystemPromptView({ text }: { text: string }) {
+  const source = text.trim();
+  if (!source) return <p className="tw-empty">没有系统提示词</p>;
   return (
-    <div className="tw-sections">
-      <div className="tw-section-tabs" role="tablist" aria-label="系统提示词组成">
-        {sections.map((section, index) => (
-          <button
-            key={section.title + ":" + index}
-            type="button"
-            role="tab"
-            aria-selected={index === active}
-            onClick={() => setActive(index)}
-          >
-            {section.title}
-          </button>
-        ))}
-      </div>
-      <div className="tw-section-panel" role="tabpanel">
-        {current.body.trim() ? <TraceValue value={current.body} /> : <p className="tw-empty">这一段没有正文</p>}
+    <div className="tw-system-prompt" aria-label="系统提示词原文">
+      <div className="pt-md">
+        <Markdown>{source}</Markdown>
       </div>
     </div>
   );
@@ -679,7 +667,7 @@ function SeenBody({
   model?: Observation;
   traceInput: string;
 }) {
-  const sections = model ? systemSections(model.input) : [];
+  const prompt = model ? systemPromptText(model.input) : "";
   const catalog = model ? toolCatalog(model.input) : [];
   const used = cardsFor(item, model).filter((card) => card.kind === "tool").map((card) => card.name);
   const earlier = (item.segment?.steps ?? []).filter((step) => step.index < item.index);
@@ -690,13 +678,7 @@ function SeenBody({
     <>
       <div className="tw-rowline">
         <h4>系统提示词</h4>
-        <div>
-          {sections.length ? (
-            <SystemPromptSections sections={sections} />
-          ) : (
-            <p className="tw-empty">没有系统提示词</p>
-          )}
-        </div>
+        <SystemPromptView text={prompt} />
       </div>
       <div className="tw-rowline">
         <div className="tw-row-label">

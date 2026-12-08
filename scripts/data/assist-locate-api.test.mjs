@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { loadConfig } from "../../services/api/config.mjs";
 import { localDataPlugin } from "../../services/api/plugin.mjs";
 import {
+  describeAssistFetchFailure,
+  isAssistNetworkError,
   judgeAssemblyInput,
   judgeDecisionInput,
   judgeGateInput,
@@ -404,4 +406,17 @@ test("未配置时 status.configured=false，locate 返回 503", async () => {
   assert.equal(located.status, 503);
   assert.equal(located.json.ok, false);
   assert.equal(located.json.code, "disabled");
+});
+
+test("辅助模型网络失败会收成可操作中文说明", () => {
+  const failed = new TypeError("fetch failed");
+  failed.cause = Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:443"), {
+    code: "ECONNREFUSED",
+  });
+  assert.equal(isAssistNetworkError(failed), true);
+  const text = describeAssistFetchFailure(failed, "https://new.example.com/v1");
+  assert.match(text, /无法连接辅助模型/);
+  assert.match(text, /new\.example\.com/);
+  assert.match(text, /ECONNREFUSED/);
+  assert.equal(/sk-|apiKey|Bearer/i.test(text), false);
 });

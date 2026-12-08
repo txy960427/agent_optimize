@@ -20,12 +20,198 @@ import {
 export const EMPTY_GROUP = "这一类没有对应消息";
 export const EMPTY_INPUT = "这次输入里没有。";
 export const EMPTY_ENVIRONMENT =
-  "当前记录里没有单独的环境或安全监测原文；不得因材料缺失默认判定环境正常。";
+  "当前记录里没有单独的环境或安全监测原文，本步也未见可用的间接运行线索；不得因材料缺失默认判定环境正常。";
+export const ENVIRONMENT_INDIRECT_NOTE =
+  "异常状态与执行失败线索才是间接判据；部署标签仅作运行上下文，不能单独支撑「环境正常」。未见异常也不等于已核验通过。以上均非独立环境/安全监测原文；证据不足时应选「证据不足」。";
+export const ENVIRONMENT_ALERT_EMPTY =
+  "本步未见 ERROR/WARNING；同 Trace 也未见其他异常观测。";
+export const ENVIRONMENT_FAILURE_EMPTY =
+  "本步工具返回中未见权限/超时/沙箱等环境类失败文案。";
+export const ENVIRONMENT_TAG_EMPTY = "未见部署标签（environment / version）。";
 export const EMPTY_ASSEMBLY_SPEC =
   "暂无装配规范文档：本记录未提供必选块/推荐顺序，结构与准确项易证据不足。";
 export const EMPTY_EXPECTED_RETRIEVAL = "尚无问题与预期，无法派生应当取回清单。";
 export const EMPTY_CONTRAST = "这次没有可对照的内容。";
 export const EMPTY_TASK_STATE = "输入中未见单独的任务状态摘要；旁路状态字段本期未接入。";
+
+/** 工具返回里像运行条件/基础设施问题的启发式（非定论）。 */
+const ENVIRONMENT_FAILURE_HINT_RE =
+  /permission|权限|denied|forbidden|unauthorized|401|403|EACCES|sandbox|沙箱|quota|配额|rate\s*limit|超时|timed?\s*out|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|unavailable|不可用|连接失败|network|TLS|certificate|证书|磁盘|disk\s*full|内存不足|OOM|out of memory|ENOSPC|EPERM/i;
+
+function clipEnvText(value: string, limit = 280) {
+  const text = value.replace(/\s+/g, " ").trim();
+  if (!text) return "";
+  return text.length > limit ? `${text.slice(0, limit)}…` : text;
+}
+
+function observationOutputText(observation: {
+  output?: unknown;
+  statusMessage?: string | null;
+}): string {
+  const fromOutput = contentText(observation.output).trim() || "";
+  if (fromOutput) return fromOutput;
+  return String(observation.statusMessage ?? "").trim();
+}
+
+export type DeskEnvironmentClue = {
+  id: string;
+  kind: "alert" | "failure_hint" | "tag";
+  name: string;
+  text: string;
+  level?: string;
+  sourcePath?: string;
+};
+
+export type DeskEnvironmentBreakdown = {
+  summary: string;
+  alerts: DeskEnvironmentClue[];
+  failureHints: DeskEnvironmentClue[];
+  tags: DeskEnvironmentClue[];
+  alertEmptyText: string;
+  failureEmptyText: string;
+  tagEmptyText: string;
+  /** 判据线索扁平行（不含仅作上下文的部署标签），供 assist / deskEvidence */
+  records: DeskRecord[];
+  /** 无异常且无失败线索时为 true（仅有部署标签仍算空） */
+  empty: boolean;
+  note: string;
+};
+
+type EnvObservation = {
+  id: string;
+  name?: string | null;
+  type?: string | null;
+  level?: string | null;
+  statusMessage?: string | null;
+  output?: unknown;
+  environment?: string | null;
+  version?: string | null;
+};
+
+/**
+ * 从本步相关观测抽出 E1 间接运行线索（非专用环境监测）。
+ * stepObservations 优先；可附带同 Trace 其他 ERROR 作弱补充。
+ */
+export function deskEnvironmentBreakdown(source: {
+  stepObservations?: EnvObservation[];
+  traceObservations?: EnvObservation[];
+}): DeskEnvironmentBreakdown {
+  const step = Array.isArray(source.stepObservations) ? source.stepObservations : [];
+  const stepIds = new Set(step.map((item) => item.id).filter(Boolean));
+  const alerts: DeskEnvironmentClue[] = [];
+  const failureHints: DeskEnvironmentClue[] = [];
+  const tags: DeskEnvironmentClue[] = [];
+  const seenAlert = new Set<string>();
+  const seenHint = new Set<string>();
+  const seenTag = new Set<string>();
+
+  const pushAlert = (observation: EnvObservation, scope: "本步" | "同Trace") => {
+    const level = String(observation.level ?? "DEFAULT").toUpperCase();
+    if (level !== "ERROR" && level !== "WARNING") return;
+    const key = observation.id || `${observation.name}:${level}:${observation.statusMessage}`;
+    if (seenAlert.has(key)) return;
+    seenAlert.add(key);
+    const status = String(observation.statusMessage ?? "").trim();
+    const name = String(observation.name || observation.type || "未命名观测").trim();
+    alerts.push({
+      id: observation.id || key,
+      kind: "alert",
+      name: `${scope}异常 · ${level} · ${name}`,
+      text: status || "未记录 statusMessage",
+      level,
+      sourcePath: observation.id ? `observation:${observation.id}` : undefined,
+    });
+  };
+
+  const pushFailureHint = (observation: EnvObservation) => {
+    const level = String(observation.level ?? "DEFAULT").toUpperCase();
+    // 已有 ERROR 等级时以异常条为准，避免重复刷同一条
+    if (level === "ERROR") return;
+    const body = observationOutputText(observation);
+    if (!body || !ENVIRONMENT_FAILURE_HINT_RE.test(body)) return;
+    const key = observation.id || `${observation.name}:${body.slice(0, 40)}`;
+    if (seenHint.has(key)) return;
+    seenHint.add(key);
+    const name = String(observation.name || observation.type || "未命名执行").trim();
+    failureHints.push({
+      id: observation.id || key,
+      kind: "failure_hint",
+      name: `本步执行失败线索 · ${name}`,
+      text: clipEnvText(body),
+      sourcePath: observation.id ? `observation:${observation.id}.output` : undefined,
+    });
+  };
+
+  const pushTag = (observation: EnvObservation) => {
+    const env = String(observation.environment ?? "").trim();
+    if (env) {
+      const key = `environment:${env}`;
+      if (!seenTag.has(key)) {
+        seenTag.add(key);
+        tags.push({
+          id: key,
+          kind: "tag",
+          name: "部署标签 · environment",
+          text: env,
+        });
+      }
+    }
+    const version = String(observation.version ?? "").trim();
+    if (version) {
+      const key = `version:${version}`;
+      if (!seenTag.has(key)) {
+        seenTag.add(key);
+        tags.push({
+          id: key,
+          kind: "tag",
+          name: "部署标签 · version",
+          text: version,
+        });
+      }
+    }
+  };
+
+  for (const observation of step) {
+    pushAlert(observation, "本步");
+    pushFailureHint(observation);
+    pushTag(observation);
+  }
+
+  for (const observation of Array.isArray(source.traceObservations) ? source.traceObservations : []) {
+    if (stepIds.has(observation.id)) continue;
+    const level = String(observation.level ?? "DEFAULT").toUpperCase();
+    if (level === "ERROR" || level === "WARNING") pushAlert(observation, "同Trace");
+    // 标签也从全 Trace 补一点，避免本步观测没带 basic 标签
+    pushTag(observation);
+  }
+
+  // 只有异常/失败线索算「可判据」；部署标签单独出现仍视为证据不足
+  const empty = !alerts.length && !failureHints.length;
+  const records: DeskRecord[] = [...alerts, ...failureHints].map((clue) => ({
+    id: clue.id,
+    name: clue.name,
+    text: clue.text,
+  }));
+  const summaryParts = [
+    `异常 ${alerts.length} 条`,
+    `失败线索 ${failureHints.length} 条`,
+    tags.length ? `部署标签 ${tags.length} 个（仅上下文）` : null,
+  ].filter(Boolean);
+  return {
+    summary: empty
+      ? EMPTY_ENVIRONMENT
+      : `间接判据 ${records.length} 条 · ${summaryParts.join(" · ")}`,
+    alerts,
+    failureHints,
+    tags,
+    alertEmptyText: ENVIRONMENT_ALERT_EMPTY,
+    failureEmptyText: ENVIRONMENT_FAILURE_EMPTY,
+    tagEmptyText: ENVIRONMENT_TAG_EMPTY,
+    records,
+    empty,
+    note: ENVIRONMENT_INDIRECT_NOTE,
+  };
+}
 
 /** 由问题与预期派生「应当取回」条目。 */
 export function expectedRetrievalLines(brief: string): string[] {
@@ -411,16 +597,8 @@ export function deskContrast(nodeId: string, source: DeskSource): DeskContrast |
   if (nodeId === "D2") return null;
   // H4 与 H3 一致：左栏按调用摊入参/说明/返回，不再单独做意图vs执行对照条。
   if (nodeId === "H4") return null;
-  if (nodeId === "E1") {
-    return {
-      title: "对照 · 环境与安全",
-      summary: source.environment.length
-        ? source.environment.map((item) => item.name).join("、")
-        : EMPTY_ENVIRONMENT,
-      lines: source.environment.map((item) => ({ label: item.name, text: item.text })),
-      empty: !source.environment.length,
-    };
-  }
+  // E1 左栏改走 EnvironmentMaterials（间接线索分区），不再单独做对照条。
+  if (nodeId === "E1") return null;
   return null;
 }
 
@@ -606,11 +784,12 @@ export const decisionMaterialParts: [string, string][] = [
 
 /**
  * H3 左侧呈现（问题与预期在右栏）：
- * 本步选用（场景 + 调用顺序）| 工具目录（与 D2 同名对齐）
+ * 本步选用（场景 + 调用顺序）| 工具目录 | 技能目录
  */
 export const selectionMaterialParts: [string, string][] = [
   ["selection", "本步选用"],
   ["tools", "工具目录"],
+  ["skills", "技能目录"],
 ];
 
 export type DeskSelectionCall = {
@@ -627,7 +806,7 @@ export type DeskSelectionBreakdown = {
   tools: DeskEvidenceItem[];
 };
 
-/** 按「本步选用 / 工具目录」切分，供 H3 Tab 使用。 */
+/** 按「本步选用 / 工具目录 / 技能目录」切分，供 H3 Tab 使用。 */
 export function deskSelectionBreakdown(source: {
   input: unknown;
   output: unknown;
@@ -1413,39 +1592,25 @@ export function deskSubmitError(input: {
 }): string | null {
   if (input.kind === "gate") {
     if (!input.gate) return "先回答：本步模型输入是否齐全、精准、一致？";
-    if ((input.gate === "no" || input.gate === "unknown") && !input.note?.trim()) {
-      return "请补充判断依据，或说明还缺什么材料。";
-    }
     return null;
   }
   if (input.kind === "criteria") {
     // 兼容旧三标准提交；新路径走 gate。
     const verdicts = input.verdicts ?? {};
-    const notes = input.notes ?? {};
     if (criteria.some((id) => !verdicts[id])) return "请先完成三个标准的判断。";
-    if (
-      criteria.some(
-        (id) =>
-          (verdicts[id] === "no" || verdicts[id] === "unknown") &&
-          !notes[id]?.trim(),
-      )
-    ) {
-      return "请为不符合或资料不足的标准补充依据。";
-    }
     return null;
   }
   if (!input.answer) return "先选择判断结果。";
   if (input.nodeId === "H3" && input.answer === "no" && !input.selectionFault) {
     return "请选择：Skill 约束选用问题，还是直连工具源内容问题。";
   }
-  if (!input.note?.trim()) return "请写下判断依据或需要补充的信息。";
   return null;
 }
 
 const settleAnswerLabels: Record<string, string> = {
   yes: "是",
   no: "否",
-  unknown: "不清楚",
+  unknown: "证据不足",
   na: "不适用",
 };
 

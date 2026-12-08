@@ -12,7 +12,7 @@ import {
   RotateCcw,
   X,
 } from "lucide-react";
-import type { Investigation, Observation } from "../../domain/data";
+import type { Observation } from "../../domain/data";
 import {
   localTime,
   request,
@@ -28,21 +28,22 @@ import { apiUrl } from "../../api/base";
 import { Badge, Button, Empty, Modal, Notice } from "../../components/ui";
 import { observationBreakdown } from "../../domain/display-extract";
 import { DataSourceSwitch } from "../../app/DataSourceSwitch";
-import { PracticeHistory } from "../work/PracticeDrawer";
 import {
   SessionAssistLocate,
   focusSessionTrace,
 } from "./SessionAssistLocate";
+import {
+  LocateEvidenceModal,
+  type LocateEvidenceDetail,
+} from "./LocateEvidenceModal";
 type Props = {
   params: URLSearchParams;
-  investigations: Investigation[];
   onStart: (
     id: string,
     contrast: string[],
     symptom: string,
     expected: string,
   ) => void;
-  onResume: (id: string) => void;
   go: (path: string) => void;
 };
 const TRACE_COUNTS = [
@@ -204,7 +205,7 @@ function clockRange(start: string, end: string) {
 function shortUser(value: string) {
   return value.length > 12 ? `${value.slice(0, 4)}…${value.slice(-4)}` : value;
 }
-export function Cases({ params, investigations, onStart, onResume, go }: Props) {
+export function Cases({ params, onStart, go }: Props) {
   const sessionId = params.get("session") ?? "",
     traceId = params.get("trace") ?? "",
     q = params.get("q") ?? "",
@@ -234,16 +235,18 @@ export function Cases({ params, investigations, onStart, onResume, go }: Props) 
     return () => clearTimeout(timer);
   }, [copiedTrace]);
   const [assistPickId, setAssistPickId] = useState("");
-  const [assistPickReason, setAssistPickReason] = useState("");
-  const [assistReasonTip, setAssistReasonTip] = useState<{
-    text: string;
-    left: number;
-    top: number;
-  } | null>(null);
+  const [assistEvidence, setAssistEvidence] = useState<LocateEvidenceDetail | null>(
+    null,
+  );
+  const [assistEvidenceOpen, setAssistEvidenceOpen] = useState(false);
+  const [assistSwitching, setAssistSwitching] = useState(false);
+  const assistSwitchRef = useRef<((index: number) => Promise<void>) | null>(null);
   useEffect(() => {
     setAssistPickId("");
-    setAssistPickReason("");
-    setAssistReasonTip(null);
+    setAssistEvidence(null);
+    setAssistEvidenceOpen(false);
+    setAssistSwitching(false);
+    assistSwitchRef.current = null;
   }, [sessionId]);
   useEffect(() => {
     if (!sessionIdMenuOpen) return;
@@ -519,11 +522,6 @@ export function Cases({ params, investigations, onStart, onResume, go }: Props) 
             )}
             <div className="pt-title-tools">
               <DataSourceSwitch />
-              <PracticeHistory
-                initialOpen={params.get("view") === "saved"}
-                investigations={investigations}
-                onResume={onResume}
-              />
             </div>
           </nav>
           </header>
@@ -579,9 +577,15 @@ export function Cases({ params, investigations, onStart, onResume, go }: Props) 
                   <SessionAssistLocate
                     sessionId={sessionId}
                     traces={sessionRows}
-                    onRecommendTrace={({ traceId, reason }) => {
+                    onRecommendTrace={({
+                      traceId,
+                      evidence,
+                      switchCandidate,
+                    }) => {
                       setAssistPickId(traceId);
-                      setAssistPickReason(reason);
+                      if (evidence) setAssistEvidence(evidence);
+                      assistSwitchRef.current = switchCandidate ?? null;
+                      setAssistSwitching(false);
                       change({ trace: traceId });
                       requestAnimationFrame(() => focusSessionTrace(traceId));
                     }}
@@ -607,8 +611,8 @@ export function Cases({ params, investigations, onStart, onResume, go }: Props) 
                       <div>
                         <strong>{row.input || row.name}</strong>
                         {assistPickId === row.id && (
-                          <em className="pt-assist-pick-tag" title="LLM 推荐优先拆解这条 Trace">
-                            LLM推荐
+                          <em className="pt-assist-pick-tag" title="AI辅助定位推荐优先拆解这条 Trace">
+                            AI推荐
                           </em>
                         )}
                         {(selected === row.id && trace
@@ -642,36 +646,16 @@ export function Cases({ params, investigations, onStart, onResume, go }: Props) 
                                   : `${row.observationCount} 个埋点`}
                             </span>
                           </small>
-                          {assistPickId === row.id && (
+                          {assistPickId === row.id && assistEvidence && (
                             <button
                               type="button"
-                              className="pt-assist-reason-link"
-                              aria-describedby={
-                                assistReasonTip ? "pt-assist-reason-tip" : undefined
-                              }
-                              onClick={(event) => event.stopPropagation()}
-                              onMouseEnter={(event) => {
-                                const rect = event.currentTarget.getBoundingClientRect();
-                                setAssistReasonTip({
-                                  text:
-                                    assistPickReason || "模型未给出单独理由。",
-                                  left: rect.right,
-                                  top: rect.top,
-                                });
+                              className="pt-assist-evidence-link"
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                setAssistEvidenceOpen(true);
                               }}
-                              onMouseLeave={() => setAssistReasonTip(null)}
-                              onFocus={(event) => {
-                                const rect = event.currentTarget.getBoundingClientRect();
-                                setAssistReasonTip({
-                                  text:
-                                    assistPickReason || "模型未给出单独理由。",
-                                  left: rect.right,
-                                  top: rect.top,
-                                });
-                              }}
-                              onBlur={() => setAssistReasonTip(null)}
                             >
-                              查看模型理由
+                              查看AI定位证据
                             </button>
                           )}
                         </div>
@@ -679,19 +663,18 @@ export function Cases({ params, investigations, onStart, onResume, go }: Props) 
                     </div>
                   ))}
                 </div>
-                {assistReasonTip && (
-                  <div
-                    id="pt-assist-reason-tip"
-                    role="tooltip"
-                    className="pt-assist-reason-float"
-                    style={{
-                      left: assistReasonTip.left,
-                      top: assistReasonTip.top,
-                    }}
-                  >
-                    {assistReasonTip.text}
-                  </div>
-                )}
+                <LocateEvidenceModal
+                  open={assistEvidenceOpen}
+                  onOpenChange={setAssistEvidenceOpen}
+                  detail={assistEvidence}
+                  switching={assistSwitching}
+                  onSwitchCandidate={(index) => {
+                    const run = assistSwitchRef.current;
+                    if (!run) return;
+                    setAssistSwitching(true);
+                    void run(index).finally(() => setAssistSwitching(false));
+                  }}
+                />
               </section>
               <section className="pt-trace-preview">
                 {traceError ? (
@@ -978,11 +961,6 @@ export function Cases({ params, investigations, onStart, onResume, go }: Props) 
               <h1>挑选一条运行，开始定位</h1>
               <div className="pt-title-tools">
                 <DataSourceSwitch />
-                <PracticeHistory
-                  initialOpen={params.get("view") === "saved"}
-                  investigations={investigations}
-                  onResume={onResume}
-                />
               </div>
             </div>
             <p>

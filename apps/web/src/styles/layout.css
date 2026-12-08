@@ -30,6 +30,31 @@
   --lead-in: 0px;
   --header-height: 60px;
   --nav-width: 232px;
+  /* Density tiers (auto by viewport). L compact is the default so notebooks
+     keep usable first-screen info; XL only reopens comfort padding.
+     Nav stays docked ≥1100px — density never collapses the directory.
+     --density-ui-zoom scales .app-content + dialogs (px and rem alike) so every
+     route gets smaller type/chrome on mid/small screens without per-page rewrites. */
+  --density-tier: L;
+  /* Keep root font at 16px so rem/@container breakpoints stay stable; compact via zoom. */
+  --density-font-root: 16px;
+  --density-ui-zoom: 1;
+  --density-page-pad: 18px;
+  --density-page-pad-block: 20px;
+  --density-gap: 12px;
+  --density-row-pad-block: 10px;
+  --density-row-pad-inline: 12px;
+  --density-section-gap: 16px;
+  --density-master-min: 260px;
+  --density-master-max: 300px;
+  --density-line-clamp: 1;
+  --density-preview-pad-block: 14px;
+  --density-preview-pad-inline: 16px;
+  --density-chrome-pad-block: 10px;
+  --density-chrome-pad-inline: 16px;
+  --density-desk-answer-min: 340px;
+  --density-trace-nav: 215px;
+  --density-list-min-row: 68px;
   --page-bg: #f8f9fc;
   --panel: #ffffff;
   --heading: #182b50;
@@ -63,8 +88,16 @@
   color: var(--ink);
   background: var(--page-bg);
 }
-.app-content { container-type: inline-size; container-name: canvas; min-width: 0; background: var(--page-bg); }
+html { font-size: var(--density-font-root); }
+.app-content {
+  container-type: inline-size;
+  container-name: canvas;
+  min-width: 0;
+  background: var(--page-bg);
+  zoom: var(--density-ui-zoom);
+}
 .app-content:has(.reading-page) { background: var(--panel); }
+.dialog-content { zoom: var(--density-ui-zoom); }
 .site-header { height: var(--header-height); padding-inline: 24px; background: var(--panel); border-color: var(--line); }
 .site-header .brand { color: var(--heading); }
 .site-header .brand-mark { background: var(--heading); }
@@ -133,16 +166,18 @@
 .navigation-overlay > .app-sidebar.mobile-open { transform: none; visibility: visible; }
 .navigation-overlay > .app-nav-backdrop.visible { display: block; position: fixed; inset: var(--header-height) 0 0; z-index: 79; border: 0; background: #182b5066; }
 .navigation-overlay .sidebar-mobile-title { display: flex; align-items: center; justify-content: space-between; padding: 2px 8px 14px; color: var(--heading); font-size: 14px; }
-/* Operate pages share the sidebar edge; only reading pages need the prose gutter. */
+/* Operate pages share the sidebar edge; only reading pages need the prose gutter.
+   Page chrome uses density tokens so L/XL/M/S stay consistent across routes. */
 .app-shell.practice-shell {
   --lead-in: 0px;
-  --page-pad: clamp(12px,2vi,24px);
+  --page-pad: var(--density-page-pad);
 }
-.practice-shell :is(main.pt-cases,main.pt-work,main.real-findings) {
+.practice-shell :is(main.pt-cases,main.pt-work) {
   width: 100%;
   max-width: none;
   margin-inline: 0;
-  padding-inline: var(--page-pad);
+  padding-inline: var(--density-page-pad);
+  padding-block: var(--density-page-pad-block);
 }
 
 /* Reusable layout primitives retain the refactored component API. */
@@ -188,7 +223,7 @@
    so text and tables never disagree on width. Only interactive stages opt into the
    full article column via .breakout (or the registered stage classes below). */
 .breakout,
-.reading-page :is(.loop-experience,.architecture-lab,.collaboration-flow,.decision-explorer,.map-experience,.lesson-figure) {
+.reading-page :is(.loop-experience,.collaboration-flow,.decision-explorer,.map-experience,.lesson-figure) {
   inline-size: 100%;
   max-inline-size: none;
   margin-inline: 0;
@@ -218,8 +253,10 @@
   --measure: 1088px;
   --toc-col: 224px;
   --toc-gap: 56px;
-  --read-lead: 152px;
-  --read-pad: 56px;
+  /* Laptop / typical docked width: keep sidebar→prose tight (was 152px).
+     --read-pad tracks density so L/XL stay semantically aligned. */
+  --read-lead: 80px;
+  --read-pad: 40px;
   --cluster: calc(var(--measure) + var(--toc-gap) + var(--toc-col));
   width: min(100%, calc(var(--read-lead) + var(--cluster) + var(--read-pad)));
   margin-inline: 0;
@@ -240,8 +277,8 @@
   --measure: 1088px;
   --toc-col: 224px;
   --toc-gap: 56px;
-  --read-lead: 152px;
-  --read-pad: 56px;
+  --read-lead: 80px;
+  --read-pad: 40px;
   --cluster: calc(var(--measure) + var(--toc-gap) + var(--toc-col));
   width: min(100%, calc(var(--read-lead) + var(--cluster) + var(--read-pad)));
   max-width: none;
@@ -305,7 +342,7 @@
 .breadcrumb > span.breadcrumb-current { color: var(--primary-hover); }
 
 /* Data workbenches use the available width, rather than the article line length. */
-.real-cases,.real-workspace,.real-findings {
+.pt-cases,.pt-work {
   width: min(100%, var(--layout-work));
   max-width: none;
   margin-inline: auto;
@@ -322,9 +359,7 @@
 .notice-warning,.badge-amber { background: var(--amber-wash); color: var(--amber-ink); }
 .notice-success,.badge-green { background: var(--teal-wash); color: var(--teal-ink); }
 .badge-red { background: var(--red-wash); color: var(--red); }
-.real-cases h1,.real-workspace h1,.real-findings h1 { color: var(--heading); }
-.rw-task .verdict-options label.chosen.yes { color: var(--teal-ink); border-color: var(--teal); background: var(--teal-wash); }
-.rw-task .verdict-options label.chosen.no,.rw-task .verdict-options label.chosen.unknown { color: var(--amber-ink); border-color: var(--amber); background: var(--amber-wash); }
+.pt-cases h1,.pt-work h1 { color: var(--heading); }
 input[type=radio],input[type=checkbox] { accent-color: var(--primary); }
 .decision-inspector-main > p.decision-evidence-gap { background: var(--amber-wash); color: var(--amber-ink) !important; }
 .map-play-controls > button { background: var(--accent); color: var(--primary-hover); }
@@ -375,8 +410,55 @@ input[type=radio],input[type=checkbox] { accent-color: var(--primary); }
   .reading-layout > .article-toc > a { margin-left: 0; padding-left: 0; padding-right: 0; }
   .rc-master-detail { grid-template-columns: minmax(0,1fr) minmax(22rem,28rem); gap: clamp(1rem,2cqi,1.75rem); }
 }
-/* Tier XL: extra width becomes right-hand whitespace, never longer lines, a wider
-   frame, or a bigger sidebar-to-prose gap — the reading pad stays at --layout-lead. */
+/* Narrow L (1100–1439): docked directory eats width — tighten chrome + UI zoom. */
+@media (min-width: 1100px) and (max-width: 1439px) {
+  :root {
+    --density-ui-zoom: 0.92;
+    --header-height: 52px;
+    --density-page-pad: 14px;
+    --density-page-pad-block: 14px;
+    --density-gap: 10px;
+    --density-row-pad-block: 8px;
+    --density-row-pad-inline: 10px;
+    --density-section-gap: 12px;
+    --density-preview-pad-block: 12px;
+    --density-preview-pad-inline: 14px;
+    --density-chrome-pad-block: 8px;
+    --density-chrome-pad-inline: 12px;
+    --density-list-min-row: 56px;
+    --density-trace-nav: 200px;
+    --density-desk-answer-min: 300px;
+  }
+  .site-header { padding-inline: 16px; }
+}
+/* Tier XL (≥1600): reopen comfort density + reading lead. */
+@media (min-width: 1600px) {
+  :root {
+    --density-tier: XL;
+    --density-ui-zoom: 1;
+    --density-page-pad: 28px;
+    --density-page-pad-block: 24px;
+    --density-gap: 16px;
+    --density-row-pad-block: 13px;
+    --density-row-pad-inline: 14px;
+    --density-section-gap: 24px;
+    --density-master-min: 300px;
+    --density-master-max: 380px;
+    --density-line-clamp: 2;
+    --density-preview-pad-block: 20px;
+    --density-preview-pad-inline: 24px;
+    --density-chrome-pad-block: 12px;
+    --density-chrome-pad-inline: 24px;
+    --density-desk-answer-min: 380px;
+    --density-trace-nav: 260px;
+    --density-list-min-row: 86px;
+  }
+  .reading-layout.course-layout,
+  .app-content > .outline-overview.reading-page {
+    --read-lead: 152px;
+    --read-pad: 56px;
+  }
+}
 @media (min-width: 1700px) { :root { --nav-width: 240px; } }
 @media (min-width: 1100px) and (max-width: 1399px) { :root { --nav-width: 224px; } }
 /* Docked-directory tier: gutter + reading pad, constant at every width.
@@ -388,8 +470,34 @@ input[type=radio],input[type=checkbox] { accent-color: var(--primary); }
     --lead-in: var(--nav-gutter);
     --page-pad: var(--layout-lead);
   }
+  .app-shell.practice-shell {
+    --page-pad: var(--density-page-pad);
+  }
 }
+/* Tier M (760–1099): directory drawer + compact content.
+   Master/detail column caps stay numeric until page media stacks to 1fr. */
 @media (max-width: 1099px) {
+  :root {
+    --density-tier: M;
+    --density-ui-zoom: 0.9;
+    --header-height: 52px;
+    --density-page-pad: 14px;
+    --density-page-pad-block: 14px;
+    --density-gap: 10px;
+    --density-row-pad-block: 8px;
+    --density-row-pad-inline: 10px;
+    --density-section-gap: 12px;
+    --density-master-min: 240px;
+    --density-master-max: 300px;
+    --density-line-clamp: 1;
+    --density-preview-pad-block: 12px;
+    --density-preview-pad-inline: 14px;
+    --density-chrome-pad-block: 8px;
+    --density-chrome-pad-inline: 12px;
+    --density-desk-answer-min: 300px;
+    --density-trace-nav: 188px;
+    --density-list-min-row: 56px;
+  }
   .app-shell { display: block; }
   .mobile-menu { display: inline-flex; }
   .site-header .mobile-menu { min-width: 44px; min-height: 44px; }
@@ -398,6 +506,25 @@ input[type=radio],input[type=checkbox] { accent-color: var(--primary); }
   .app-nav-backdrop.visible { display: block; position: fixed; inset: var(--header-height) 0 0; z-index: 79; border: 0; background: #182b5066; }
   .sidebar-mobile-title { display: flex; align-items: center; justify-content: space-between; padding: 2px 8px 14px; color: var(--heading); font-size: 14px; }
   .app-sidebar :is(.sidebar-link,.sidebar-chapter-row,.sidebar-lesson-row,.sidebar-chapter-content .sidebar-children > a,.preface-directory-row,.preface-directory-children > a) { min-height: 36px; }
+}
+/* Tier S (≤759): single-column stack; keep type readable. */
+@media (max-width: 759px) {
+  :root {
+    --density-tier: S;
+    --density-ui-zoom: 0.88;
+    --header-height: 48px;
+    --density-page-pad: 10px;
+    --density-page-pad-block: 12px;
+    --density-gap: 8px;
+    --density-row-pad-block: 8px;
+    --density-row-pad-inline: 10px;
+    --density-section-gap: 10px;
+    --density-preview-pad-block: 10px;
+    --density-preview-pad-inline: 12px;
+    --density-chrome-pad-block: 6px;
+    --density-chrome-pad-inline: 10px;
+    --density-list-min-row: 52px;
+  }
 }
 @media (max-width: 600px) {
   :root { --header-height: 56px; --page-pad: 18px; }

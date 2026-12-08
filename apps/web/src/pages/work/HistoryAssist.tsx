@@ -1,9 +1,10 @@
-import { canApplyCitations, type CitationContext } from "@agent-optimize/shared/assist-sources.mjs";
+import { type CitationContext } from "@agent-optimize/shared/assist-sources.mjs";
 import { AssistReferences } from "../../components/AssistReferences";
 import { useAssistRequestScope } from "../../components/useAssistRequestScope";
+import { usePersistedAssistPanel } from "../../components/usePersistedAssistPanel";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { AssistContextProps } from "@agent-optimize/shared/assist-verdict.mjs";
-import { Settings2, Sparkles } from "lucide-react";
+import { Sparkles } from "lucide-react";
 import {
   DEFAULT_HISTORY_CRITERIA_TEXT,
   DEFAULT_HISTORY_SYSTEM,
@@ -16,11 +17,20 @@ import {
   summarizeHistoryMaterials,
   writeHistoryPromptConfig,
   type HistoryAssistResult,
-} from '@agent-optimize/shared/assist-history.mjs';
-import type { DeskHistoryBreakdown } from "../../domain/decision-desk";
+} from "@agent-optimize/shared/assist-history.mjs";
+import {
+  summarizeStepBackground,
+  withStepBackground,
+} from "@agent-optimize/shared/assist-step-background.mjs";
+import type {
+  DeskHistoryBreakdown,
+  DeskInputBreakdown,
+  DeskStepOutput,
+} from "../../domain/decision-desk";
 import {
   fetchAssistStatus,
   judgeHistoryInput,
+  type AssistPromptPayload,
   type AssistStatus,
 } from "../../api/assistLocate";
 import { Button, Modal } from "../../components/ui";
@@ -28,7 +38,7 @@ import { Button, Modal } from "../../components/ui";
 const decisionLabels: Record<string, string> = {
   yes: "是",
   no: "否",
-  unknown: "不清楚（证据不足）",
+  unknown: "证据不足",
   na: "不适用",
 };
 
@@ -38,10 +48,13 @@ type Props = AssistContextProps & {
   sessionId?: string;
   traceId: string;
   stepLabel: string;
+  stepKey?: string;
   stepIndex?: string | number;
   stepCount?: string | number;
   observationName?: string;
   historyBreakdown: DeskHistoryBreakdown;
+  inputBreakdown?: DeskInputBreakdown;
+  stepOutput?: DeskStepOutput;
   autoStart?: boolean;
   onApply: (next: {
     draft: "yes" | "no" | "unknown" | "na";
@@ -55,6 +68,7 @@ export function HistoryAssist({
   sessionId = "",
   traceId,
   stepLabel,
+  stepKey,
   stepIndex = "",
   stepCount = "",
   observationName = "",
@@ -66,6 +80,8 @@ export function HistoryAssist({
   sessionNeighborsJson = [],
   cascadePriorJson = [],
   historyBreakdown,
+  inputBreakdown,
+  stepOutput,
   autoStart = false,
   onApply,
 }: Props) {
@@ -77,14 +93,20 @@ export function HistoryAssist({
   const [askUser, setAskUser] = useState("");
   const [citation, setCitation] = useState<CitationContext | undefined>();
   const [applied, setApplied] = useState(false);
+  const [promptPayload, setPromptPayload] = useState<AssistPromptPayload>();
+  const [rawPayload, setRawPayload] = useState("");
   const [assist, setAssist] = useState<HistoryAssistResult | null>(null);
   const [system, setSystem] = useState(DEFAULT_HISTORY_SYSTEM);
   const [userTemplate, setUserTemplate] = useState(DEFAULT_HISTORY_USER_TEMPLATE);
   const [promptSource, setPromptSource] = useState<"default" | "local">("default");
   const autoStarted = useRef(false);
   const materials = useMemo(
-    () => summarizeHistoryMaterials(historyBreakdown),
-    [historyBreakdown],
+    () =>
+      withStepBackground(
+        summarizeHistoryMaterials(historyBreakdown),
+        summarizeStepBackground({ inputBreakdown, stepOutput }),
+      ),
+    [historyBreakdown, inputBreakdown, stepOutput],
   );
 
   useEffect(() => {
@@ -109,10 +131,56 @@ export function HistoryAssist({
 
   const scope = JSON.stringify([issueBrief, traceId, sessionId, stepIndex, stepLabel, sourceContext, materials]);
   const requestScope = useAssistRequestScope(scope);
-  useEffect(() => { setAssist(null); setCitation(undefined); setApplied(false); setAskUser(""); setLoading(false); }, [scope]);
+  const persistence = usePersistedAssistPanel({
+    nodeId: "H1",
+    traceId,
+    stepKey,
+    stepIndex,
+    scope,
+  });
+  const restoredApplyRef = useRef<string>("");
+
+  useEffect(() => {
+    if (persistence.hydrate.status === "pending") return;
+    setLoading(false);
+    setError("");
+    if (persistence.hydrate.status === "ready") {
+      const saved = persistence.hydrate.value;
+      const result = saved.result as HistoryAssistResult;
+      setAssist(result);
+      setCitation(saved.citation);
+      setPromptPayload(saved.prompt);
+      setRawPayload(saved.raw || "");
+      setAskUser(saved.askUser || result?.askUser || "");
+      setApplied(saved.applied);
+      setOpen(true);
+      return;
+    }
+    setAssist(null);
+    setCitation(undefined);
+    setPromptPayload(undefined);
+    setRawPayload("");
+    setApplied(false);
+    setAskUser("");
+  }, [persistence.hydrate]);
+
+  useEffect(() => {
+    if (persistence.hydrate.status !== "ready") return;
+    const saved = persistence.hydrate.value;
+    if (!saved.applied || saved.askUser) return;
+    const result = saved.result as HistoryAssistResult;
+    if (!result || result.askUser) return;
+    const token = `${persistence.stepKey}:${saved.savedAt}`;
+    if (restoredApplyRef.current === token) return;
+    restoredApplyRef.current = token;
+    const form = applyHistoryAssistToForm(result);
+    if (form.applied && form.draft) {
+      onApply({ draft: form.draft, note: form.note });
+    }
+  }, [persistence.hydrate, persistence.stepKey, onApply]);
 
   function applyResult(result: HistoryAssistResult, context?: CitationContext, manual = false) {
-    if (result.askUser || (!manual && !canApplyCitations(context))) return;
+    if (result.askUser) return;
       const form = applyHistoryAssistToForm(result);
       if (form.applied && form.draft) {
         onApply({
@@ -120,6 +188,15 @@ export function HistoryAssist({
           note: form.note,
         });
         setApplied(true);
+        if (manual) {
+          persistence.persist({
+            result,
+            citation: context,
+            prompt: promptPayload,
+            raw: rawPayload,
+            applied: true,
+          });
+        }
         if (context && context.mode !== "off") onCitationAccepted?.("H1", context, manual ? "manual" : "automatic");
       }
   }
@@ -134,6 +211,8 @@ export function HistoryAssist({
     const ticket = requestScope.begin();
     setApplied(false);
     setCitation(undefined);
+    setPromptPayload(undefined);
+    setRawPayload("");
     setLoading(true);
     setError("");
     setAskUser("");
@@ -167,10 +246,27 @@ export function HistoryAssist({
       }
       setAssist(response.result);
       setCitation(response.citationContext);
+      setPromptPayload(response.prompt);
+      setRawPayload(response.raw || "");
       if (response.result.askUser) {
         setAskUser(response.result.askUser);
+        persistence.persist({
+          result: response.result,
+          askUser: response.result.askUser,
+          citation: response.citationContext,
+          prompt: response.prompt,
+          raw: response.raw || "",
+          applied: false,
+        });
         return;
       }
+      persistence.persist({
+        result: response.result,
+        citation: response.citationContext,
+        prompt: response.prompt,
+        raw: response.raw || "",
+        applied: true,
+      });
       applyResult(response.result, response.citationContext);
     } catch (reason) {
       if (requestScope.isCurrent(ticket)) setError(String((reason as Error)?.message ?? reason));
@@ -181,11 +277,16 @@ export function HistoryAssist({
 
   useEffect(() => {
     if (!autoStart || autoStarted.current) return;
+    if (persistence.hydrate.status === "pending") return;
+    if (persistence.hydrate.status === "ready") {
+      autoStarted.current = true;
+      return;
+    }
     if (!configured || !enabled || !normalizeLocateIssue(issueBrief)) return;
     autoStarted.current = true;
     setOpen(true);
     void runJudge();
-  }, [autoStart, configured, enabled, issueBrief]);
+  }, [autoStart, configured, enabled, issueBrief, persistence.hydrate.status]);
 
   function savePrompt() {
     writeHistoryPromptConfig(window.localStorage, { system, userTemplate });
@@ -200,66 +301,87 @@ export function HistoryAssist({
     setPromptSource(next.source);
   }
 
+  function onMainClick() {
+    if (!configured || !enabled || loading) return;
+    setOpen(true);
+    if (!normalizeLocateIssue(issueBrief)) return;
+    void runJudge();
+  }
+
+  const showPanel =
+    open &&
+    (!normalizeLocateIssue(issueBrief) || !!error || !!assist || !!askUser);
+
   return (
     <div className="pt-assist pt-gate-assist">
       <div className="pt-assist-actions">
         <Button
           type="button"
-          variant="secondary"
-          disabled={!configured || !enabled}
+          variant={loading ? "primary" : "secondary"}
+          className={loading ? "is-loading" : ""}
+          disabled={!configured || !enabled || loading}
           title={
             disabledReason ||
-            (!enabled ? "当前节点不可编辑" : "根据历史材料与问题与预期，建议是否正确取回")
+            (!enabled
+              ? "当前节点不可编辑"
+              : "根据历史材料与问题与预期，建议是否正确取回；已填写问题与预期时直接开始")
           }
-          onClick={() => setOpen((value) => !value)}
+          onClick={onMainClick}
         >
           <Sparkles size={14} />
-          {configured ? "辅助判断历史取回" : "辅助判断 · 尚未配置"}
+          {loading
+            ? "判断中…"
+            : configured
+              ? "AI辅助判断"
+              : "AI辅助判断 · 尚未配置"}
         </Button>
-        <button
-          type="button"
-          className="pt-assist-config"
-          onClick={() => setConfigOpen(true)}
-          title="配置历史取回判断提示词"
-        >
-          <Settings2 size={14} />
-          配置提示词
-        </button>
+        {status?.mode === "mock" && <span className="pt-assist-mode">当前 mock 模式</span>}
       </div>
 
-      {open && (
+      {showPanel && (
         <section className="pt-assist-panel" aria-label="辅助判断历史取回">
-          {!configured && <p className="pt-assist-note">{disabledReason}</p>}
-          {configured && (
-            <>
-              {normalizeLocateIssue(issueBrief) ? (
-                <p className="pt-assist-note" title={normalizeLocateIssue(issueBrief)}>
-                  沿用右上角「问题与预期」。先判断是否依赖历史；不依赖且材料空也可通过。
-                </p>
-              ) : (
-                <p className="pt-assist-note">请先在右上角填写「问题与预期」，再开始辅助判断。</p>
-              )}
-              <div className="pt-assist-run">
-                <Button
-                  type="button"
-                  disabled={loading || !normalizeLocateIssue(issueBrief) || !enabled}
-                  onClick={() => void runJudge()}
-                >
-                  {loading ? "判断中…" : "开始辅助判断"}
-                </Button>
-                {status?.mode === "mock" && <span className="pt-assist-mode">当前 mock 模式</span>}
-              </div>
-            </>
-          )}
+          {!normalizeLocateIssue(issueBrief) ? (
+            <p className="pt-assist-note">请先在右上角填写「问题与预期」，再点辅助判断。</p>
+          ) : null}
           {error && <p className="pt-assist-error">{error}</p>}
-          {assist && <AssistReferences context={citation} onLocate={onLocateSource} canLocate={canLocateSource}/>}
-          {assist && !assist.askUser && !applied && <Button type="button" variant="secondary" onClick={() => applyResult(assist, citation, true)}>人工核对后采用</Button>}
-          {askUser && <p className="pt-assist-ask">需要补充：{askUser}</p>}
+          {askUser && (
+            <p className="pt-assist-ask">
+              需要补充：{askUser}{" "}
+              <AssistReferences
+                compact
+                context={citation}
+                onLocate={onLocateSource}
+                canLocate={canLocateSource}
+                evidence={{
+                  decisionLabel: assist ? (decisionLabels[assist.decision] ?? assist.decision) : askUser ? "待补充" : undefined,
+                  reason: assist?.reason,
+                  askUser: askUser || assist?.askUser,
+                  nodeLabel: "历史取回",
+                  prompt: promptPayload,
+                  raw: rawPayload,
+                }}
+              />
+            </p>
+          )}
           {assist && !assist.askUser ? (
             <p className="pt-gate-assist-verdict" aria-live="polite">
               已写入：
               <strong>{decisionLabels[assist.decision] ?? assist.decision}</strong>
               <span>{applied ? "· 理由已填入判断依据" : "· 请先核对依据"}</span>
+              <AssistReferences
+                compact
+                context={citation}
+                onLocate={onLocateSource}
+                canLocate={canLocateSource}
+                evidence={{
+                  decisionLabel: assist ? (decisionLabels[assist.decision] ?? assist.decision) : askUser ? "待补充" : undefined,
+                  reason: assist?.reason,
+                  askUser: askUser || assist?.askUser,
+                  nodeLabel: "历史取回",
+                  prompt: promptPayload,
+                  raw: rawPayload,
+                }}
+              />
             </p>
           ) : null}
         </section>

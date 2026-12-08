@@ -37,7 +37,8 @@ test('八条终点路线遵循同一份分支规则', () => {
     [incomplete, { H1: 'yes', H2: 'yes', H3: 'yes', H4: 'yes' }, 'architecture'],
     [complete, { E1: 'yes', D2: 'no' }, 'model'],
     [complete, { E1: 'no' }, 'environment'],
-    [complete, { E1: 'yes', D2: 'yes' }, 'architecture'],
+    // D2 是 → 回核工具执行（H4）；H4 是 → 架构
+    [complete, { E1: 'yes', D2: 'yes', H4: 'yes' }, 'architecture'],
   ];
   for (const [input, answers, candidate] of cases) {
     const result = deriveDecision(input, answers);
@@ -59,7 +60,13 @@ test('证据不足停止，旧分支答案不改变当前路线', () => {
 });
 
 test('不适用只对声明过该条件的机制生效', () => {
-  assert.equal(deriveDecision(incomplete, { H1: 'na', H2: 'no' }).candidate, 'prompt');
+  assert.equal(
+    deriveDecision(incomplete, { H1: 'yes', H2: 'yes', H3: 'na', H4: 'no' }).candidate,
+    'tool',
+  );
+  const invalidH1 = deriveDecision(incomplete, { H1: 'na' });
+  assert.equal(invalidH1.candidate, null);
+  assert.equal(invalidH1.pending, true);
   const invalid = deriveDecision(complete, { D2: 'na', E1: 'yes' });
   assert.equal(invalid.candidate, null);
   assert.equal(invalid.pending, true);

@@ -51,7 +51,7 @@ test("选用材料摘要含顺序与目录", () => {
 test("提示词含选用边界与 selectionFault 约束", () => {
   assert.match(DEFAULT_SELECTION_SYSTEM, /能力选用及顺序是否合理/);
   assert.match(DEFAULT_SELECTION_SYSTEM, /selectionFault/);
-  assert.match(DEFAULT_SELECTION_SYSTEM, /不属于本节点/);
+  assert.match(DEFAULT_SELECTION_SYSTEM, /# 其他节点再看/);
   assert.doesNotMatch(DEFAULT_SELECTION_SYSTEM, /open_viewer_background|pa_query_study|open_app/);
   assert.match(DEFAULT_SELECTION_USER_TEMPLATE, /\{\{selectionJson\}\}/);
   const prompt = buildSelectionPrompt({

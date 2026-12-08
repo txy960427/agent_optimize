@@ -19,6 +19,7 @@ import {
 } from '@agent-optimize/shared/trace-workspace.mjs';
 import type { AssistStepSummary } from '@agent-optimize/shared/assist-locate-step.mjs';
 import {
+  normalizeAssistPreviewText,
   normalizeLocateIssue,
   readAssistIssue,
   writeAssistIssue,
@@ -30,8 +31,12 @@ import {
   practiceState,
   resetDecisions,
 } from "../../domain/practice";
-import { localTime, recordText } from "../../api/realData";
+import { contentText, localTime, recordText } from "../../api/realData";
 import { Button, Notice } from "../../components/ui";
+import {
+  LocateEvidenceModal,
+  type LocateEvidenceDetail,
+} from "../../components/LocateEvidenceModal";
 import { ScopeLink, StatusBadge, TraceStepDetails, stepProblems } from "./TraceStepDetails";
 import {
   TraceWorkspaceDrawer,
@@ -39,7 +44,6 @@ import {
 } from "./TraceWorkspaceDrawer";
 import type { Reference } from "./RecordReader";
 import { DataSourceSwitch } from "../../app/DataSourceSwitch";
-import { PracticeHistory } from "./PracticeDrawer";
 import { TraceAssistLocate } from "./TraceAssistLocate";
 import "../../styles/trace-timeline.css";
 
@@ -49,8 +53,6 @@ type Props = {
   update: (patch: Partial<Investigation>) => void;
   go: (path: string) => void;
   notify: (text: string) => void;
-  saved: "saved" | "saving" | "error";
-  investigations: Investigation[];
 };
 export function TraceTimeline({
   trace,
@@ -58,8 +60,6 @@ export function TraceTimeline({
   update,
   go,
   notify,
-  saved,
-  investigations,
 }: Props) {
   const data = useMemo(
     () => workspaceFor(trace, inv),
@@ -89,11 +89,12 @@ export function TraceTimeline({
     [assistPickKey, setAssistPickKey] = useState(""),
     [assistPickReason, setAssistPickReason] = useState(""),
     [assistIssueLive, setAssistIssueLive] = useState(""),
-    [assistReasonTip, setAssistReasonTip] = useState<{
-      text: string;
-      left: number;
-      top: number;
-    } | null>(null);
+    [assistEvidence, setAssistEvidence] = useState<LocateEvidenceDetail | null>(
+      null,
+    ),
+    [assistEvidenceOpen, setAssistEvidenceOpen] = useState(false),
+    [assistSwitching, setAssistSwitching] = useState(false);
+  const assistSwitchRef = useRef<((index: number) => Promise<void>) | null>(null);
   const listRef = useRef<HTMLDivElement>(null),
     detailRef = useRef<HTMLElement>(null),
     scrolls = useRef(new Map<string, number>());
@@ -104,7 +105,10 @@ export function TraceTimeline({
   useLayoutEffect(() => {
     setAssistPickKey("");
     setAssistPickReason("");
-    setAssistReasonTip(null);
+    setAssistEvidence(null);
+    setAssistEvidenceOpen(false);
+    setAssistSwitching(false);
+    assistSwitchRef.current = null;
     setAssistIssueLive(
       readAssistIssue(window.localStorage, trace.sessionId || ""),
     );
@@ -452,18 +456,9 @@ export function TraceTimeline({
                   {assistPickKey === position.key && (
                     <span
                       className="tw-assist-pick-tag"
-                      title={assistPickReason || "LLM 推荐优先核对这一步"}
-                      onMouseEnter={(event) => {
-                        const rect = event.currentTarget.getBoundingClientRect();
-                        setAssistReasonTip({
-                          text: assistPickReason || "模型未给出单独理由。",
-                          left: rect.right,
-                          top: rect.top,
-                        });
-                      }}
-                      onMouseLeave={() => setAssistReasonTip(null)}
+                      title={assistPickReason || "AI辅助定位推荐优先核对这一步"}
                     >
-                      LLM推荐
+                      AI推荐
                     </span>
                   )}
                 </span>
@@ -484,6 +479,27 @@ export function TraceTimeline({
                 {badge(position.key)}
                 {"parallel" in position.source && position.source.parallel && (
                   <span className="tw-tag">并行</span>
+                )}
+                {assistPickKey === position.key && assistEvidence && (
+                  <span
+                    role="link"
+                    tabIndex={0}
+                    className="tw-assist-evidence-link"
+                    onClick={(event) => {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      setAssistEvidenceOpen(true);
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        setAssistEvidenceOpen(true);
+                      }
+                    }}
+                  >
+                    查看AI定位证据
+                  </span>
                 )}
                 <small>{seconds(position)}</small>
               </span>
@@ -650,11 +666,6 @@ export function TraceTimeline({
           <span>/</span>
           <strong>运行拆解与定位</strong>
           <div className="pt-title-tools">
-            {saved !== "saved" && (
-              <span className="pt-save-state" role="status">
-                {saved === "error" ? "保存失败" : "保存中…"}
-              </span>
-            )}
             {(inv.location || inv.modelObservationId) && (
               <button
                 type="button"
@@ -667,10 +678,6 @@ export function TraceTimeline({
               </button>
             )}
             <DataSourceSwitch />
-            <PracticeHistory
-              investigations={investigations}
-              onResume={(id) => go(`/work/${id}`)}
-            />
           </div>
         </nav>
         <h1 className="sr-only">运行拆解与定位</h1>
@@ -767,10 +774,21 @@ export function TraceTimeline({
                 requestPreview={clipLine(String(trace.input ?? ""), 160, "")}
                 outputPreview={clipLine(String(trace.output ?? ""), 160, "")}
                 onIssueChange={setAssistIssueLive}
-                onRecommendStep={({ positionKey, reason, citationContext, acceptedBy }) => {
-                  if(citationContext) citationArchive.accept("locate-step",citationContext,acceptedBy);
+                onRecommendStep={({
+                  positionKey,
+                  reason,
+                  citationContext,
+                  acceptedBy,
+                  evidence,
+                  switchCandidate,
+                }) => {
+                  if (citationContext)
+                    citationArchive.accept("locate-step", citationContext, acceptedBy);
                   setAssistPickKey(positionKey);
                   setAssistPickReason(reason);
+                  if (evidence) setAssistEvidence(evidence);
+                  assistSwitchRef.current = switchCandidate ?? null;
+                  setAssistSwitching(false);
                   pick(positionKey);
                   requestAnimationFrame(() => {
                     const node = listRef.current?.querySelector(
@@ -1007,7 +1025,7 @@ export function TraceTimeline({
                         从此开始人工核对
                       </Button>
                       <Button onClick={() => start(selected, "llm")}>
-                        从此开始LLM辅助核对
+                        从此开始AI辅助核对
                       </Button>
                     </div>
                   )}
@@ -1049,15 +1067,18 @@ export function TraceTimeline({
         onReference={refer}
         notify={notify}
       />
-      {assistReasonTip && (
-        <div
-          className="tw-assist-reason-float"
-          role="tooltip"
-          style={{ left: assistReasonTip.left, top: assistReasonTip.top }}
-        >
-          {assistReasonTip.text}
-        </div>
-      )}
+      <LocateEvidenceModal
+        open={assistEvidenceOpen}
+        onOpenChange={setAssistEvidenceOpen}
+        detail={assistEvidence}
+        switching={assistSwitching}
+        onSwitchCandidate={(index) => {
+          const run = assistSwitchRef.current;
+          if (!run) return;
+          setAssistSwitching(true);
+          void run(index).finally(() => setAssistSwitching(false));
+        }}
+      />
     </main>
   );
 }
@@ -1076,13 +1097,20 @@ function buildAssistSteps(
     const toolNames = (step.executions ?? [])
       .map((execution) => execution.name)
       .filter(Boolean);
-    const textPreview = actualOutputText(step.models?.[0]).trim();
+    const textPreview = normalizeAssistPreviewText(
+      actualOutputText(step.models?.[0]),
+    );
     const handoffPreview = (step.executions ?? [])
       .map((execution) => {
-        const value = execution.record
-          ? recordText(execution.record.output)
-          : "";
-        return String(value || "").replace(/\s+/g, " ").trim();
+        const raw = execution.record?.output;
+        if (raw == null) return "";
+        // 先抽正文，再解开嵌套 JSON 字符串，避免 \\\" 多层转义
+        const readable = normalizeAssistPreviewText(
+          contentText(raw).trim() || recordText(raw),
+        );
+        if (!readable) return "";
+        const toolName = String(execution.name || "").trim();
+        return toolName ? `${toolName}: ${readable}` : readable;
       })
       .filter(Boolean)
       .join(" | ");

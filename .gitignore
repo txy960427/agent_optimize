@@ -17,3 +17,24 @@ data/*
 
 # 目录搬迁后的旧路径残留（有文件锁时可能暂时删不掉）
 /web/
+# 本地草稿、备份和设计工具产物（勿入库）
+tmp/
+backups/
+.impeccable/
+__pycache__/
+*.pyc
+
+# Office / PPT 打开时的锁文件
+~$*
+
+# 设计过程稿。design/ 里已入库的 sources、research 不受影响
+design/layout-references-*/
+design/trace-review-*/
+design/workbench-redesign-*/
+
+# 指南材料过程稿（图片、PPT、脚本和中间文件）。
+# 已跟踪的课程模板和定稿仍会显示改动。
+优化指南材料/**
+!优化指南材料/united-imaging-agent-course/
+!优化指南材料/united-imaging-agent-course/**
+优化指南材料/united-imaging-agent-course/exports/

@@ -7,99 +7,6 @@
   background: var(--page-bg);
   min-width: 0;
 }
-.home-revision :is(.home-split-hero, .home-book-hero) {
-  display: grid;
-  grid-template-columns: minmax(0, .92fr) minmax(0, 1.08fr);
-  gap: clamp(24px, 3cqi, 48px);
-  align-items: center;
-  min-height: 0;
-  padding: 0;
-}
-.home-v2 .home-split-hero {
-  min-height: clamp(380px, 58svh, 520px);
-  padding: 0;
-  border: 0;
-  background: transparent;
-}
-.home-v1 .home-book-hero { min-height: clamp(360px, 55svh, 500px); }
-.home-revision .home-hero-message { min-width: 0; padding: 0 0 0 12px; }
-.home-revision .home-hero-message h1 {
-  font-size: clamp(28px, 3.1cqi, 44px);
-  font-weight: 650;
-  line-height: 1.42;
-  letter-spacing: -.025em;
-  color: var(--heading);
-  margin: 0 0 20px;
-  max-width: none;
-  text-wrap: balance;
-}
-.home-revision .home-hero-message > p {
-  max-width: 30em;
-  margin: 0;
-  color: var(--muted);
-  font-size: 15px;
-  line-height: 1.85;
-  text-wrap: pretty;
-}
-.home-revision .home-entry-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  margin-top: 24px;
-}
-.home-revision .home-entry-actions > .btn {
-  min-height: 44px;
-  padding: 10px 14px;
-  font-size: 14px;
-  gap: 7px;
-}
-.home-revision .home-entry-actions > .btn-secondary {
-  color: var(--primary);
-  background: var(--panel);
-  border-color: var(--primary-border);
-}
-.home-revision .home-entry-actions > .btn-secondary:hover { background: var(--accent); }
-.home-revision .home-directory-jump {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  border: 0;
-  background: none;
-  color: var(--primary);
-  font-size: 13px;
-  line-height: 1.7;
-  padding: 6px 0;
-  margin-top: 14px;
-}
-.home-revision .home-directory-jump > svg { transition: transform .2s; }
-.home-revision .home-directory-jump:hover > svg { transform: translateY(3px); }
-
-/* The book is an illustration, so it has a bounded size independent of the article. */
-.home-v1 .guide-cover-scene {
-  position: relative;
-  inset: auto;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 360px;
-  height: 100%;
-  padding: 16px;
-  margin: 0;
-  opacity: 1;
-  border-radius: 20px;
-  background: var(--primary-wash);
-}
-.home-v1 .guide-book {
-  width: 234px;
-  height: 318px;
-  transform: rotateY(-9deg) rotateZ(5deg);
-}
-.home-v1 .guide-book-face { padding: 30px 25px 24px 30px; background: var(--heading); color: white; }
-.home-v1 .guide-book-name { font-size: 27px; line-height: 1.5; }
-.home-v1 .guide-cover-diagram { height: 130px; color: #a6b7ff; }
-.home-v1 .guide-book-bottom > span { font-size: 11px; }
-.home-v1 .guide-book-bottom > small { font-size: 10px; color: #c2ceea; }
 
 /* Four goals are parallel statements, without an extra selection interaction. */
 .home-revision .home-aim-strip {
@@ -172,38 +79,19 @@
 .home-revision .chapter-index-cards .chapter-available:hover { border-color: var(--primary-border); }
 
 @container canvas (max-width: 68rem) {
-  .home-revision :is(.home-split-hero, .home-book-hero) { gap: 24px; grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr); }
-  .home-revision .home-hero-message h1 { font-size: 30px; }
-  .home-revision .home-entry-actions > .btn { font-size: 13px; padding-inline: 11px; }
   .home-revision .chapter-index-rows .home-chapter-title { display: block; }
   .home-revision .chapter-index-rows .home-chapter-title > p { margin-top: 4px; }
 }
-@container canvas (max-width: 53rem) {
+/* Slightly wider than legacy 53/35rem so density UI zoom does not flip column counts. */
+@container canvas (max-width: 56rem) {
   .home-revision.guide-home { padding-inline: 28px; }
-  .home-v2 .home-split-hero { min-height: 0; }
-  .home-revision .home-hero-message { padding: 0; }
-  .home-revision :is(.home-split-hero, .home-book-hero) { grid-template-columns: 1fr; gap: 24px; }
-  .home-revision .home-hero-message h1 { font-size: clamp(28px, 4.4cqi, 38px); }
-  .home-revision .home-hero-message > p { max-width: 40em; }
-  .home-revision .home-guide-preview { max-width: 640px; width: 100%; margin-inline: auto; }
   .home-revision .home-aim-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 0; }
   .home-revision .home-aim-strip > li:nth-child(3) { padding-left: 0; }
   .home-revision .home-aim-strip > li:nth-child(3)::before { display: none; }
   .home-revision .chapter-index-cards > ol { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .home-v1 .guide-cover-scene { min-height: 300px; }
-  .home-v1 .home-book-hero { min-height: 0; }
-  .home-v1 .guide-book { width: 198px; height: 270px; }
-  .home-v1 .guide-book-name { font-size: 23px; }
-  .home-v1 .guide-cover-diagram { height: 100px; }
 }
-@container canvas (max-width: 35rem) {
+@container canvas (max-width: 40rem) {
   .home-revision.guide-home { padding: 26px 18px 40px; }
-  .home-v2 .home-split-hero { padding: 0; border: 0; border-radius: 0; background: transparent; }
-  .home-revision .home-hero-message h1 { font-size: clamp(25px, 7.2cqi, 32px); margin-bottom: 16px; }
-  .home-revision .home-hero-message > p { font-size: 14px; line-height: 1.85; }
-  .home-revision .home-entry-actions { margin-top: 20px; gap: 8px; }
-  .home-revision .home-entry-actions > .btn { font-size: 13px; min-height: 44px; padding-inline: 12px; }
-  .home-revision .home-directory-jump { margin-top: 10px; }
   .home-revision .home-aim-strip { margin-top: 24px; padding-block: 20px; }
   .home-revision .home-aim-strip > li { padding: 0 12px; }
   .home-revision .home-aim-strip strong { font-size: 14px; }
@@ -217,16 +105,4 @@
 /* A short browser window gets a compact illustration, without shrinking the body text. */
 @media (max-height: 700px) and (min-width: 1100px) {
   .home-revision.guide-home { padding-top: 24px; }
-  .home-v2 .home-split-hero { min-height: 0; }
-  .home-revision .home-hero-message h1 { font-size: 30px; margin-bottom: 14px; }
-  .home-revision .home-hero-message > p { font-size: 14px; line-height: 1.8; }
-  .home-revision .home-entry-actions { margin-top: 18px; }
-  .home-revision .home-directory-jump { margin-top: 8px; }
-  .home-v1 .guide-cover-scene { min-height: 320px; }
-  .home-v1 .home-book-hero { min-height: 320px; }
-  .home-v1 .guide-book { width: 210px; height: 282px; }
-  .home-v1 .guide-book-name { font-size: 24px; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .home-revision .home-directory-jump > svg { transition: none; }
 }

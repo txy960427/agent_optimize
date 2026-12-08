@@ -11,6 +11,7 @@ export type HistoryEntry = {
   text: string;
 };
 export function promptSections(text: unknown): PromptSection[];
+export function systemPromptText(input: unknown): string;
 export function systemSections(input: unknown): PromptSection[];
 export function toolCatalog(input: unknown): ToolDefinition[];
 export function definitionFor(

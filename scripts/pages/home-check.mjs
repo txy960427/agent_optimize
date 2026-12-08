@@ -60,7 +60,7 @@ try {
     await page.waitForTimeout(160);
     assert(!await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), 'Page overflow at ' + width);
     const columns = await page.locator('.chapter-index-cards > ol').evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length);
-    assert.equal(columns, width <= 560 ? 1 : width <= 848 ? 2 : 3, 'Chapter card column count at ' + width);
+    assert.equal(columns, width <= 560 ? 1 : width <= 900 ? 2 : 3, 'Chapter card column count at ' + width);
     const actions = await page.locator('.atlas-actions').boundingBox();
     assert(actions.y + actions.height <= page.viewportSize().height,'Homepage entries below fold at '+width);
     await page.locator('#chapters').scrollIntoViewIfNeeded();

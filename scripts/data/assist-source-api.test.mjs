@@ -30,6 +30,9 @@ for (const [name, judge] of [["D2", service.judgeDecisionInput], ["H4", service.
       assert.equal(response.ok,true);
       assert.equal(response.citationContext?.state,invalid?"needs_review":"ready");
       assert.equal(response.value.references.length,1);
+      assert.equal(typeof response.prompt?.system, "string");
+      assert.equal(typeof response.prompt?.user, "string");
+      assert.match(response.prompt.user, /打开配置/);
       assert.ok(response.timings.prepareMs>=0);
       assert.ok(response.timings.modelMs>=0);
       assert.ok(response.timings.validationMs>=0);
@@ -50,5 +53,8 @@ for (const [kind, fn, input] of [
     assert.equal(response.citationContext.state,"ready");
     assert.equal(response.citationContext.resolutions[0].candidateIndex,0);
     assert.ok(response.citationContext.sources.some(s => s.coverage === "summary"));
+    assert.equal(typeof response.prompt?.system, "string");
+    assert.equal(typeof response.prompt?.user, "string");
+    assert.match(response.prompt.user, /应打开配置/);
   });
 }

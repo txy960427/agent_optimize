@@ -13,23 +13,43 @@ const pages = [
   'apps/web/src/pages/preface/Preface.tsx',
   'apps/web/src/pages/guide/OutlineOverview.tsx',
   'apps/web/src/pages/learn/Course.tsx',
-  'apps/web/src/pages/cases/Cases.tsx',
-  'apps/web/src/pages/work/Workbench.tsx',
+  'apps/web/src/pages/cases/SessionCases.tsx',
+  'apps/web/src/pages/work/PracticeWorkbench.tsx',
+  'apps/web/src/pages/runtime/agent-lab/AgentLab.tsx',
   'apps/web/src/components/ui.tsx',
   'apps/web/src/api/realData.ts',
   'apps/web/src/styles/index.css',
 ];
 const readable = [
-  'apps/web/src/pages/work/Workbench.tsx',
+  'apps/web/src/pages/work/PracticeWorkbench.tsx',
+  'apps/web/src/pages/cases/SessionCases.tsx',
   'apps/web/src/pages/preface/Preface.tsx',
   'apps/web/src/pages/guide/ObjectMapCore.tsx',
   'apps/web/src/pages/learn/DecisionExplorer.tsx',
-  'apps/web/src/pages/preface/ArchitectureLab.tsx',
   'apps/web/src/pages/learn/Course.tsx',
+];
+const removed = [
+  'apps/web/src/pages/work/Workbench.tsx',
+  'apps/web/src/pages/work/RunTimeline.tsx',
+  'apps/web/src/pages/cases/Cases.tsx',
+  'apps/web/src/pages/home/Home.tsx',
+  'apps/web/src/pages/home/HomeV06.tsx',
+  'apps/web/src/pages/home/HomeStagePreview.tsx',
+  'apps/web/src/pages/preface/ArchitectureLab.tsx',
+  'apps/web/src/pages/runtime/lab/AgentLab.tsx',
 ];
 
 test('页面、组件、接口和样式按目录分开', async () => {
   for (const file of pages) await fs.access(path.join(root, file));
+  for (const file of removed) {
+    await assert.rejects(() => fs.access(path.join(root, file)), { code: 'ENOENT' }, `${file} 应已删除`);
+  }
+  const app = await read('apps/web/src/app/App.tsx');
+  assert.match(app, /SessionCases/);
+  assert.match(app, /PracticeWorkbench/);
+  assert.match(app, /HomeAtlas/);
+  assert.doesNotMatch(app, /pages\/cases\/Cases/);
+  assert.doesNotMatch(app, /pages\/work\/Workbench/);
   const main = await read('apps/web/src/main.tsx');
   assert.match(main, /styles\/index\.css/);
   assert.doesNotMatch(main, /home-positioning|home-focus|home-sop/);
@@ -47,7 +67,7 @@ test('宽屏布局约定放在样式入口最后，现有页面和新组件共�
   // Canonical frame: 42rem prose + 2.5rem column gap + 12.5rem rail.
   assert.match(layout, /--frame:\s*57rem/);
   assert.match(layout, /\.breakout\b/);
-  for (const page of ['.preface-page', '.real-cases', '.reading-layout.course-layout']) {
+  for (const page of ['.preface-page', '.pt-cases', '.reading-layout.course-layout']) {
     assert.match(layout, new RegExp(page.replace('.', '\\.')));
   }
   assert.match(await read('apps/web/src/styles/home-focus.css'), /\.home-revision.guide-home/);

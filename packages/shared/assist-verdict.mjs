@@ -181,6 +181,44 @@ export function formatCascadePriorJson(items = []) {
   });
 }
 
+/** 步骤一览压成一行：当前第 x/y 步 · 名称 */
+export function formatTraceStepsBrief(traceStepsJson = [], stepIndex = "", stepCount = "") {
+  if (typeof traceStepsJson === "string") {
+    const text = traceStepsJson.trim();
+    return text || "（无步骤信息）";
+  }
+  const list = Array.isArray(traceStepsJson) ? traceStepsJson : [];
+  const current =
+    list.find((step) => step?.isCurrent) ||
+    list.find((step) => Number(step?.index) === Number(stepIndex));
+  const total = Number(stepCount) || list.length || "—";
+  const index = current?.index ?? (asString(stepIndex).trim() || "—");
+  const label = asString(current?.label).trim();
+  const agent = asString(current?.agentName).trim();
+  const detail = [label, agent ? `（${agent}）` : ""].filter(Boolean).join("");
+  return detail
+    ? `当前第 ${index}/${total} 步 · ${detail}`
+    : `当前第 ${index}/${total} 步`;
+}
+
+/** 邻 Trace 名册压成一行：只说明前后还有几条，不塞 id/正文 */
+export function formatSessionNeighborsBrief(sessionNeighborsJson = []) {
+  if (typeof sessionNeighborsJson === "string") {
+    const text = sessionNeighborsJson.trim();
+    return text || "同 Session 无其他 Trace";
+  }
+  const list = Array.isArray(sessionNeighborsJson) ? sessionNeighborsJson : [];
+  if (!list.length) return "同 Session 无其他 Trace";
+  const before = list.filter((item) => item?.relative === "before").length;
+  const after = list.filter((item) => item?.relative === "after").length;
+  const parts = [];
+  if (before) parts.push(`前 ${before} 条`);
+  if (after) parts.push(`后 ${after} 条`);
+  return `同 Session 另有 ${list.length} 条 Trace${
+    parts.length ? `（${parts.join("、")}）` : ""
+  }（无正文，仅位置参考）`;
+}
+
 /** 情境公共占位符填入值。 */
 export function buildContextVars({
   sessionId = "",
@@ -194,14 +232,6 @@ export function buildContextVars({
   cascadePriorJson = [],
   criteriaText = "",
 } = {}) {
-  const steps =
-    typeof traceStepsJson === "string"
-      ? traceStepsJson
-      : JSON.stringify(traceStepsJson ?? [], null, 2);
-  const neighbors =
-    typeof sessionNeighborsJson === "string"
-      ? sessionNeighborsJson
-      : JSON.stringify(sessionNeighborsJson ?? [], null, 2);
   const prior =
     typeof cascadePriorJson === "string"
       ? cascadePriorJson
@@ -213,8 +243,8 @@ export function buildContextVars({
     stepIndex: asString(stepIndex).trim() || "—",
     stepCount: asString(stepCount).trim() || "—",
     observationName: asString(observationName).trim() || "（未记录）",
-    traceStepsJson: steps || "[]",
-    sessionNeighborsJson: neighbors || "[]",
+    traceStepsJson: formatTraceStepsBrief(traceStepsJson, stepIndex, stepCount),
+    sessionNeighborsJson: formatSessionNeighborsBrief(sessionNeighborsJson),
     cascadePriorJson: prior || "[]",
     criteriaText: asString(criteriaText).trim(),
   };
