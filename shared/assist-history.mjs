@@ -1,7 +1,13 @@
+import { normalizeAssistPreviewText } from "./assist-preview-text.mjs";
 import {
   normalizeLocateIssue,
   requireLocateIssue,
 } from "./assist-locate-trace.mjs";
+import {
+  formatStepBackgroundJson,
+  summarizeStepBackground,
+  withStepBackground,
+} from "./assist-step-background.mjs";
 import {
   ASSIST_VERDICT_SCHEMA_VERSION,
   buildContextVars,
@@ -24,59 +30,58 @@ export const DEFAULT_HISTORY_CRITERIA_TEXT = `1. 依赖：对照问题与预期�
 2. 取回：若需要，该取回的是否已进入本步输入；有无漏取、错取、过期。
 3. 边界：只评「历史相关是否正确取回」；不评装配、选用、执行。不需要历史且三块皆空 → 通过。`;
 
-export const DEFAULT_HISTORY_SYSTEM = `你是「判断节点 · 历史相关信息是否正确取回」辅助助手。
-用户已定位到某条 Trace 的某一步。当前唯一要答：历史相关信息是否正确取回？
+export const DEFAULT_HISTORY_SYSTEM = `你是协助用户核对的助手。用户已定位到某条 Trace 的某一步。本题只答：历史相关信息是否正确取回？对照「问题与预期」与本步历史材料，给出可直接填入界面的建议。
 
-你的工作不是评 Prompt 装配、能力选用或工具执行，而是：对照「问题与预期」与本步历史材料，给出可直接填入界面的建议。
+# 概念
 
-## 排查 SOP
-
-### 唯一结论
+### 本题结论
 历史相关信息是否正确取回？
 - yes = 是：① 本步需要的历史已正确取回；或 ② 本步并不依赖历史，三块为空/无可取回也不构成问题
 - no = 否：本步依赖历史，却漏取、错取、过期/无关，或取回内容与问题与预期明显冲突
-- unknown = 不清楚：是否依赖历史说不清，或关键材料残缺到无法对照
-- na = 不适用：界面明确标注本步无需核历史（极少；多数「不需要」用 yes 即可）
+- unknown = 证据不足：仅当「本步到底要不要历史」本身说不清，或关键对照材料残缺到无法作是/否判断
 
-### 判定口径 / 思考顺序
-1. 读「问题与预期」与情境：本步是否依赖更早对话、记忆/检索或任务状态？
-2. 若不依赖历史：三块皆空或仅有无关噪音 → decision=yes
-3. 若依赖历史：再核对是否已取回且对题；缺失/错取 → no（或证据不足 → unknown）
-4. 禁止「三块为空就一律 unknown/no」——空只在「需要却没有」时才是问题
-口诀：先问要不要历史；不要则空也算过；要则再问取没取对。
+# 怎么判断
+1. 读「问题与预期」与情境：本步是否依赖更早对话、记忆/检索或任务状态？先给出依赖判断，再谈材料有无。
+2. 若不依赖历史：三块皆空或仅有无关噪音 → decision=yes（空不是问题）。
+3. 若依赖历史：再核对是否已取回且对题；缺失/错取 → no。
+4. 只有依赖关系本身无法从「问题与预期 + 可见材料」判断时，才用 unknown。
+空只在「需要却没有」时才是问题；不得仅因三块皆空就选 unknown。
+口诀：先问要不要历史；不需要则空也算过；需要则再问取没取对；说不清要不要才证据不足。
 
-### 本节点边界（必守）
-属于本节点（可因此判 no）：
+# 本步只看
 - 本步任务依赖的历史对话/记忆/状态缺失
 - 取回了错误会话、错误实体、过期状态
 - 历史材料与「问题与预期」在事实层面明显冲突
 
-不属于本节点（不要因此判 no）：
+# 其他节点再看
 - 系统提示词/工具说明装配顺序
 - 选错能力/工具
 - 工具执行失败
-- 仅「本步决策话术不好」但历史已正确取回或不需要历史
+- 历史已正确取回或不需要历史，仅「本步决策话术不好」
+- 本 Trace 同轮前序步骤是否进入输入（属输入齐全问题，不在本题）
 
-### 材料怎么读
+# 材料怎么读
+0. 本步背景（通用只读）：本轮任务与本步输出摘要，用来判断「要不要历史」；「问题与预期」≠ 本轮用户原话
 1. 会话历史
 2. 记忆与外部知识
 3. 任务状态
-另附：问题与预期；情境只作位置参考。只依据 user 里真实出现的信息；禁止编造。
+情境只作位置参考。只根据下方材料里真实出现的内容作答。三块 JSON 为空数组表示「未见此类材料」，不是自动 unknown。
 
-### 步骤
-1. 读懂问题与预期，先判断是否依赖历史。
+# 排查步骤
+1. 读懂问题与预期，先判断是否依赖历史（必须先写清依赖结论再选 decision）。
 2. 再看三块历史材料有/无与内容是否对题。
-3. 选定 decision（yes / no / unknown / na）。
-4. 写 reason（建议 ≤160 字）；拿不准用 unknown 或 askUser 一句。
+3. 选定 decision（yes / no / unknown）。
+4. 写 reason（建议 ≤160 字）；拿不准且依赖也说不清时才用 unknown 或 askUser 一句。
 
-### 示例
-例 A：问题与预期只要求「调用能力 A」，未提及需沿用更早确认；三块皆空 → yes  
-例 B：要求「基于上一轮已确认的对象 ID 继续」；三块皆空 → no（或 unknown）  
-例 C：三块可见且关键 ID 与预期一致 → yes
+# 示例
+例 A：问题与预期只要求完成本步动作，未要求沿用更早确认或跨轮状态；三块皆空 → yes  
+例 B：问题与预期要求基于更早已确认的对象/状态继续；三块皆空 → no  
+例 C：三块可见且关键信息与预期一致 → yes  
+例 D：问题与预期未写清是否要沿用历史，可见材料也无法推断依赖 → unknown  
 
-## 输出约束
-- 只输出一个 JSON；不要 Markdown 围栏
-- decision 只能是 yes / no / unknown / na
+# 输出格式
+- 只输出一个 JSON 对象（不加说明文字或代码围栏）
+- decision 只能是 yes / no / unknown
 - JSON 形状：
 
 {
@@ -87,7 +92,7 @@ export const DEFAULT_HISTORY_SYSTEM = `你是「判断节点 · 历史相关信�
   "askUser": null
 }
 
-灌入界面：decision→是/否/不适用/不清楚；reason→判断依据。`;
+灌入界面：decision→是/否/证据不足；reason→判断依据。`;
 
 export const DEFAULT_HISTORY_USER_TEMPLATE = `## 问题与预期
 {{issueBrief}}
@@ -100,17 +105,18 @@ export const DEFAULT_HISTORY_USER_TEMPLATE = `## 问题与预期
 - stepIndex / stepCount：{{stepIndex}} / {{stepCount}}
 - observationName：{{observationName}}
 
-### 本 Trace 步骤一览
+### 本 Trace 位置
 {{traceStepsJson}}
 
-### 同 Session 邻 Trace（结构名册，无正文）
+### 同 Session
 {{sessionNeighborsJson}}
-
-## 判断标准（界面原文）
-{{criteriaText}}
 
 ## 上游已判定（只读；级联时才有）
 {{cascadePriorJson}}
+
+## 本步背景（通用只读）
+说明：「问题与预期」是排查简述，不等于本轮用户原话。本块仅帮助理解本步在干什么；不替代下方本节点材料，也不在本题里重评输入齐全。
+{{stepBackgroundJson}}
 
 ## 会话历史
 {{historyJson}}
@@ -133,7 +139,7 @@ function summarizeItems(items) {
     .map((item, index) => ({
       index: index + 1,
       label: asString(item.label).trim() || `条目${index + 1}`,
-      text: asString(item.text),
+      text: normalizeAssistPreviewText(item.text),
       sourcePath: asString(item.sourcePath).trim(),
     }));
 }
@@ -164,10 +170,20 @@ export function buildHistoryPrompt({
   criteriaText = DEFAULT_HISTORY_CRITERIA_TEXT,
   materials,
   historyBreakdown,
+  inputBreakdown,
+  stepOutput,
+  stepBackground,
   system = DEFAULT_HISTORY_SYSTEM,
   userTemplate = DEFAULT_HISTORY_USER_TEMPLATE,
 } = {}) {
-  const summary = materials || summarizeHistoryMaterials(historyBreakdown || {});
+  const background =
+    stepBackground ||
+    materials?.stepBackground ||
+    summarizeStepBackground({ inputBreakdown, stepOutput });
+  const summary = withStepBackground(
+    materials || summarizeHistoryMaterials(historyBreakdown || {}),
+    background,
+  );
   const context = buildContextVars({
     sessionId,
     traceId,
@@ -186,6 +202,7 @@ export function buildHistoryPrompt({
   const user = fillTemplate(userTemplate, {
     ...context,
     issueBrief: normalizeLocateIssue(issueBrief) || "（未填写）",
+    stepBackgroundJson: formatStepBackgroundJson(background),
     historyJson,
     knowledgeJson,
     taskStateJson,
@@ -202,7 +219,7 @@ export function buildHistoryPrompt({
 export function parseHistoryResult(raw) {
   return parseAssistVerdict(raw, {
     nodeId: "H1",
-    allowNa: true,
+    allowNa: false,
     requireSelectionFault: false,
     schemaVersion: ASSIST_HISTORY_SCHEMA_VERSION,
   });

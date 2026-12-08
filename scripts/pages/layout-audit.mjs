@@ -28,7 +28,12 @@ for (const size of [{width:1920,height:1080},{width:1440,height:900},{width:1366
         const r = el.getBoundingClientRect(), s = getComputedStyle(el);
         return { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height), bottom: Math.round(r.bottom), display: s.display, visibility: s.visibility, transform: s.transform, font: s.fontSize, color: s.color, background: s.backgroundColor };
       };
+      const root = getComputedStyle(document.documentElement);
       return { overflow: document.documentElement.scrollWidth > innerWidth + 1,
+        densityTier: root.getPropertyValue('--density-tier').trim(),
+        densityMasterMax: root.getPropertyValue('--density-master-max').trim(),
+        densityPagePad: root.getPropertyValue('--density-page-pad').trim(),
+        densityUiZoom: root.getPropertyValue('--density-ui-zoom').trim(),
         header: box('.site-header'), sidebar: box('.app-sidebar'), main: box('#main'),
         hero: box('.atlas-hero'), copy: box('.atlas-message'),
         actions: box('.atlas-actions'), jump: box('.atlas-catalog-jump'),
@@ -36,6 +41,7 @@ for (const size of [{width:1920,height:1080},{width:1440,height:900},{width:1366
         prose: box('#internal > p'), table: box('#internal .preface-table-region'),
         title: box('.reading-header h1'), breadcrumb: box('.reading-header > .breadcrumb'),
         lead: box('.reading-header .reading-lead'),
+        readingLayout: box('.reading-layout.course-layout, .outline-overview.reading-page'),
       };
     });
     reports.push({name, ...size, ...metrics});
@@ -68,13 +74,73 @@ if (process.argv.includes('--verify')) {
     if (['preface','course','outline','decision'].includes(report.name)) {
       assert(Math.abs(report.title.x - report.breadcrumb.x) <= 1, `${key}: title and breadcrumb misaligned`);
       assert(Math.abs(report.title.x - report.lead.x) <= 1, `${key}: title and lead misaligned`);
-      assert(report.lead.width <= 700, `${key}: prose line length beyond measure: ${report.lead.width}`);
+      // 章节阅读版心约 68 汉字（1088px）；允许 1px 测量误差。
+      assert(report.lead.width <= 1089, `${key}: prose line length beyond measure: ${report.lead.width}`);
     }
     // 阅读与实操页桌面目录常显（224–240px）；唯一首页与小屏一律折叠。
     if (report.width >= 1100 && !['home'].includes(report.name)) {
       assert(report.sidebar.width >= 224 && report.sidebar.width <= 240, `${key}: desktop reading/practice sidebar width`);
     } else assert(report.sidebar.visibility === 'hidden', `${key}: sidebar occupies home or small screen`);
+    // 密度四档令牌随视口自动切换。
+    if (report.width >= 1600) assert.equal(report.densityTier, 'XL', `${key}: expected density tier XL`);
+    else if (report.width >= 1100) assert.equal(report.densityTier, 'L', `${key}: expected density tier L`);
+    else if (report.width >= 760) assert.equal(report.densityTier, 'M', `${key}: expected density tier M`);
+    else assert.equal(report.densityTier, 'S', `${key}: expected density tier S`);
+    if (report.width >= 1600 || (report.width >= 1440 && report.width < 1600)) {
+      assert.equal(report.densityUiZoom, '1', `${key}: comfort widths keep UI zoom 1`);
+    } else if (report.width >= 1100) {
+      assert.equal(report.densityUiZoom, '0.92', `${key}: narrow L should use UI zoom 0.92`);
+    } else if (report.width >= 760) {
+      assert.equal(report.densityUiZoom, '0.9', `${key}: M should use UI zoom 0.9`);
+    } else {
+      assert.equal(report.densityUiZoom, '0.88', `${key}: S should use UI zoom 0.88`);
+    }
   }
+  // 会话详情：笔记本 L 档双栏且左栏不超过 master-max；≤900 单列。
+  async function openFirstSession() {
+    await page.goto('http://127.0.0.1:4173/#/cases');
+    await page.locator('#main').waitFor();
+    const row = page.locator('.pt-session-row').first();
+    await row.waitFor({ timeout: 120000 });
+    await row.click();
+    await page.locator('.pt-session-detail').waitFor({ timeout: 120000 });
+  }
+  for (const size of [{ width: 1366, height: 768, expectColumns: 2, maxMaster: 300 }, { width: 1440, height: 900, expectColumns: 2, maxMaster: 300 }, { width: 900, height: 700, expectColumns: 1 }, { width: 1920, height: 1080, expectColumns: 2, maxMaster: 380 }]) {
+    await page.setViewportSize({ width: size.width, height: size.height });
+    await openFirstSession();
+    const detail = await page.evaluate(() => {
+      const grid = document.querySelector('.pt-session-detail');
+      const turns = document.querySelector('.pt-turns');
+      if (!grid || !turns) return null;
+      const style = getComputedStyle(grid);
+      const root = getComputedStyle(document.documentElement);
+      return {
+        columns: style.gridTemplateColumns.trim().split(/\s+/).filter(Boolean).length,
+        turnsWidth: Math.round(turns.getBoundingClientRect().width),
+        masterMax: root.getPropertyValue('--density-master-max').trim(),
+        tier: root.getPropertyValue('--density-tier').trim(),
+        overflow: document.documentElement.scrollWidth > innerWidth + 1,
+        readLead: getComputedStyle(document.querySelector('.reading-layout.course-layout') || document.documentElement).getPropertyValue('--read-lead').trim(),
+      };
+    });
+    assert(detail, `session detail missing at ${size.width}`);
+    assert(!detail.overflow, `session detail overflow at ${size.width}`);
+    assert.equal(detail.columns, size.expectColumns, `session detail columns at ${size.width}: got ${detail.columns}`);
+    if (size.maxMaster != null) {
+      assert.equal(detail.masterMax, `${size.maxMaster}px`, `master-max token at ${size.width}`);
+      assert(detail.turnsWidth <= size.maxMaster + 1, `left column ${detail.turnsWidth}px exceeds master-max ${size.maxMaster} at ${size.width}`);
+    }
+  }
+  // 阅读 lead：L 档 80px，XL 档 152px（在课程页测量）。
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.goto('http://127.0.0.1:4173/#/learn/context');
+  await page.locator('.reading-layout.course-layout').waitFor();
+  const leadL = await page.evaluate(() => getComputedStyle(document.querySelector('.reading-layout.course-layout')).getPropertyValue('--read-lead').trim());
+  assert.equal(leadL, '80px', `reading lead on L should be 80px, got ${leadL}`);
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.waitForTimeout(100);
+  const leadXL = await page.evaluate(() => getComputedStyle(document.querySelector('.reading-layout.course-layout')).getPropertyValue('--read-lead').trim());
+  assert.equal(leadXL, '152px', `reading lead on XL should be 152px, got ${leadXL}`);
   await page.setViewportSize({width:390,height:844});
   await page.goto('http://127.0.0.1:4173/#/preface?section=chapter-guide');
   const table=page.getByRole('region',{name:'章节导读表，可横向滚动'});
@@ -139,35 +205,39 @@ if (process.argv.includes('--verify')) {
     const {newInvestigation}=await vite.ssrLoadModule('/src/domain/data.ts');
     investigation=newInvestigation('57c4084a5554aa917049a6be681df62a',[],'目录检查：保留当前排查记录','目录开关不改变输入');
   } finally { await vite.close(); }
-  const workspace=await browser.newPage({reducedMotion:'reduce',storageState:{cookies:[],origins:[{
-    origin:'http://127.0.0.1:4173',
-    localStorage:[{name:'agent-tuning-real-export-v1',value:JSON.stringify({investigations:[investigation],selectedObject:'system',returnTo:'/work/'+investigation.id,positions:{}})}],
-  }]}});
+  const workspaceContext=await browser.newContext({reducedMotion:'reduce'});
+  await workspaceContext.addInitScript(({investigation})=>{
+    window.__AGENT_TUNING_SEED_INVESTIGATIONS__=[investigation];
+    localStorage.setItem('agent-tuning-data-source','export');
+  },{investigation});
+  const workspace=await workspaceContext.newPage();
   try {
   for(const width of [1440,390]) {
     await workspace.setViewportSize({width,height:width===1440?900:844});
     for(const name of ['work','findings']) {
       await workspace.goto(`http://127.0.0.1:4173/#/${name}/${investigation.id}`,{waitUntil:'networkidle'});
-      await workspace.locator(name==='work'?'main.pt-work,main.real-workspace':'main.real-findings').waitFor();
-      assert.equal(await workspace.locator('.not-found').count(),0,'Stored investigation did not load');
+      // 结案入口仍走 PracticeWorkbench：早期 stage 渲染 TraceTimeline（pt-work），不保证 real-findings。
+      const workspaceMain=workspace.locator('main.pt-work, main.real-workspace, main.real-findings');
+      await workspaceMain.waitFor({timeout:120000});
+      assert.equal(await workspace.locator('.not-found').count(),0,'Seeded investigation did not load');
       // 实操工作区目录同样固定：桌面常显、无peek抽屉。
       const pinned=await workspace.locator('.app-sidebar').evaluate(el=>getComputedStyle(el).visibility);
       assert.equal(pinned,width>=1100?'visible':'hidden','Workspace directory must stay pinned on desktop');
       assert.equal(await workspace.locator('.navigation-peek').count(),0,'Workspace must not use the peek drawer');
-      const recordBefore=await workspace.evaluate(()=>JSON.parse(localStorage.getItem('agent-tuning-real-export-v1')).investigations[0]);
-      assert.equal(recordBefore.id,investigation.id,'Active record is missing');
+      const recordBefore=await workspace.evaluate(()=>window.__AGENT_TUNING_INVESTIGATIONS__?.[0]);
+      assert.equal(recordBefore?.id,investigation.id,'Active record is missing');
       if(width>=1100){
         await workspace.locator('.app-sidebar').getByRole('link',{name:'调优定位实操—langfuse',exact:true}).click();
         await workspace.locator('main.pt-cases').waitFor();
         await workspace.goBack();
-        await workspace.locator(name==='work'?'main.pt-work,main.real-workspace':'main.real-findings').waitFor();
+        await workspaceMain.waitFor({timeout:120000});
       }
-      const recordAfter=await workspace.evaluate(()=>JSON.parse(localStorage.getItem('agent-tuning-real-export-v1')).investigations[0]);
+      const recordAfter=await workspace.evaluate(()=>window.__AGENT_TUNING_INVESTIGATIONS__?.[0]);
       assert.deepEqual(recordAfter,recordBefore,'Directory navigation changed the actual investigation record');
       if(width===1440)await workspace.screenshot({path:path.join(output,name+'-directory-pinned.png')});
     }
   }
-  } finally { await workspace.close(); }
+  } finally { await workspaceContext.close(); }
   const colors = await page.evaluate(()=>{
     const s=getComputedStyle(document.documentElement);
     return Object.fromEntries(['primary','panel','ink','muted','teal-ink','teal-wash','amber-ink','amber-wash'].map(key=>[key,s.getPropertyValue('--'+key).trim()]));
@@ -182,7 +252,7 @@ if (process.argv.includes('--verify')) {
   const contrast = (a,b) => {const x=luminance(colors[a]),y=luminance(colors[b]);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05)};
   const contrasts=Object.fromEntries([['primary','panel'],['ink','panel'],['muted','panel'],['teal-ink','teal-wash'],['amber-ink','amber-wash']].map(([a,b])=>[a+'/'+b,+contrast(a,b).toFixed(2)]));
   for(const [name,ratio] of Object.entries(contrasts)) assert(ratio>=4.5,`${name}: contrast ${ratio}`);
-  const result={passed:true,viewports:reports.length/pages.length,pages:pages.map(([name])=>name),desktopHeroesFit:true,entriesAboveFold:true,readingTableAlignment:true,keyboardTableScroll:true,drawerFocusAndResize:true,homeDefaultCollapsed:true,practiceDirectoryPinned:true,overlayWithoutCanvasShift:true,readingAndBackNavigation:true,actualInvestigationPreserved:true,contrasts};
+  const result={passed:true,viewports:reports.length/pages.length,pages:pages.map(([name])=>name),desktopHeroesFit:true,entriesAboveFold:true,readingTableAlignment:true,keyboardTableScroll:true,drawerFocusAndResize:true,homeDefaultCollapsed:true,practiceDirectoryPinned:true,overlayWithoutCanvasShift:true,readingAndBackNavigation:true,actualInvestigationPreserved:true,densityTiers:true,sessionDetailDensity:true,readingLeadTiers:true,contrasts};
   await fs.writeFile(path.join(output,'result.json'),JSON.stringify(result,null,2));
   console.log(JSON.stringify(result,null,2));
 } else console.log(`Recorded ${reports.length} page/viewports in ${output}`);

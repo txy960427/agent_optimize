@@ -65,6 +65,9 @@ export {
   requireLocateIssue,
 } from "./assist-locate-trace.mjs";
 
+/** 解开嵌套 JSON 字符串造成的多余转义；不截断。 */
+export function normalizeAssistPreviewText(value: unknown): string;
+
 export function summarizeStepsForAssist(
   steps?: Array<Partial<AssistStepSummary> & { positionKey?: string }>,
   limit?: number,

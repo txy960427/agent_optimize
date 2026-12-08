@@ -6,6 +6,7 @@ import {
   DEFAULT_LOCATE_STEP_SYSTEM,
   DEFAULT_LOCATE_STEP_USER_TEMPLATE,
   buildLocateStepPrompt,
+  normalizeAssistPreviewText,
   parseLocateStepResult,
   readAssistIssue,
   readLocateStepPromptConfig,
@@ -65,10 +66,13 @@ test("步骤摘要保留 index/positionKey，并截断过长文本", () => {
   assert.ok(summary[0].textPreview.length < 220);
 });
 
-test("提示词替换占位符，且 System 含三种入口", () => {
-  assert.match(DEFAULT_LOCATE_STEP_SYSTEM, /关键词/);
-  assert.match(DEFAULT_LOCATE_STEP_SYSTEM, /异常状态/);
-  assert.match(DEFAULT_LOCATE_STEP_SYSTEM, /从头对比/);
+test("提示词替换占位符，且 System 含三种入口与统一标题", () => {
+  assert.match(DEFAULT_LOCATE_STEP_SYSTEM, /# 怎么判断/);
+  assert.match(DEFAULT_LOCATE_STEP_SYSTEM, /按线索找/);
+  assert.match(DEFAULT_LOCATE_STEP_SYSTEM, /从报错倒查/);
+  assert.match(DEFAULT_LOCATE_STEP_SYSTEM, /从头逐步比/);
+  assert.match(DEFAULT_LOCATE_STEP_SYSTEM, /跟着错的步骤/);
+  assert.equal(/# 定位入口|# 方向规则/.test(DEFAULT_LOCATE_STEP_SYSTEM), false);
   assert.match(DEFAULT_LOCATE_STEP_USER_TEMPLATE, /\{\{issue\}\}/);
   assert.match(DEFAULT_LOCATE_STEP_USER_TEMPLATE, /\{\{steps_summary_json\}\}/);
   const prompt = buildLocateStepPrompt({
@@ -80,6 +84,31 @@ test("提示词替换占位符，且 System 含三种入口", () => {
   assert.match(prompt.user, /step:b/);
   assert.match(prompt.user, /"index": 2/);
   assert.equal(prompt.system.includes("{{issue}}"), false);
+});
+
+test("摘要预览解开嵌套 JSON 字符串转义，不截断原文长度意图", () => {
+  const nested = JSON.stringify({
+    messages: [
+      {
+        content: JSON.stringify({
+          screens: [{ studyInstanceUid: "1.2.3", apps: [{ name: "Viewer" }] }],
+        }),
+      },
+    ],
+  });
+  const readable = normalizeAssistPreviewText(nested);
+  assert.match(readable, /studyInstanceUid/);
+  assert.match(readable, /Viewer/);
+  assert.equal(readable.includes("\\"), false);
+
+  const summary = summarizeStepsForAssist([
+    {
+      ...steps[0],
+      handoffPreview: nested,
+    },
+  ]);
+  assert.match(summary[0].handoffPreview, /studyInstanceUid|Viewer|screens/);
+  assert.equal(summary[0].handoffPreview.includes("\\"), false);
 });
 
 test("合法结果可聚焦；askUser 时不聚焦", () => {

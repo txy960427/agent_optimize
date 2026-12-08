@@ -53,11 +53,20 @@ for (const [nodeId, name] of nodes) {
     assert.equal(judged.value.reason, verdict.reason);
     assert.equal(judged.value.selectionFault, null);
     assert.equal(judged.value.askUser, null);
-    for (const text of ["session-contract", "trace-contract", "配置助手", "trace-before", "缺少必要约束", longText]) {
+    for (const text of ["session-contract", "trace-contract", "缺少必要约束", longText]) {
       assert.ok(captured.user.includes(text), `${nodeId} 未保留 ${text.slice(0, 25)}`);
     }
-    assert.match(captured.system, /## 排查 SOP/);
+    assert.match(captured.user, /当前第 3\/|本 Trace 位置/);
+    assert.match(captured.user, /同 Session/);
+    assert.doesNotMatch(captured.user, /## 判断标准/);
+    assert.match(captured.system, /# 排查步骤|# 概念/);
     assert.doesNotMatch(captured.user, /\{\{\w+\}\}/);
+    if (nodeId === "D1") {
+      assert.doesNotMatch(captured.user, /## 本步背景（通用只读）/);
+    } else {
+      assert.match(captured.user, /## 本步背景（通用只读）/);
+      assert.match(captured.system, /本步背景（通用只读）/);
+    }
   });
 
   test(`${nodeId} 单点配置可供级联读取，且覆盖实际 system/user`, async () => {
@@ -78,9 +87,9 @@ for (const [nodeId, name] of nodes) {
       config, ...context, materials: {}, ...override,
       chat: async (_config, prompt) => {
         assert.ok(prompt.system.startsWith(override.system));
-        assert.match(prompt.system, /## 来源引用协议/);
+        assert.match(prompt.system, /# 来源引用说明/);
         assert.ok(prompt.user.includes(context.issueBrief));
-        assert.ok(prompt.user.includes("trace-before"));
+        assert.match(prompt.user, /同 Session|trace-before/);
         assert.ok(prompt.user.includes("缺少必要约束"));
         return { mock: false, text: JSON.stringify({ decision: "unknown", reason: "需补充材料" }) };
       },
@@ -96,7 +105,10 @@ for (const [nodeId, name] of nodes) {
     assert.equal(form.applied, false);
     assert.equal(form.draft ?? form.gateDraft, "");
     assert.match(form.note ?? form.gateNote, /请补充运行记录/);
-    assert.equal(parse({ decision: "na", reason: "不适用" }).ok, !["D1", "D2"].includes(nodeId));
+    assert.equal(
+      parse({ decision: "na", reason: "不适用" }).ok,
+      !["D1", "D2", "H1", "H2", "E1"].includes(nodeId),
+    );
   });
 }
 

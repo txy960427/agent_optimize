@@ -146,23 +146,25 @@ try {
     assert.equal(run.status, "paused");
     assert.equal(run.findings.length, 0);
   });
-  test("引用失效时暂停级联，不落候选、不写入主线程答案，保留理由与详情", () => {
-    const detail = { source: "api", parsed: {decision:"yes"}, citationContext: {
+  test("引用待核实仍按模型结论推进；no 走 Harness，详情保留", () => {
+    const detail = { source: "api", parsed: {decision:"no"}, citationContext: {
       version:1, requestId:"r", snapshotId:"s", mode:"short_quote", state:"needs_review",
       sources:[], resolutions:[], groups:[{state:"needs_review"}],
     } };
     const run = applyCascadeVerdict(createCascadeRun(), {
-      threadId:"main",nodeId:"D1",decision:"yes",reason:"输入齐全",detail,
+      threadId:"main",nodeId:"D1",decision:"no",reason:"标签不一致",detail,
     });
-    assert.equal(run.status,"paused");
-    assert.deepEqual(run.answers,{});
+    assert.equal(run.steps[0].decision, "no");
+    assert.equal(run.answers.D1, "no");
+    assert.equal(cascadeActiveWork(run)?.nodeId, "H1");
     assert.deepEqual(run.findings,[]);
-    assert.match(run.steps[0].reason,/依据待核实/);
+    assert.equal(run.steps[0].reason, "标签不一致");
     assert.deepEqual(run.steps[0].detail,detail);
   });
-  test("旧 API 缺少来源上下文时停止自动推进；unknown 不自动写入未经核实的答案", () => {
+  test("旧 API 缺来源上下文仍按结论推进；unknown 本身暂停且不落答案", () => {
     const legacy=applyCascadeVerdict(createCascadeRun(),{threadId:"main",nodeId:"D1",decision:"yes",reason:"旧版结果",detail:{source:"api",parsed:{version:2,decision:"yes"}}});
-    assert.equal(legacy.status,"paused");assert.deepEqual(legacy.answers,{});
+    assert.equal(legacy.answers.D1,"yes");
+    assert.equal(cascadeActiveWork(legacy)?.nodeId,"E1");
     const unknown=applyCascadeVerdict(createCascadeRun(),{threadId:"main",nodeId:"D1",decision:"unknown",reason:"材料不足",detail:{source:"api",citationContext:{version:1,requestId:"r",snapshotId:"s",mode:"short_quote",state:"pending",sources:[],resolutions:[],groups:[{state:"pending"}]}}});
     assert.equal(unknown.status,"paused");assert.deepEqual(unknown.answers,{});
   });

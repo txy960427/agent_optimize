@@ -6,16 +6,13 @@ import { Button, Empty } from "../../components/ui";
 import { PracticeDecision } from "./PracticeDecision";
 import { TraceTimeline } from "./TraceTimeline";
 import { DataSourceSwitch } from "../../app/DataSourceSwitch";
-import { PracticeHistory } from "./PracticeDrawer";
 
 type Props = {
   inv: Investigation;
   update: (patch: Partial<Investigation>) => void;
   go: (path: string) => void;
   onLearn: (course: string) => void;
-  saved: "saved" | "saving" | "error";
   notify: (message: string) => void;
-  investigations?: Investigation[];
   /** 从 /findings 进入时自动打开结案弹窗 */
   autoSettleOpen?: boolean;
 };
@@ -40,7 +37,7 @@ export function Workbench(props: Props) {
       </main>
     );
 
-  const { inv, update, go, saved } = props;
+  const { inv, update, go } = props;
   const stale =
     !!inv.sourceFingerprint &&
     inv.sourceFingerprint !== trace.source.fingerprint;
@@ -49,7 +46,6 @@ export function Workbench(props: Props) {
       <TraceTimeline
         {...props}
         trace={trace}
-        investigations={props.investigations ?? [inv]}
       />
     );
 
@@ -77,19 +73,8 @@ export function Workbench(props: Props) {
         </button>
         <span>/</span>
         <strong className="current">优化方向排查</strong>
-        <span className="pt-save-state">
-          {saved === "error"
-            ? "保存失败"
-            : saved === "saving"
-              ? "保存中…"
-              : "已保存到本机"}
-        </span>
         <div className="pt-title-tools">
           <DataSourceSwitch />
-          <PracticeHistory
-            investigations={props.investigations ?? [inv]}
-            onResume={(id) => go(`/work/${id}`)}
-          />
         </div>
       </nav>
       <PracticeDecision

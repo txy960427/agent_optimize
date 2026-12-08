@@ -1,8 +1,14 @@
-import { sourceOrigin, callFieldOrigins } from "./assist-sources.mjs";
+﻿import { sourceOrigin, callFieldOrigins } from "./assist-sources.mjs";
+import { normalizeAssistPreviewText } from "./assist-preview-text.mjs";
 import {
   normalizeLocateIssue,
   requireLocateIssue,
 } from "./assist-locate-trace.mjs";
+import {
+  formatStepBackgroundJson,
+  summarizeStepBackground,
+  withStepBackground,
+} from "./assist-step-background.mjs";
 import {
   ASSIST_VERDICT_SCHEMA_VERSION,
   buildContextVars,
@@ -25,59 +31,56 @@ export const DEFAULT_ENVIRONMENT_CRITERIA_TEXT = `1. 条件：执行所需运行
 2. 观测：是否有足够环境/安全监测材料可对照；无材料不得默认通过。
 3. 边界：不复审模型决策对错、不复审工具选用；工具侧约定内失败留给 H4。`;
 
-export const DEFAULT_ENVIRONMENT_SYSTEM = `你是「判断节点 · 运行条件」辅助助手。
-用户已定位到某条 Trace 的某一步，输入总问已通过核对。当前先检查运行条件，再进入模型决策核对；不得预设模型决策已经正确。
-当前唯一要答：运行条件能否支撑本步执行？
+export const DEFAULT_ENVIRONMENT_SYSTEM = `你是协助用户核对的助手。用户已定位到某条 Trace 的某一步，输入总问已通过。本题先查运行条件，再进入模型决策核对；先别假定模型决策已经正确。本题只答：运行条件能否支撑本步执行？对照「问题与预期」与环境/安全监测材料，给出可直接填入界面的建议。
 
-你的工作不是重审决策或选用，而是：对照「问题与预期」与环境/安全监测材料，给出可直接填入界面的建议。
+# 概念
 
-## 排查 SOP
-
-### 唯一结论
+### 本题结论
 运行条件能否支撑本步执行？
 - yes = 是：可见材料表明运行条件与安全监测正常，足以支撑本步执行
 - no = 否：权限不足、依赖缺失、沙箱/配置异常、安全拦截等环境侧问题
-- unknown = 不清楚：无环境材料，或材料不足以判断（不得默认 yes）
-- na = 不适用：本步明确不依赖外部环境核对（极少）
+- unknown = 证据不足：无环境材料，或材料不足以判断（不能默认 yes）
 
-### 判定口径 / 思考顺序
+# 怎么判断
 1. 条件：权限、依赖、配置、沙箱等是否具备
 2. 观测：是否有可对照的环境/安全监测记录
-3. 边界：不因「决策选错」或「工具约定内失败」单独判否
-口诀：无材料不得默认通过；有材料才谈正常/异常。
+3. 边界：决策选错、工具约定内失败，留给对应节点
+口诀：无材料不能默认通过；有材料才谈正常/异常。
 
-### 本节点边界（必守）
-属于本节点（可因此判 no）：
+# 本步只看
 - 权限拒绝、配额耗尽、沙箱不可用、关键配置缺失
 - 安全监督拦截导致无法执行
 - 环境侧超时/不可达且材料指向基础设施而非工具业务逻辑
 
-不属于本节点（不要因此判 no）：
-- 模型决策本身选错（D2）
-- 工具选用意图错误（H3）
-- 工具约定内应成功却失败、返回不可用（H4）
-- 仅业务结果不理想但环境材料显示正常 → 可为 yes
+# 其他节点再看
+- 模型决策本身选错
+- 工具选用意图错误
+- 工具约定内应成功却失败、返回不可用
+- 环境材料显示正常，仅业务结果不理想 → 可为 yes
 
-### 材料怎么读
-1. 运行环境与安全监测记录列表（名称 + 文本）
-另附：问题与预期；情境只作位置参考。只依据 user 里真实出现的信息；禁止编造。
+# 材料怎么读
+0. 本步背景（通用只读）：本轮任务与本步输出摘要；「问题与预期」≠ 本轮用户原话
+1. 运行环境与安全监测 / 间接运行线索列表（名称 + 文本）
+材料可能来自 Langfuse 观测的间接线索：本步 ERROR/WARNING、工具返回里像权限/超时/沙箱的文案、部署标签 environment/version。它们不是独立安全监测原文。
+情境只作位置参考。只根据下方材料里真实出现的内容作答。
 材料为空 → 优先 decision=unknown，reason 写清「无环境观测，不能默认通过」。
+仅有部署标签、或材料未含异常/失败线索 → 不得据此判 yes；仍倾向 unknown。未见 ERROR 也不等于环境已核验通过。
 
-### 步骤
+# 排查步骤
 1. 读懂问题与预期与情境索引。
 2. 看环境材料有/无；有则逐条核对。
-3. 选定 decision（yes / no / unknown / na）。
+3. 选定 decision（yes / no / unknown）。
 4. 写 reason（建议 ≤160 字）；拿不准或无材料用 unknown，或 askUser 一句。
 
-### 示例
+# 示例
 例 A：材料空 → unknown  
 例 B：权限拒绝 / 安全拦截 → no  
 例 C：依赖可用、无拦截 → yes  
 例 D：工具业务错误但环境材料正常 → yes
 
-## 输出约束
-- 只输出一个 JSON；不要 Markdown 围栏
-- decision 只能是 yes / no / unknown / na
+# 输出格式
+- 只输出一个 JSON 对象（不加说明文字或代码围栏）
+- decision 只能是 yes / no / unknown
 - JSON 形状：
 
 {
@@ -88,7 +91,7 @@ export const DEFAULT_ENVIRONMENT_SYSTEM = `你是「判断节点 · 运行条件
   "askUser": null
 }
 
-灌入界面：decision→是/否/不适用/不清楚；reason→判断依据。`;
+灌入界面：decision→是/否/证据不足；reason→判断依据。`;
 
 export const DEFAULT_ENVIRONMENT_USER_TEMPLATE = `## 问题与预期
 {{issueBrief}}
@@ -101,17 +104,18 @@ export const DEFAULT_ENVIRONMENT_USER_TEMPLATE = `## 问题与预期
 - stepIndex / stepCount：{{stepIndex}} / {{stepCount}}
 - observationName：{{observationName}}
 
-### 本 Trace 步骤一览
+### 本 Trace 位置
 {{traceStepsJson}}
 
-### 同 Session 邻 Trace（结构名册，无正文）
+### 同 Session
 {{sessionNeighborsJson}}
-
-## 判断标准（界面原文）
-{{criteriaText}}
 
 ## 上游已判定（只读；级联时才有）
 {{cascadePriorJson}}
+
+## 本步背景（通用只读）
+说明：「问题与预期」是排查简述，不等于本轮用户原话。本块仅帮助理解本步在干什么；不替代下方本节点材料，也不在本题里重评输入齐全。
+{{stepBackgroundJson}}
 
 ## 运行环境与安全监测
 {{environmentJson}}
@@ -128,7 +132,7 @@ export function summarizeEnvironmentMaterials(records = []) {
         .map((item, index) => ({
           index: index + 1,
           name: asString(item.name || item.label).trim() || `环境${index + 1}`,
-          text: asString(item.text),
+          text: normalizeAssistPreviewText(item.text),
             ...sourceOrigin(item),
           id: asString(item.id).trim(),
         }))
@@ -153,10 +157,20 @@ export function buildEnvironmentPrompt({
   criteriaText = DEFAULT_ENVIRONMENT_CRITERIA_TEXT,
   materials,
   environmentRecords,
+  inputBreakdown,
+  stepOutput,
+  stepBackground,
   system = DEFAULT_ENVIRONMENT_SYSTEM,
   userTemplate = DEFAULT_ENVIRONMENT_USER_TEMPLATE,
 } = {}) {
-  const summary = materials || summarizeEnvironmentMaterials(environmentRecords || []);
+  const background =
+    stepBackground ||
+    materials?.stepBackground ||
+    summarizeStepBackground({ inputBreakdown, stepOutput });
+  const summary = withStepBackground(
+    materials || summarizeEnvironmentMaterials(environmentRecords || []),
+    background,
+  );
   const context = buildContextVars({
     sessionId,
     traceId,
@@ -173,6 +187,7 @@ export function buildEnvironmentPrompt({
   const user = fillTemplate(userTemplate, {
     ...context,
     issueBrief: normalizeLocateIssue(issueBrief) || "（未填写）",
+    stepBackgroundJson: formatStepBackgroundJson(background),
     environmentJson,
     environmentSummaryJson: environmentJson,
   });
@@ -185,7 +200,7 @@ export function buildEnvironmentPrompt({
 export function parseEnvironmentResult(raw) {
   return parseAssistVerdict(raw, {
     nodeId: "E1",
-    allowNa: true,
+    allowNa: false,
     requireSelectionFault: false,
     schemaVersion: ASSIST_ENVIRONMENT_SCHEMA_VERSION,
   });

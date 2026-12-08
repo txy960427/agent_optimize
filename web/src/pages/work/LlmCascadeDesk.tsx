@@ -1,4 +1,4 @@
-import { AssistSourceLocation } from "../../components/AssistSourceLocation";
+﻿import { AssistSourceLocation } from "../../components/AssistSourceLocation";
 import { locateCitationSource } from "../../domain/assist-source-location";
 import type { SourceEntry } from "../../../../shared/assist-sources.mjs";
 import { AssistReferences } from "../../components/AssistReferences";
@@ -34,6 +34,10 @@ import {
   summarizeSelectionMaterials,
 } from "../../../../shared/assist-selection.mjs";
 import {
+  summarizeStepBackground,
+  withStepBackground,
+} from "../../../../shared/assist-step-background.mjs";
+import {
   buildSessionNeighborsJson,
   buildTraceStepsJson,
   formatCascadePriorJson,
@@ -62,8 +66,14 @@ import {
   type CascadeStepRecord,
 } from "../../domain/cascade-run";
 import {
+  readAssistStepBundle,
+  resolveAssistStepKey,
+  writeAssistCascadeResult,
+} from "../../domain/assist-result-storage";
+import {
   deskAssemblyStructure,
   deskDecisionBreakdown,
+  deskEnvironmentBreakdown,
   deskExecutionBreakdown,
   deskHistoryBreakdown,
   deskInputBreakdown,
@@ -79,6 +89,7 @@ import {
   type DeskStepOutput,
 } from "../../domain/decision-desk";
 import { practiceState, stepToolEvidence, stepsFor } from "../../domain/practice";
+import { normalizeAssistPreviewText } from "../../../../shared/assist-preview-text.mjs";
 import { contentText, recordText, type RealTrace } from "../../api/realData";
 import {
   fetchAssistStatus,
@@ -98,7 +109,7 @@ import { SettleRecordModal } from "./SettleRecordModal";
 const decisionLabels: Record<string, string> = {
   yes: "是",
   no: "否",
-  unknown: "不清楚",
+  unknown: "证据不足",
   na: "不适用",
 };
 
@@ -189,6 +200,52 @@ function evidenceItemToMaterial(item: DeskEvidenceItem, fallbackLabel: string): 
   };
 }
 
+function stepBackgroundBlock(
+  inputBreakdown: DeskInputBreakdown,
+  stepOutput: DeskStepOutput,
+): DetailMaterialBlock {
+  const background = summarizeStepBackground({ inputBreakdown, stepOutput });
+  const items: DetailMaterialItem[] = [];
+  if (background.task?.text) {
+    items.push({
+      key: "stepBackground:task",
+      label: "本轮任务",
+      text: background.task.text,
+    });
+  } else {
+    items.push({
+      key: "stepBackground:task",
+      label: "本轮任务",
+      text: "（无）",
+      empty: true,
+    });
+  }
+  if (!background.stepOutput.empty) {
+    if (background.stepOutput.text) {
+      items.push({
+        key: "stepBackground:reply",
+        label: "本步发言",
+        text: background.stepOutput.text,
+      });
+    }
+    for (const [index, decision] of background.stepOutput.decisions.entries()) {
+      items.push({
+        key: `stepBackground:call:${index}`,
+        label: `本步调用 · ${decision.name}`,
+        text: decision.argsText || "（无入参）",
+      });
+    }
+  } else {
+    items.push({
+      key: "stepBackground:output",
+      label: "本步输出",
+      text: "（无）",
+      empty: true,
+    });
+  }
+  return { id: "stepBackground", label: "本步背景", items };
+}
+
 function buildNodeMaterials(input: {
   nodeId: string;
   brief: string;
@@ -258,11 +315,6 @@ function buildNodeMaterials(input: {
               .map((slot) => `${slot.short}（${slot.filled ? "有" : "无"}）`)
               .join(" → "),
           },
-          {
-            key: "assembly:boundary",
-            label: "边界",
-            text: structure.boundary,
-          },
         ],
       });
     }
@@ -301,6 +353,7 @@ function buildNodeMaterials(input: {
   if (input.nodeId === "H1") {
     return [
       issue,
+      stepBackgroundBlock(input.inputBreakdown, input.stepOutput),
       {
         id: "history",
         label: "会话历史",
@@ -342,6 +395,7 @@ function buildNodeMaterials(input: {
     }
     return [
       issue,
+      stepBackgroundBlock(input.inputBreakdown, input.stepOutput),
       { id: "selection", label: "本步选用", items: selectionItems },
       {
         id: "tools",
@@ -380,6 +434,7 @@ function buildNodeMaterials(input: {
     }
     return [
       issue,
+      stepBackgroundBlock(input.inputBreakdown, input.stepOutput),
       { id: "decision", label: "本步决策", items: decisionItems },
       {
         id: "tools",
@@ -427,23 +482,35 @@ function buildNodeMaterials(input: {
         label: `未配对返回 · ${item.label || index + 1}`,
       });
     }
-    return [issue, { id: "execution", label: "工具执行", items }];
+    return [
+      issue,
+      stepBackgroundBlock(input.inputBreakdown, input.stepOutput),
+      { id: "execution", label: "工具执行", items },
+    ];
   }
 
   if (input.nodeId === "E1") {
     return [
       issue,
+      stepBackgroundBlock(input.inputBreakdown, input.stepOutput),
       {
         id: "environment",
-        label: "环境记录",
+        label: "间接运行线索",
         items: input.environment.length
           ? input.environment.map((item, index) => ({
               key: item.id || `env:${index}`,
-              label: item.name || `环境 ${index + 1}`,
+              label: item.name || `线索 ${index + 1}`,
               text: item.text || "（无）",
               empty: !item.text,
             }))
-          : [{ key: "environment:empty", label: "环境记录", text: "（无环境材料）", empty: true }],
+          : [
+              {
+                key: "environment:empty",
+                label: "间接运行线索",
+                text: "无专用环境监测，本步也未见间接线索；不得默认环境正常。",
+                empty: true,
+              },
+            ],
       },
     ];
   }
@@ -451,144 +518,214 @@ function buildNodeMaterials(input: {
   return [issue];
 }
 
+type CascadeDetailTab = "evidence" | "input" | "output";
+
 function CascadeStepDetailView({
   step,
   materials,
   onLocateSource,
   canLocateSource,
 }: {
-  onLocateSource?: (source:SourceEntry)=>void;
-  canLocateSource?: (source:SourceEntry)=>boolean;
+  onLocateSource?: (source: SourceEntry) => void;
+  canLocateSource?: (source: SourceEntry) => boolean;
   step: CascadeStepRecord;
   materials: DetailMaterialBlock[];
 }) {
   const evidence = asEvidenceList(step.detail?.parsed);
   const checks = asCheckList(step.nodeId, step.detail?.parsed);
-  const hitParts = new Set(evidence.map((item) => item.part).filter(Boolean));
+  const citation = step.detail?.citationContext;
+  const refsCount =
+    citation && citation.mode !== "off"
+      ? citation.resolutions.length
+      : evidence.length;
+  const [tab, setTab] = useState<CascadeDetailTab>("evidence");
   const [openBlocks, setOpenBlocks] = useState<Record<string, boolean>>(() => {
     const initial: Record<string, boolean> = {};
     for (const block of materials) {
-      initial[block.id] = hitParts.has(block.id) || block.id === "issueBrief";
+      initial[block.id] = block.id === "issueBrief";
     }
     if (!Object.values(initial).some(Boolean) && materials[0]) {
       initial[materials[0].id] = true;
     }
     return initial;
   });
-  const [rawOpen, setRawOpen] = useState(false);
   const verdictText =
     step.status === "error"
       ? "失败"
       : decisionLabels[step.decision || ""] || "—";
+  const prompt = step.detail?.prompt;
 
   return (
-    <div className="dialog-body pt-cascade-detail">
-      <section className="pt-cascade-detail-verdict">
-        <div>
-          <span>结论</span>
-          <strong>
+    <div className="dialog-body pt-locate-evidence pt-cascade-detail">
+      <header className="pt-locate-evidence-summary">
+        <div className="pt-locate-evidence-summary-meta">
+          <span className="pt-locate-evidence-pill">
             {verdictText}
             {step.selectionFault
               ? ` · ${step.selectionFault === "tool" ? "工具" : "Skill"}`
               : ""}
-          </strong>
+          </span>
+          {step.detail?.source === "stub" ? (
+            <span className="pt-locate-evidence-confidence">本地续跑</span>
+          ) : (
+            <span className="pt-locate-evidence-confidence">AI辅助核对</span>
+          )}
+          <span className="pt-locate-evidence-trace">
+            {decisionQuestionShortLabel(step.nodeId)}
+          </span>
         </div>
-        <p>{step.error || step.reason || "—"}</p>
-      </section>
+        <p>{step.error || step.reason || "辅助AI未给出单独理由。"}</p>
+      </header>
 
-      {checks.length ? (
-        <section className="pt-cascade-detail-checks" aria-label="分项核对">
-          <h3>分项核对</h3>
-          <ul>
-            {checks.map((check) => (
-              <li key={check.key} data-ok={check.ok == null ? "na" : check.ok ? "yes" : "no"}>
-                <strong>{check.label}</strong>
-                <em>{check.ok == null ? "未判" : check.ok ? "是" : "否"}</em>
-                <span>{check.note || "—"}</span>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
+      <div className="pt-locate-evidence-tabs" role="tablist" aria-label="AI核对证据分区">
+        {(
+          [
+            ["evidence", refsCount > 0 ? `核对依据 (${refsCount})` : "核对依据"],
+            ["input", "AI核对原始输入"],
+            ["output", "AI核对原始输出"],
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={tab === id}
+            onClick={() => setTab(id)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
 
-      <AssistReferences context={step.detail?.citationContext} onLocate={onLocateSource} canLocate={canLocateSource}/>
+      <div className="pt-locate-evidence-frame" role="tabpanel">
+        {tab === "evidence" && (
+          <>
+            {checks.length ? (
+              <section className="pt-cascade-detail-checks" aria-label="分项核对">
+                <h3>分项核对</h3>
+                <ul>
+                  {checks.map((check) => (
+                    <li
+                      key={check.key}
+                      data-ok={check.ok == null ? "na" : check.ok ? "yes" : "no"}
+                    >
+                      <strong>{check.label}</strong>
+                      <em>{check.ok == null ? "未判" : check.ok ? "是" : "否"}</em>
+                      <span>{check.note || "—"}</span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ) : null}
 
-      <section className="pt-cascade-detail-materials" aria-label="本步输入">
-        <h3>本步输入</h3>
-        <div className="pt-cascade-detail-blocks">
-          {materials.map((block) => {
-            const open = !!openBlocks[block.id];
-            const filled = block.items.some((item) => !item.empty && item.text.trim());
-            const hit = hitParts.has(block.id);
-            return (
-              <div
-                key={block.id}
-                className={hit ? "pt-cascade-detail-block is-hit" : "pt-cascade-detail-block"}
-              >
-                <button
-                  type="button"
-                  className="pt-cascade-detail-block-head"
-                  aria-expanded={open}
-                  onClick={() =>
-                    setOpenBlocks((prev) => ({ ...prev, [block.id]: !prev[block.id] }))
-                  }
-                >
-                  <span>
-                    {block.label}
-                    {hit ? <em>依据相关</em> : null}
-                  </span>
-                  <strong>
-                    {filled ? `${block.items.filter((item) => !item.empty).length} 条` : "无"}
-                  </strong>
-                  <ChevronDown size={14} data-open={open ? "yes" : "no"} />
-                </button>
-                {open ? (
-                  <div className="pt-cascade-detail-block-body">
-                    {block.items.map((item) => (
-                      <article key={item.key} className={item.empty ? "is-empty" : undefined}>
-                        <header>
-                          <strong>{item.label}</strong>
-                          {item.meta ? <em>{item.meta}</em> : null}
-                        </header>
-                        <pre>{item.text || "（空）"}</pre>
-                      </article>
-                    ))}
-                  </div>
-                ) : null}
-              </div>
-            );
-          })}
-        </div>
-      </section>
-
-      {!step.detail?.citationContext && <section className="pt-cascade-detail-evidence" aria-label="模型点出的依据">
-        <h3>模型点出的依据</h3>
-        {evidence.length ? (
-          <ul>
-            {evidence.map((item, index) => (
-              <li key={`${item.part}:${item.ref}:${index}`}>
-                <header>
-                  <strong>{partLabels[item.part] || item.part || "未标注材料"}</strong>
-                  {item.ref ? <code>{item.ref}</code> : null}
-                </header>
-                <p>{item.point}</p>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="pt-cascade-detail-empty">这一步没有单独摘录依据。</p>
+            {citation ? (
+              <AssistReferences
+                context={citation}
+                onLocate={onLocateSource}
+                canLocate={canLocateSource}
+              />
+            ) : evidence.length ? (
+              <section className="pt-cascade-detail-evidence" aria-label="辅助AI点出的依据">
+                <ul>
+                  {evidence.map((item, index) => (
+                    <li key={`${item.part}:${item.ref}:${index}`}>
+                      <header>
+                        <strong>{partLabels[item.part] || item.part || "未标注材料"}</strong>
+                        {item.ref ? <code>{item.ref}</code> : null}
+                      </header>
+                      <p>{item.point}</p>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ) : (
+              <p className="pt-assist-note">未提供可定位的引用。</p>
+            )}
+          </>
         )}
-      </section>}
 
-      <section className="pt-cascade-detail-raw">
-        <button type="button" aria-expanded={rawOpen} onClick={() => setRawOpen((value) => !value)}>
-          <span>原始输出</span>
-          <ChevronDown size={14} data-open={rawOpen ? "yes" : "no"} />
-        </button>
-        {rawOpen ? (
-          <pre>{step.detail?.raw || "（无原始输出）"}</pre>
-        ) : null}
-      </section>
+        {tab === "input" &&
+          (prompt ? (
+            <div className="pt-locate-evidence-prompt">
+              <p className="pt-locate-evidence-model-note">
+                以下是发给<strong>AI辅助核对</strong>的内容，不是业务模型跑这条 Trace
+                时的输入。
+              </p>
+              <label>
+                System
+                <pre tabIndex={0}>{prompt.system}</pre>
+              </label>
+              <label>
+                User
+                <pre tabIndex={0}>{prompt.user}</pre>
+              </label>
+            </div>
+          ) : (
+            <div className="pt-cascade-detail-materials">
+              <p className="pt-locate-evidence-model-note">
+                本次响应未带回组装后的提示词。以下是发给 AI辅助核对 前的本步材料摘要，不是业务模型输入。
+              </p>
+              <div className="pt-cascade-detail-blocks">
+                {materials.map((block) => {
+                  const open = !!openBlocks[block.id];
+                  const filled = block.items.some(
+                    (item) => !item.empty && item.text.trim(),
+                  );
+                  return (
+                    <div key={block.id} className="pt-cascade-detail-block">
+                      <button
+                        type="button"
+                        className="pt-cascade-detail-block-head"
+                        aria-expanded={open}
+                        onClick={() =>
+                          setOpenBlocks((prev) => ({
+                            ...prev,
+                            [block.id]: !prev[block.id],
+                          }))
+                        }
+                      >
+                        <span>{block.label}</span>
+                        <strong>
+                          {filled
+                            ? `${block.items.filter((item) => !item.empty).length} 条`
+                            : "无"}
+                        </strong>
+                        <ChevronDown size={14} data-open={open ? "yes" : "no"} />
+                      </button>
+                      {open ? (
+                        <div className="pt-cascade-detail-block-body">
+                          {block.items.map((item) => (
+                            <article
+                              key={item.key}
+                              className={item.empty ? "is-empty" : undefined}
+                            >
+                              <header>
+                                <strong>{item.label}</strong>
+                                {item.meta ? <em>{item.meta}</em> : null}
+                              </header>
+                              <pre>{item.text || "（空）"}</pre>
+                            </article>
+                          ))}
+                        </div>
+                      ) : null}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+
+        {tab === "output" && (
+          <>
+            <p className="pt-locate-evidence-model-note">
+              以下是<strong>AI辅助核对</strong>的原始返回，不是业务模型在 Trace 里的回复。
+            </p>
+            <pre className="pt-assist-raw" tabIndex={0}>
+              {step.detail?.raw || "（无）"}
+            </pre>
+          </>
+        )}
+      </div>
     </div>
   );
 }
@@ -615,7 +752,7 @@ function asAnswer(value: unknown): Answer {
 }
 
 async function stubNodeVerdict(nodeId: string): Promise<NodeVerdict> {
-  const reason = `「${decisionQuestionShortLabel(nodeId)}」暂无专用 LLM 辅助，级联按「是」继续。`;
+  const reason = `「${decisionQuestionShortLabel(nodeId)}」暂无专用 AI辅助核对，级联按「是」继续。`;
   const parsed = {
     source: "stub",
     nodeId,
@@ -640,10 +777,16 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
   const brief = issueBriefOf(inv);
   const entry = inv.location?.entry === "H4" ? "H4" : "D1";
   const stepLabel = inv.location?.label || `步骤 ${inv.loop}`;
+  const assistStepKey = resolveAssistStepKey({
+    locationKey: inv.location?.key,
+    stepIndex: inv.loop,
+  });
   const [status, setStatus] = useState<AssistStatus | null>(null);
-  const [run, setRun] = useState<CascadeRun>(() =>
-    createCascadeRun({ entry, continueAfterFinding: false }),
-  );
+  const [run, setRun] = useState<CascadeRun>(() => {
+    const saved = readAssistStepBundle(trace.id, assistStepKey);
+    if (saved?.cascade && saved.cascade.entry === entry) return saved.cascade;
+    return createCascadeRun({ entry, continueAfterFinding: false });
+  });
   const [objectsOpen, setObjectsOpen] = useState(false);
   const [settleOpen, setSettleOpen] = useState(false);
   const [error, setError] = useState("");
@@ -651,27 +794,60 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
   const [detailStep, setDetailStep] = useState<CascadeStepRecord | null>(null);
   const stopRef = useRef(false);
   const runAbortRef = useRef<AbortController | null>(null);
+  const cascadeHydratedKey = useRef(`${trace.id}::${assistStepKey}::${entry}`);
+
+  function persistCascade(next: CascadeRun) {
+    writeAssistCascadeResult({
+      traceId: trace.id,
+      stepKey: assistStepKey,
+      cascade: next,
+      syncNodes: true,
+    });
+  }
+
+  function commitRun(next: CascadeRun) {
+    setRun(next);
+    if (next.status !== "idle") persistCascade(next);
+  }
+
+  useEffect(() => {
+    const hydrateKey = `${trace.id}::${assistStepKey}::${entry}`;
+    if (cascadeHydratedKey.current === hydrateKey) return;
+    cascadeHydratedKey.current = hydrateKey;
+    const saved = readAssistStepBundle(trace.id, assistStepKey);
+    if (saved?.cascade && saved.cascade.entry === entry) {
+      setRun(saved.cascade);
+      return;
+    }
+    setRun(createCascadeRun({ entry, continueAfterFinding: false }));
+  }, [trace.id, assistStepKey, entry]);
 
   const model =
     trace.observations.find((o) => o.id === inv.modelObservationId) ??
     trace.observations.find((o) => o.id === inv.observationId && o.type === "GENERATION");
   const relatedTools = stepToolEvidence(trace, inv);
-  const evidenceSource = useMemo(
-    () => ({
+  const evidenceSource = useMemo(() => {
+    const stepObservations = [...(model ? [model] : []), ...relatedTools];
+    const environmentBreakdown = deskEnvironmentBreakdown({
+      stepObservations,
+      traceObservations: trace.observations,
+    });
+    return {
       input: model?.input,
       output: model?.output,
       tools: relatedTools.map((record) => ({
         id: record.id,
         name: record.name,
-        text: contentText(record.output).trim() || recordText(record.output),
+        text: normalizeAssistPreviewText(
+          contentText(record.output).trim() || recordText(record.output),
+        ),
       })),
-      environment: [] as { id: string; name: string; text: string }[],
+      environment: environmentBreakdown.records,
       inputPrefix: model ? `observation:${model.id}.input` : "input",
       outputPrefix: model ? `observation:${model.id}.output` : "output",
       issueBrief: brief,
-    }),
-    [model, relatedTools, brief],
-  );
+    };
+  }, [model, relatedTools, brief, trace.observations]);
 
   const inputBreakdown = useMemo(
     () => deskInputBreakdown(evidenceSource.input, evidenceSource.inputPrefix),
@@ -720,7 +896,7 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
         if (controller.signal.aborted) return;
         setStatus({ configured: false, mode: "off", model: null });
         setError(
-          `无法读取 LLM 配置：${String((reason as Error)?.message ?? reason)}`,
+          `无法读取 AI辅助核对配置：${String((reason as Error)?.message ?? reason)}`,
         );
       });
     return () => controller.abort();
@@ -792,13 +968,17 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
           source: "api",
           parsed: response.result,
           citationContext: response.citationContext,
+          prompt: response.prompt,
           raw: response.raw || JSON.stringify(response.result, null, 2),
         },
       };
     }
 
     if (nodeId === "H1") {
-      const materials = summarizeHistoryMaterials(historyBreakdown);
+      const materials = withStepBackground(
+        summarizeHistoryMaterials(historyBreakdown),
+        summarizeStepBackground({ inputBreakdown, stepOutput }),
+      );
       const response = await judgeHistoryInput({
         ...common,
         criteriaText: DEFAULT_HISTORY_CRITERIA_TEXT,
@@ -813,15 +993,19 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
           source: "api",
           parsed: response.result,
           citationContext: response.citationContext,
+          prompt: response.prompt,
           raw: response.raw || JSON.stringify(response.result, null, 2),
         },
       };
     }
 
     if (nodeId === "H2") {
-      const materials = summarizeAssemblyMaterials(inputBreakdown, {
-        structure: deskAssemblyStructure(inputBreakdown),
-      });
+      const materials = withStepBackground(
+        summarizeAssemblyMaterials(inputBreakdown, {
+          structure: deskAssemblyStructure(inputBreakdown),
+        }),
+        summarizeStepBackground({ inputBreakdown, stepOutput }),
+      );
       const response = await judgeAssemblyInput({
         ...common,
         criteriaText: DEFAULT_ASSEMBLY_CRITERIA_TEXT,
@@ -836,13 +1020,17 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
           source: "api",
           parsed: response.result,
           citationContext: response.citationContext,
+          prompt: response.prompt,
           raw: response.raw || JSON.stringify(response.result, null, 2),
         },
       };
     }
 
     if (nodeId === "H3") {
-      const materials = summarizeSelectionMaterials(selectionBreakdown);
+      const materials = withStepBackground(
+        summarizeSelectionMaterials(selectionBreakdown),
+        summarizeStepBackground({ inputBreakdown, stepOutput }),
+      );
       const response = await judgeSelectionInput({
         ...common,
         criteriaText: DEFAULT_SELECTION_CRITERIA_TEXT,
@@ -859,13 +1047,17 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
           source: "api",
           parsed: response.result,
           citationContext: response.citationContext,
+          prompt: response.prompt,
           raw: response.raw || JSON.stringify(response.result, null, 2),
         },
       };
     }
 
     if (nodeId === "D2") {
-      const materials = summarizeDecisionMaterials(decisionBreakdown);
+      const materials = withStepBackground(
+        summarizeDecisionMaterials(decisionBreakdown),
+        summarizeStepBackground({ inputBreakdown, stepOutput }),
+      );
       const response = await judgeDecisionInput({
         ...common,
         criteriaText: DEFAULT_DECISION_CRITERIA_TEXT,
@@ -880,13 +1072,17 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
           source: "api",
           parsed: response.result,
           citationContext: response.citationContext,
+          prompt: response.prompt,
           raw: response.raw || JSON.stringify(response.result, null, 2),
         },
       };
     }
 
     if (nodeId === "H4") {
-      const materials = summarizeExecutionMaterials(executionBreakdown);
+      const materials = withStepBackground(
+        summarizeExecutionMaterials(executionBreakdown),
+        summarizeStepBackground({ inputBreakdown, stepOutput }),
+      );
       const response = await judgeExecutionInput({
         ...common,
         criteriaText: DEFAULT_EXECUTION_CRITERIA_TEXT,
@@ -901,13 +1097,17 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
           source: "api",
           parsed: response.result,
           citationContext: response.citationContext,
+          prompt: response.prompt,
           raw: response.raw || JSON.stringify(response.result, null, 2),
         },
       };
     }
 
     if (nodeId === "E1") {
-      const materials = summarizeEnvironmentMaterials(evidenceSource.environment);
+      const materials = withStepBackground(
+        summarizeEnvironmentMaterials(evidenceSource.environment),
+        summarizeStepBackground({ inputBreakdown, stepOutput }),
+      );
       const response = await judgeEnvironmentInput({
         ...common,
         criteriaText: DEFAULT_ENVIRONMENT_CRITERIA_TEXT,
@@ -922,6 +1122,7 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
           source: "api",
           parsed: response.result,
           citationContext: response.citationContext,
+          prompt: response.prompt,
           raw: response.raw || JSON.stringify(response.result, null, 2),
         },
       };
@@ -934,11 +1135,11 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
     stopRef.current = false;
     setError("");
     let current = createCascadeRun({ entry, continueAfterFinding: false });
-    setRun(current);
+    commitRun(current);
 
     if (!brief.trim()) {
       setError("请先填写「问题与预期」。");
-      setRun({ ...current, status: "paused" });
+      commitRun({ ...current, status: "paused" });
       return;
     }
 
@@ -946,19 +1147,19 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
       const work = cascadeActiveWork(current);
       if (!work) {
         current = { ...current, status: current.findings.length ? "done" : "done" };
-        setRun(current);
+        commitRun(current);
         break;
       }
       if (current.steps.filter((s) => s.status === "done").length >= current.maxSteps) {
         current = { ...current, status: "done" };
-        setRun(current);
+        commitRun(current);
         break;
       }
 
       const prior = formatCascadePriorJson(cascadePriorReasons(current, work.threadId));
 
       current = cascadeMarkRunning(current, work.threadId, work.nodeId);
-      setRun(current);
+      commitRun(current);
 
       try {
         const verdict = await judgeNode(work.nodeId, prior, signal);
@@ -972,7 +1173,7 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
           selectionFault: verdict.selectionFault,
           detail: verdict.detail,
         });
-        setRun(current);
+        commitRun(current);
       } catch (reason) {
         if (signal.aborted || stopRef.current) break;
         const message = String((reason as Error)?.message ?? reason);
@@ -988,14 +1189,18 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
             parsed: { error: message },
           },
         });
-        setRun(current);
+        commitRun(current);
         setError(message);
         break;
       }
     }
 
     if (stopRef.current) {
-      setRun((prev) => ({ ...prev, status: "stopped" }));
+      setRun((prev) => {
+        const next = { ...prev, status: "stopped" as const };
+        persistCascade(next);
+        return next;
+      });
     }
   }
 
@@ -1010,12 +1215,12 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
       setStatus(next);
       if (!next.configured) {
         setError(
-          "LLM 辅助尚未配置。仓库根 .env 需 ASSIST_LLM_MODE=live（或 mock）及 BASE_URL / API_KEY / MODEL，改完后重启 Vite。",
+          "AI辅助核对尚未配置。仓库根 .env 需 ASSIST_LLM_MODE=live（或 mock）及 BASE_URL / API_KEY / MODEL，改完后重启 Vite。",
         );
         return;
       }
     } catch (reason) {
-      setError(`无法读取 LLM 配置：${String((reason as Error)?.message ?? reason)}`);
+      setError(`无法读取 AI辅助核对配置：${String((reason as Error)?.message ?? reason)}`);
       return;
     }
     const controller = new AbortController();
@@ -1123,7 +1328,7 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
   const busy = run.status === "running";
 
   return (
-    <section className="pt-cascade" aria-label="LLM 辅助核对">
+    <section className="pt-cascade" aria-label="AI辅助核对">
       <header className="pt-cascade-bar">
         <div
           className={brief.trim() ? "pt-cascade-issue" : "pt-cascade-issue is-empty"}
@@ -1213,9 +1418,9 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
         </div>
 
         <aside className="pt-cascade-side">
-          <section className="pt-cascade-log" aria-label="LLM 辅助核对">
+          <section className="pt-cascade-log" aria-label="AI辅助核对">
             <header>
-              <h2>LLM 辅助核对</h2>
+              <h2>AI辅助核对</h2>
               <span>{run.steps.filter((s) => s.status !== "queued").length} 步</span>
             </header>
             {!run.steps.length ? (
@@ -1274,7 +1479,7 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
                           setDetailStep(step);
                         }}
                       >
-                        查看更多
+                        查看AI核对证据
                       </button>
                       {open && reasonPreview ? (
                         <p className="pt-cascade-decision-expand">{reasonPreview}</p>
@@ -1332,16 +1537,10 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
       <Modal
         title={
           detailStep
-            ? `「${decisionQuestionShortLabel(detailStep.nodeId)}」· 核对详情`
-            : "核对详情"
+            ? `AI核对证据 · ${decisionQuestionShortLabel(detailStep.nodeId)}`
+            : "AI核对证据"
         }
-        description={
-          detailStep
-            ? `${decisionQuestionLabel(detailStep.nodeId)} · ${
-                detailStep.detail?.source === "stub" ? "本地续跑（无专用 Assist）" : "本步输入与核对结果"
-              }`
-            : ""
-        }
+        description="核对 AI辅助核对 的判断依据与提示词，区别于业务模型跑出的 Trace"
         open={!!detailStep}
         onOpenChange={(open) => {
           if (!open) setDetailStep(null);

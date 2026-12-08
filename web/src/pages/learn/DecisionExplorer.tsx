@@ -69,19 +69,21 @@ const positions: Record<
   { x: number; y: number; w: number; h: number }
 > = {
   D1: { x: 250, y: 8, w: 250, h: 78 },
-  H1: { x: 12, y: 148, w: 228, h: 72 },
-  H2: { x: 12, y: 272, w: 228, h: 72 },
-  H3: { x: 12, y: 396, w: 228, h: 72 },
-  H4: { x: 12, y: 520, w: 228, h: 72 },
-  memory: { x: 372, y: 158, w: 148, h: 52 },
-  prompt: { x: 372, y: 282, w: 148, h: 52 },
-  skill: { x: 372, y: 406, w: 148, h: 52 },
-  tool: { x: 372, y: 530, w: 148, h: 52 },
-  E1: { x: 590, y: 148, w: 230, h: 72 },
-  D2: { x: 590, y: 272, w: 230, h: 72 },
-  model: { x: 600, y: 400, w: 210, h: 58 },
-  environment: { x: 900, y: 448, w: 220, h: 58 },
-  architecture: { x: 520, y: 668, w: 250, h: 58 },
+  H1: { x: 12, y: 148, w: 236, h: 72 },
+  H2: { x: 12, y: 272, w: 236, h: 72 },
+  H3: { x: 12, y: 396, w: 236, h: 72 },
+  H4: { x: 12, y: 520, w: 236, h: 72 },
+  // 候选对象统一相对判断题偏下偏左，与 environment / model 同口径
+  memory: { x: 320, y: 198, w: 148, h: 52 },
+  prompt: { x: 320, y: 322, w: 148, h: 52 },
+  skill: { x: 320, y: 446, w: 148, h: 52 },
+  tool: { x: 320, y: 570, w: 148, h: 52 },
+  E1: { x: 560, y: 148, w: 220, h: 72 },
+  D2: { x: 560, y: 272, w: 220, h: 72 },
+  model: { x: 550, y: 430, w: 200, h: 58 },
+  // E1「否」落右侧偏下；两行短标题后收窄并左移
+  environment: { x: 810, y: 230, w: 148, h: 64 },
+  architecture: { x: 490, y: 668, w: 240, h: 58 },
 };
 // Conditions come from the same domain rules as the real workbench.
 // Only connection ports belong to this diagram's presentation.
@@ -91,24 +93,36 @@ const pairs: [string, string, string, string, string][] = [
     (["yes", "no"] as const).map((answer) => {
       const target = node[answer].replace(/^@/, "");
       const harnessResult = node.id.startsWith("H") && answer === "no";
+      const environmentNo = node.id === "E1" && answer === "no";
+      const toolVerifyYes = node.id === "D2" && answer === "yes";
       const sourceHandle =
         node.id === "D1"
           ? answer
-          : answer === "yes" && node.id === "E1"
-            ? "b"
-            : answer === "yes" && node.id === "D2"
-              ? "l"
-              : harnessResult
-                ? "r"
-                : "b";
+          : environmentNo
+            ? "r"
+            : answer === "yes" && node.id === "E1"
+              ? "b"
+              : toolVerifyYes
+                ? "l"
+                : harnessResult
+                  ? "r"
+                  : "b";
       const targetHandle =
-        harnessResult || (node.id === "H4" && answer === "yes") ? "l" : "t";
+        harnessResult ||
+        environmentNo ||
+        (node.id === "H4" && answer === "yes")
+          ? "l"
+          : toolVerifyYes
+            ? "rt"
+            : "t";
       const label =
         node.id === "H3" && answer === "no"
           ? "否·Skill"
-          : answer === "yes"
-            ? "是"
-            : "否";
+          : toolVerifyYes
+            ? "是，涉及工具调用时，核对执行"
+            : answer === "yes"
+              ? "是"
+              : "否";
       return [node.id, target, label, sourceHandle, targetHandle] as [
         string,
         string,
@@ -196,6 +210,7 @@ function DiagramNodeView({ id, data }: NodeProps<DiagramNode>) {
       <Handle type="target" position={Position.Top} id="t" />
       <Handle type="target" position={Position.Top} id="tr" style={{ left: "78%" }} />
       <Handle type="target" position={Position.Left} id="l" />
+      <Handle type="target" position={Position.Right} id="rt" />
       {!data.outcome && (
         <>
           <Handle type="source" position={Position.Bottom} id="b" />
@@ -220,31 +235,6 @@ function DiagramNodeView({ id, data }: NodeProps<DiagramNode>) {
   );
 }
 const nodeTypes = { decision: DiagramNodeView };
-function ArchitectureReturnEdge(props: EdgeProps) {
-  const channel = props.sourceX - 15;
-  const bottom = props.targetY - 28;
-  const path = `M ${props.sourceX} ${props.sourceY} H ${channel} V ${bottom} H ${props.targetX} V ${props.targetY}`;
-  return (
-    <>
-      <BaseEdge
-        id={props.id}
-        path={path}
-        style={props.style}
-        markerEnd={props.markerEnd}
-      />
-      <EdgeLabelRenderer>
-        <span
-          className="decision-return-label"
-          style={{
-            transform: `translate(-50%,-50%) translate(${channel}px,${bottom - 36}px)`,
-          }}
-        >
-          是
-        </span>
-      </EdgeLabelRenderer>
-    </>
-  );
-}
 /** H3「否·工具」从判断框右下角出发，走 Skill 下方的空档，再从工具右上进入。不与「否·Skill」或 H4「否」共线。 */
 function SelectionToolEdge(props: EdgeProps) {
   const laneY = props.sourceY + 18;
@@ -271,9 +261,42 @@ function SelectionToolEdge(props: EdgeProps) {
     </>
   );
 }
+/** D2「是」回核 H4：从模型决策左侧拐到工具执行右侧，虚线标注「涉及工具调用时，核对执行」。 */
+function ToolVerifyEdge(props: EdgeProps) {
+  const midX = props.sourceX - 48;
+  const midY = (props.sourceY + props.targetY) / 2;
+  const path = `M ${props.sourceX} ${props.sourceY} H ${midX} V ${props.targetY} H ${props.targetX}`;
+  return (
+    <>
+      <BaseEdge
+        id={props.id}
+        path={path}
+        style={{
+          ...props.style,
+          strokeDasharray: "6 4",
+        }}
+        markerEnd={props.markerEnd}
+      />
+      <EdgeLabelRenderer>
+        <span
+          className="decision-return-label"
+          style={{
+            transform: `translate(-50%,-50%) translate(${midX - 8}px,${midY}px)`,
+            maxWidth: 120,
+            textAlign: "center",
+            whiteSpace: "normal",
+            lineHeight: 1.35,
+          }}
+        >
+          {props.label}
+        </span>
+      </EdgeLabelRenderer>
+    </>
+  );
+}
 const edgeTypes = {
-  architectureReturn: ArchitectureReturnEdge,
   selectionTool: SelectionToolEdge,
+  toolVerify: ToolVerifyEdge,
 };
 type DiagramProps = {
   current?: string;
@@ -357,9 +380,7 @@ export function DecisionDiagram({
       Object.entries(positions).map(([id, s]) => {
         const index =
           compact && !outcomeIds.includes(id) ? decisionQuestionIndex(id) : null;
-        const baseLabel = outcomeIds.includes(id)
-          ? objectById(id).name
-          : decisionQuestionLabelWrapped(id);
+        const baseLabel = decisionQuestionLabelWrapped(id);
         const label =
           index != null ? `${index}. ${baseLabel}` : baseLabel;
         return {
@@ -421,8 +442,8 @@ export function DecisionDiagram({
           targetHandle,
           label: answer === "na" && edgeActive ? "不适用" : label,
           type:
-            (source === "E1" || source === "D2") && target === "architecture"
-              ? "architectureReturn"
+            source === "D2" && target === "H4"
+              ? "toolVerify"
               : source === "H3" && target === "tool"
                 ? "selectionTool"
                 : "smoothstep",

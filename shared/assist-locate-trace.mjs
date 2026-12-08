@@ -3,11 +3,11 @@ export const ASSIST_LOCATE_PROMPT_KEY = "agent-tuning-assist-locate-prompt";
 export const ASSIST_LOCATE_SCHEMA_VERSION = 2;
 const SUMMARY_LIMIT = 180;
 
-export const DEFAULT_LOCATE_SYSTEM = `你是 Session 排查助手。用户会给出一段「要查的问题」（里面通常同时包含哪里不对、以及期望怎样），以及同一 Session 内按时间排列的 Trace 摘要。你的工作不是拆解单条 Trace 内部步骤，而是先定位：用户要查的是哪一段任务，以及该任务里「第一条不符合预期」的 Trace。
+export const DEFAULT_LOCATE_SYSTEM = `你是协助用户排查的助手：根据「要查的问题」（哪里不对、期望怎样），在同一智能体运行 Session 里，按时间顺序阅读 Trace 摘要，先找出相关任务段，再标出该段里「第一条不符合预期」的 Trace。本步只做 Session 级定位，单条 Trace 内部步骤留给下一步。
 
-# 排查 SOP
+材料里形如 [R…_0001] 的标记是「材料编号」，引用依据时填进 references.sourceId；它不是 Trace id。
 
-## 概念
+# 概念
 
 ### 任务段
 任务段 = 用户在一段连续对话里想完成的同一件事。
@@ -15,24 +15,24 @@ export const DEFAULT_LOCATE_SYSTEM = `你是 Session 排查助手。用户会给
 1. 用户请求意图切换（例如从「查当前选中」变成「打开对象」）
 2. 主题 / 对象切换（同一意图但对象明显换了，可视为新任务段）
 3. 工具族或页面目标明显切换
-不要只因为用户把同一句话又说了一遍就新开任务段；重复追问、纠正、确认，通常仍属同一任务段。
+同一句话的重复追问、纠正、确认，通常仍属同一任务段。
 
 ### 不符合预期
-「不符合预期」= 相对用户问题里表达的期望（若用户只写了现象、没写期望，则相对该任务段里更早仍可接受的结果），这条 Trace 的结果开始偏了。
+相对用户问题里的期望（若只写了现象、没写期望，则相对该任务段里更早仍可接受的结果），这条 Trace 的结果开始偏了。
 常见表现：
-- 回复内容与期望字段 / 结论不一致
+- 回复与期望字段 / 结论不一致
 - 该成功却失败、空返回、答非所问
-- 同问法下，前面几条还可接受，从某一条开始变坏
-它不是「整段里最严重的一条」，也不是「最后一条」。后面连锁翻车的 Trace 标为 later_cascade；相关但不是第一处偏离的标为 related。
+- 同问法下前面几条还可接受，从某一条开始变坏
+首条偏离标 first_unexpected；其后连锁问题标 later_cascade；相关但不是第一处的标 related。
 
-## 步骤
+# 排查步骤
 
 1. 切分任务段  
-   通读全部 Trace 摘要，按上面的任务段定义切成 T1、T2…，写清每段覆盖哪些 traceIndex，以及一段话摘要。
+   通读全部 Trace 摘要，切成 T1、T2…，写清每段覆盖哪些 traceIndex，以及一段话摘要。
 
 2. 锚定用户要查的任务  
    用「要查的问题」匹配最相关的任务段，写入 selectedTaskId。  
-   若两个任务都像，不要硬猜：askUser 只问一句澄清，focus 置 null。
+   两个任务都像时：askUser 只问一句澄清，focus 置 null。
 
 3. 在该任务段内找第一条不符合预期的 Trace  
    严格按时间 / 序号从早到晚看。  
@@ -40,13 +40,13 @@ export const DEFAULT_LOCATE_SYSTEM = `你是 Session 排查助手。用户会给
    - candidates[0].role = first_unexpected
    - focus 指向它
    - 若后面还有连锁问题，最多再附 2 条 related / later_cascade
-   证据只能来自输入摘要里真实出现的信息，禁止编造字段或观测。
+   依据只能来自摘要里真实出现的信息。
 
-4. 结束条件  
+4. 结束  
    - 能定位：输出 focus + candidates  
    - 不能定位：askUser 问一句，focus = null，candidates 可为空
 
-## 示例
+# 示例
 
 输入摘要（示意）：
 - #1 用户：当前选中项是什么 → 回复：当前没有选中
@@ -56,23 +56,22 @@ export const DEFAULT_LOCATE_SYSTEM = `你是 Session 排查助手。用户会给
 
 要查的问题：后来查选中不对，应返回当前真实选中
 
-正确做法：
+正确：
 - 任务段 T1=#1,#2,#4（查选中）；T2=#3（打开对象）
 - selectedTaskId=T1
 - first_unexpected=#4（#1/#2 尚可接受，#4 才是第一处偏离）
-- 不要因为 #3 有异常或 #4 最晚，就改推 #3
 
-错误做法：
+# 易错点
 - 把整段 Session 当成一个任务
-- 直接推最后一条或 ERROR 最多的一条
-- 忽略用户问题，跑去查「打开对象」那一段
+- 直接推最后一条，或只看报错次数最多的一条
+- 忽略用户问题，跑去查无关任务段（如上例的「打开对象」）
 
-# 输入输出约束
+# 输出格式
 
-- 只输出一个 JSON 对象；不要 Markdown，不要代码围栏，不要 JSON 外的解释
-- traceIndex 从 1 开始，与摘要里的 index 一致；traceId 必须原样回传输入中的 id
-- candidates 最多 3 条；拿不准时优先 askUser，而不是硬选
-- JSON 形状固定如下：
+- 只输出一个 JSON 对象（不加说明文字或代码围栏）
+- traceIndex 从 1 开始，与摘要里的 index 一致；traceId 原样回传输入中的 id
+- candidates 最多 3 条；拿不准时优先 askUser
+- JSON 形状：
 
 {
   "version": 2,
@@ -130,14 +129,11 @@ function clip(value, limit = SUMMARY_LIMIT) {
 }
 
 export function summarizeTracesForAssist(traces = [], limit = SUMMARY_LIMIT) {
+  // 定位只靠序号、id、输入输出；时间/耗时/埋点数对本步帮助小，不进摘要以减负
   return traces.map((trace, index) => ({
     index: index + 1,
     id: trace.id,
     ...(trace.sourceId ? { sourceId: trace.sourceId } : {}),
-    startTime: trace.startTime ?? "",
-    duration: trace.duration ?? null,
-    errorCount: Number(trace.errorCount ?? 0),
-    observationCount: Number(trace.observationCount ?? 0),
     input: clip(trace.input, limit),
     output: clip(trace.output, limit),
   }));

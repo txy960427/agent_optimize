@@ -37,11 +37,11 @@ export interface DecisionNode {id:string;title:string;description:string;yes:str
 /** 总问 D1：不在 decisionNodes 循环里，但图与台子共用此标题。 */
 export const gateQuestionTitle = '本步模型输入是否齐全、精准、一致？';
 export const decisionNodes:DecisionNode[]=[
- {id:'H1',title:'历史相关信息是否正确取回？',description:'本步依赖的历史对话、记忆/检索与任务相关状态是否已取回并进入模型输入。',yes:'H2',no:'@memory',na:'H2'},
- {id:'H2',title:'Prompt 装配是否按规范？',description:'角色与规则、任务约束及 Skill/工具说明是否按规范装入（装配≠源文写得好不好）。',yes:'H3',no:'@prompt',na:'H3'},
+ {id:'H1',title:'历史相关信息是否正确取回？',description:'本步依赖的历史对话、记忆/检索与任务相关状态是否已取回并进入模型输入。不依赖历史且材料为空也算通过。',yes:'H2',no:'@memory'},
+ {id:'H2',title:'Prompt 装配是否按规范？',description:'角色与规则、任务约束及 Skill/工具说明是否按规范装入（装配≠源文写得好不好）。',yes:'H3',no:'@prompt'},
  {id:'H3',title:'能力选用及顺序是否合理？',description:'对照 Skill 约束与工具源说明核对选用及顺序。只有来源有错才判否；说明正确仍选错时，回查输入与模型决策。',yes:'H4',no:'@skill',na:'H4'},
  {id:'H4',title:'工具是否按约定完成执行并返回？',description:'在调用意图已确认的前提下，核对入参、返回与报错；不复审该不该选。',yes:'@architecture',no:'@tool',na:'@architecture'},
- {id:'D2',title:'本步模型做出的决策是否正确？',description:'运行条件已过关、输入默认足够。只看本步发言与选用及参数对不对；否 → 模型，是 → 再查架构衔接。不因工具执行失败判否。',yes:'@architecture',no:'@model'},
+ {id:'D2',title:'本步模型做出的决策是否正确？',description:'运行条件已过关、输入默认足够。只看本步发言与选用及参数对不对；否 → 模型；是 → 若涉及工具调用，再核执行（H4）。不因工具执行失败判否。',yes:'H4',no:'@model'},
  {id:'E1',title:'运行条件能否支撑本步执行？',description:'执行请求与返回/报错、相关运行状态。列条件、核可用、看影响；无材料不得默认通过。',yes:'D2',no:'@environment'},
 ];
 export const decisionBranches: Pick<DecisionNode, 'id' | 'yes' | 'no' | 'na'>[] = [
@@ -87,19 +87,20 @@ export function decisionQuestionIndex(id: string): number | null {
   return order[id] ?? null;
 }
 
-/** 图上换行：在顿号/逗号/问号前适度断开。 */
+/** 图上换行：固定两行断点（仅 \n，不靠自动拆字）；列表/台子仍用无换行标题。 */
 export function decisionQuestionLabelWrapped(id: string): string {
-  const label = decisionQuestionLabel(id);
-  if (label.length <= 12) return label;
-  const cut = label.search(/[、，]/);
-  if (cut > 0 && cut < label.length - 1) {
-    return `${label.slice(0, cut + 1)}\n${label.slice(cut + 1)}`;
-  }
-  if (label.endsWith('？') && label.length > 14) {
-    const mid = Math.ceil((label.length - 1) / 2);
-    return `${label.slice(0, mid)}\n${label.slice(mid)}`;
-  }
-  return label;
+  const wraps: Record<string, string> = {
+    D1: '本步模型输入是否齐全、\n精准、一致？',
+    H1: '历史相关信息是否\n正确取回？',
+    H2: 'Prompt 装配\n是否按规范？',
+    H3: '能力选用及顺序是否\n合理？',
+    H4: '工具是否按约定\n完成执行并返回？',
+    E1: '运行条件能否\n支撑本步执行？',
+    D2: '本步模型做出的决策\n是否正确？',
+    environment: '运行环境与\n安全监测',
+  };
+  if (wraps[id]) return wraps[id];
+  return decisionQuestionLabel(id);
 }
 
 export type DeriveOptions = {

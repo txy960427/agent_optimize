@@ -41,8 +41,35 @@ export type AssistStatus = {
   referenceMode?: string;
 };
 
+export type AssistPromptPayload = { system: string; user: string };
+
+function readAssistPrompt(data: unknown): AssistPromptPayload | undefined {
+  if (!data || typeof data !== "object") return undefined;
+  const prompt = (data as { prompt?: unknown }).prompt;
+  if (
+    prompt &&
+    typeof prompt === "object" &&
+    typeof (prompt as AssistPromptPayload).system === "string" &&
+    typeof (prompt as AssistPromptPayload).user === "string"
+  ) {
+    return {
+      system: (prompt as AssistPromptPayload).system,
+      user: (prompt as AssistPromptPayload).user,
+    };
+  }
+  return undefined;
+}
+
 export type LocateTraceResponse =
-  | { ok: true; mode: string; model: string; result: LocateResult; raw: string; citationContext?: CitationContext }
+  | {
+      ok: true;
+      mode: string;
+      model: string;
+      result: LocateResult;
+      raw: string;
+      prompt?: AssistPromptPayload;
+      citationContext?: CitationContext;
+    }
   | { ok: false; code?: string; error: string; raw?: string };
 
 export async function fetchAssistStatus(signal?: AbortSignal): Promise<AssistStatus> {
@@ -96,12 +123,21 @@ export async function locateSessionTrace(input: {
     model: String(data.model ?? ""),
     citationContext: data.citationContext as CitationContext | undefined,
     result: data.result as LocateResult,
+    prompt: readAssistPrompt(data),
     raw: typeof data.raw === "string" ? data.raw : JSON.stringify(data.result ?? {}, null, 2),
   };
 }
 
 export type LocateStepResponse =
-  | { ok: true; mode: string; model: string; result: LocateStepResult; raw: string; citationContext?: CitationContext }
+  | {
+      ok: true;
+      mode: string;
+      model: string;
+      result: LocateStepResult;
+      raw: string;
+      prompt?: AssistPromptPayload;
+      citationContext?: CitationContext;
+    }
   | { ok: false; code?: string; error: string; raw?: string };
 
 export async function locateTraceStep(input: {
@@ -147,12 +183,21 @@ export async function locateTraceStep(input: {
     model: String(data.model ?? ""),
     citationContext: data.citationContext as CitationContext | undefined,
     result: data.result as LocateStepResult,
+    prompt: readAssistPrompt(data),
     raw: typeof data.raw === "string" ? data.raw : JSON.stringify(data.result ?? {}, null, 2),
   };
 }
 
 export type JudgeGateResponse =
-  | { ok: true; mode: string; model: string; result: GateAssistResult; raw: string; citationContext?: CitationContext }
+  | {
+      ok: true;
+      mode: string;
+      model: string;
+      result: GateAssistResult;
+      raw: string;
+      prompt?: AssistPromptPayload;
+      citationContext?: CitationContext;
+    }
   | { ok: false; code?: string; error: string; raw?: string };
 
 export async function judgeGateInput(input: {
@@ -212,6 +257,7 @@ export async function judgeGateInput(input: {
     model: String(data.model ?? ""),
     citationContext: data.citationContext as CitationContext | undefined,
     result: data.result as GateAssistResult,
+    prompt: readAssistPrompt(data),
     raw: typeof data.raw === "string" ? data.raw : JSON.stringify(data.result ?? {}, null, 2),
   };
 }
@@ -273,16 +319,33 @@ export async function judgeDecisionInput(input: {
     model: String(data.model ?? ""),
     citationContext: data.citationContext as CitationContext | undefined,
     result: data.result as DecisionAssistResult,
+    prompt: readAssistPrompt(data),
     raw: typeof data.raw === "string" ? data.raw : JSON.stringify(data.result ?? {}, null, 2),
   };
 }
 
 export type JudgeDecisionResponse =
-  | { ok: true; mode: string; model: string; result: DecisionAssistResult; raw: string; citationContext?: CitationContext }
+  | {
+      ok: true;
+      mode: string;
+      model: string;
+      result: DecisionAssistResult;
+      raw: string;
+      prompt?: AssistPromptPayload;
+      citationContext?: CitationContext;
+    }
   | { ok: false; code?: string; error: string; raw?: string };
 
 export type JudgeAssemblyResponse =
-  | { ok: true; mode: string; model: string; result: AssemblyAssistResult; raw: string; citationContext?: CitationContext }
+  | {
+      ok: true;
+      mode: string;
+      model: string;
+      result: AssemblyAssistResult;
+      raw: string;
+      prompt?: AssistPromptPayload;
+      citationContext?: CitationContext;
+    }
   | { ok: false; code?: string; error: string; raw?: string };
 
 export async function judgeAssemblyInput(input: {
@@ -342,12 +405,21 @@ export async function judgeAssemblyInput(input: {
     model: String(data.model ?? ""),
     citationContext: data.citationContext as CitationContext | undefined,
     result: data.result as AssemblyAssistResult,
+    prompt: readAssistPrompt(data),
     raw: typeof data.raw === "string" ? data.raw : JSON.stringify(data.result ?? {}, null, 2),
   };
 }
 
 export type JudgeSelectionResponse =
-  | { ok: true; mode: string; model: string; result: SelectionAssistResult; raw: string; citationContext?: CitationContext }
+  | {
+      ok: true;
+      mode: string;
+      model: string;
+      result: SelectionAssistResult;
+      raw: string;
+      prompt?: AssistPromptPayload;
+      citationContext?: CitationContext;
+    }
   | { ok: false; code?: string; error: string; raw?: string };
 
 export async function judgeSelectionInput(input: {
@@ -407,12 +479,21 @@ export async function judgeSelectionInput(input: {
     model: String(data.model ?? ""),
     citationContext: data.citationContext as CitationContext | undefined,
     result: data.result as SelectionAssistResult,
+    prompt: readAssistPrompt(data),
     raw: typeof data.raw === "string" ? data.raw : JSON.stringify(data.result ?? {}, null, 2),
   };
 }
 
 export type JudgeExecutionResponse =
-  | { ok: true; mode: string; model: string; result: ExecutionAssistResult; raw: string; citationContext?: CitationContext }
+  | {
+      ok: true;
+      mode: string;
+      model: string;
+      result: ExecutionAssistResult;
+      raw: string;
+      prompt?: AssistPromptPayload;
+      citationContext?: CitationContext;
+    }
   | { ok: false; code?: string; error: string; raw?: string };
 
 export async function judgeExecutionInput(input: {
@@ -472,12 +553,21 @@ export async function judgeExecutionInput(input: {
     model: String(data.model ?? ""),
     citationContext: data.citationContext as CitationContext | undefined,
     result: data.result as ExecutionAssistResult,
+    prompt: readAssistPrompt(data),
     raw: typeof data.raw === "string" ? data.raw : JSON.stringify(data.result ?? {}, null, 2),
   };
 }
 
 export type JudgeHistoryResponse =
-  | { ok: true; mode: string; model: string; result: HistoryAssistResult; raw: string; citationContext?: CitationContext }
+  | {
+      ok: true;
+      mode: string;
+      model: string;
+      result: HistoryAssistResult;
+      raw: string;
+      prompt?: AssistPromptPayload;
+      citationContext?: CitationContext;
+    }
   | { ok: false; code?: string; error: string; raw?: string };
 
 export async function judgeHistoryInput(input: {
@@ -537,12 +627,21 @@ export async function judgeHistoryInput(input: {
     model: String(data.model ?? ""),
     citationContext: data.citationContext as CitationContext | undefined,
     result: data.result as HistoryAssistResult,
+    prompt: readAssistPrompt(data),
     raw: typeof data.raw === "string" ? data.raw : JSON.stringify(data.result ?? {}, null, 2),
   };
 }
 
 export type JudgeEnvironmentResponse =
-  | { ok: true; mode: string; model: string; result: EnvironmentAssistResult; raw: string; citationContext?: CitationContext }
+  | {
+      ok: true;
+      mode: string;
+      model: string;
+      result: EnvironmentAssistResult;
+      raw: string;
+      prompt?: AssistPromptPayload;
+      citationContext?: CitationContext;
+    }
   | { ok: false; code?: string; error: string; raw?: string };
 
 export async function judgeEnvironmentInput(input: {
@@ -602,6 +701,7 @@ export async function judgeEnvironmentInput(input: {
     model: String(data.model ?? ""),
     citationContext: data.citationContext as CitationContext | undefined,
     result: data.result as EnvironmentAssistResult,
+    prompt: readAssistPrompt(data),
     raw: typeof data.raw === "string" ? data.raw : JSON.stringify(data.result ?? {}, null, 2),
   };
 }

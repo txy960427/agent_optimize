@@ -9,6 +9,7 @@ import {
   promptSections,
   reasoningText,
   skillHeading,
+  systemPromptText,
   systemSections,
   toolCatalog,
 } from "../../shared/step-reading.mjs";
@@ -56,6 +57,7 @@ test("工具说明按名称从输入定义里取，历史消息不重复任务�
       },
     },
   ];
+  assert.equal(systemPromptText(input), "【约束】先看工作区");
   assert.deepEqual(systemSections(input).map((section) => section.title), ["约束"]);
   const catalog = toolCatalog(input);
   assert.equal(definitionFor(catalog, "get_workspace_status").description, "读取当前工作区状态");

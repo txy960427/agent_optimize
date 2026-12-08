@@ -28,10 +28,13 @@ try {
     deskHistoryBreakdown,
     deskDecisionBreakdown,
     deskExecutionBreakdown,
+    deskEnvironmentBreakdown,
     deskSelectionBreakdown,
+    selectionMaterialParts,
     normalizeStepResults,
     EMPTY_GROUP,
     EMPTY_ENVIRONMENT,
+    ENVIRONMENT_INDIRECT_NOTE,
     EMPTY_ASSEMBLY_SPEC,
     EMPTY_CONTRAST,
     EMPTY_TASK_STATE,
@@ -142,7 +145,7 @@ try {
       [no, { H1: "yes", H2: "yes", H3: "yes", H4: "yes" }, "architecture", ["D1", "H1", "H2", "H3", "H4"]],
       [yes, { E1: "yes", D2: "no" }, "model", ["D1", "E1", "D2"]],
       [yes, { E1: "no" }, "environment", ["D1", "E1"]],
-      [yes, { E1: "yes", D2: "yes" }, "architecture", ["D1", "E1", "D2"]],
+      [yes, { E1: "yes", D2: "yes", H4: "yes" }, "architecture", ["D1", "E1", "D2", "H4"]],
     ];
     for (const [verdicts, answers, candidate, ids] of cases) {
       const surface = deskSurface({ submitted: true, verdicts, answers });
@@ -181,21 +184,22 @@ try {
       deskSubmitError({
         kind: "criteria",
         verdicts: { complete: "no", precise: "yes", consistent: "unknown" },
-        notes: { complete: "缺登记号", precise: "", consistent: "   " },
+        notes: { complete: "", precise: "", consistent: "" },
       }),
-      "请为不符合或资料不足的标准补充依据。",
+      null,
     );
     assert.equal(
       deskSubmitError({
         kind: "criteria",
         verdicts: no,
-        notes: { complete: "缺登记号", precise: "", consistent: "" },
+        notes: { complete: "", precise: "", consistent: "" },
       }),
       null,
     );
     assert.equal(deskSubmitError({ kind: "node", answer: "", note: "有依据" }), "先选择判断结果。");
-    assert.equal(deskSubmitError({ kind: "node", answer: "yes", note: "  " }), "请写下判断依据或需要补充的信息。");
-    assert.equal(deskSubmitError({ kind: "node", answer: "na", note: "这一步没有历史" }), null);
+    assert.equal(deskSubmitError({ kind: "node", answer: "yes", note: "  " }), null);
+    assert.equal(deskSubmitError({ kind: "node", answer: "no", note: "" }), null);
+    assert.equal(deskSubmitError({ kind: "gate", gate: "no", note: "" }), null);
   });
 
   const input = {
@@ -407,7 +411,7 @@ try {
     assert.deepEqual(deskEvidence("H2", { input, output, tools: [], environment: [] }), []);
   });
 
-  test("H3 左栏：本步选用 / 工具目录；deskEvidence 空列表", () => {
+  test("H3 左栏：本步选用 / 工具目录 / 技能目录；deskEvidence 空列表", () => {
     const selected = deskSelectionBreakdown({ input, output });
     assert.match(selected.scene, /直连工具|Skill/);
     assert.deepEqual(
@@ -415,6 +419,10 @@ try {
       ["lookup", "open_viewer"],
     );
     assert.ok(selected.tools.some((item) => !item.empty || item.label === "工具目录"));
+    assert.deepEqual(
+      selectionMaterialParts.map(([id]) => id),
+      ["selection", "tools", "skills"],
+    );
     assert.deepEqual(deskEvidence("H3", { input, output, tools: [], environment: [] }), []);
     const none = deskSelectionBreakdown({
       input,
@@ -567,6 +575,7 @@ try {
     assert.equal(paired.stepResults.length, 0);
 
     assert.match(EMPTY_ENVIRONMENT, /不得.*默认/);
+    assert.match(EMPTY_ENVIRONMENT, /间接运行线索|本步也未见/);
     const missing = deskEvidence("E1", { input, output, tools: [], environment: [] });
     assert.deepEqual(
       missing.map((item) => [item.empty, item.text]),
@@ -584,7 +593,7 @@ try {
     );
   });
 
-  test("对照条：D1/H1/H2/H3/H4/D2 无对照条；E1 保留环境对照", () => {
+  test("对照条：D1/H1/H2/H3/H4/D2/E1 均无对照条（E1 改走间接线索左栏）", () => {
     const source = {
       input,
       output,
@@ -598,7 +607,66 @@ try {
     assert.equal(deskContrast("H2", source), null);
     assert.equal(deskContrast("H3", source), null);
     assert.equal(deskContrast("H4", source), null);
-    assert.equal(deskContrast("E1", source)?.empty, true);
+    assert.equal(deskContrast("E1", source), null);
+  });
+
+  test("E1 间接线索：本步 ERROR / 失败启发式；仅部署标签仍算空", () => {
+    const empty = deskEnvironmentBreakdown({ stepObservations: [], traceObservations: [] });
+    assert.equal(empty.empty, true);
+    assert.equal(empty.summary, EMPTY_ENVIRONMENT);
+    assert.match(empty.alertEmptyText, /未见 ERROR/);
+
+    const tagsOnly = deskEnvironmentBreakdown({
+      stepObservations: [
+        {
+          id: "obs-tag",
+          name: "ChatOpenAI",
+          level: "DEFAULT",
+          environment: "default",
+        },
+      ],
+    });
+    assert.equal(tagsOnly.empty, true);
+    assert.equal(tagsOnly.records.length, 0);
+    assert.ok(tagsOnly.tags.some((item) => item.text === "default"));
+
+    const filled = deskEnvironmentBreakdown({
+      stepObservations: [
+        {
+          id: "obs-err",
+          name: "tool_run",
+          level: "ERROR",
+          statusMessage: "permission denied",
+          environment: "staging",
+          version: "1.2.3",
+          output: "ignored when ERROR",
+        },
+        {
+          id: "obs-hint",
+          name: "open_viewer",
+          level: "DEFAULT",
+          statusMessage: "",
+          output: "Connection timed out to sandbox host",
+        },
+      ],
+      traceObservations: [
+        {
+          id: "obs-other",
+          name: "elsewhere",
+          level: "WARNING",
+          statusMessage: "quota almost exhausted",
+        },
+      ],
+    });
+    assert.equal(filled.empty, false);
+    assert.match(filled.summary, /间接判据/);
+    assert.equal(filled.note, ENVIRONMENT_INDIRECT_NOTE);
+    assert.ok(filled.alerts.some((item) => /本步异常 · ERROR · tool_run/.test(item.name)));
+    assert.ok(filled.alerts.some((item) => /同Trace异常 · WARNING · elsewhere/.test(item.name)));
+    assert.ok(filled.failureHints.some((item) => /open_viewer/.test(item.name)));
+    assert.ok(filled.tags.some((item) => item.text === "staging"));
+    assert.equal(filled.records.length, 3);
+    assert.ok(filled.records.every((item) => !/部署标签/.test(item.name)));
   });
 
   test("结案：单对象带 brief；待补无对象名且保留缺项", () => {

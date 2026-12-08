@@ -21,18 +21,34 @@ test("历史材料摘要含非空块", () => {
   assert.equal(summary.empty, false);
 });
 
-test("system：先判依赖；空且不依赖可通过；不含当前 case 工具名", () => {
+test("system：先判依赖；空且不依赖可通过；不得因空默认证据不足；不含当前 case 工具名", () => {
   assert.match(DEFAULT_HISTORY_SYSTEM, /历史相关信息是否正确取回/);
-  assert.match(DEFAULT_HISTORY_SYSTEM, /先判依赖|不依赖历史/);
-  assert.match(DEFAULT_HISTORY_SYSTEM, /不依赖且材料空也可通过|空也算过|不依赖历史，三块为空/);
+  assert.match(DEFAULT_HISTORY_SYSTEM, /要不要历史|不依赖历史/);
+  assert.match(DEFAULT_HISTORY_SYSTEM, /空也算过|三块为空/);
+  assert.match(DEFAULT_HISTORY_SYSTEM, /不得仅因三块皆空就选 unknown/);
+  assert.match(DEFAULT_HISTORY_SYSTEM, /decision→是\/否\/证据不足/);
+  assert.doesNotMatch(DEFAULT_HISTORY_SYSTEM, /不清楚/);
   assert.doesNotMatch(DEFAULT_HISTORY_SYSTEM, /open_viewer_background|pa_query_study|open_app/);
   const prompt = buildHistoryPrompt({
     issueBrief: "应基于上一轮已确认对象继续",
     traceId: "t1",
     materials: summarizeHistoryMaterials(breakdown),
+    inputBreakdown: {
+      task: { text: "继续处理对象 42", empty: false },
+      priorSteps: [],
+      earlierTurns: [],
+    },
+    stepOutput: {
+      empty: false,
+      text: "",
+      decisions: [{ name: "open_viewer", argsText: "id=42" }],
+    },
   });
   assert.match(prompt.user, /会话历史/);
   assert.match(prompt.user, /ID=42/);
+  assert.match(prompt.user, /## 本步背景（通用只读）/);
+  assert.match(prompt.user, /继续处理对象 42/);
+  assert.match(prompt.user, /open_viewer/);
 });
 
 test("parse：yes/no；缺 reason 失败", () => {

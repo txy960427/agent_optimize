@@ -14,6 +14,6 @@
 
 首页1保留书册视觉，首页2沿用左右阅读页构图，以设备号重复追问情境播放完整问题驱动SOP：发现问题、定位对象、查专项方法与案例、对照验证、沉淀与持续测评及指南更新。总纲只是其中归因环节。两版主标题为“医疗设备智能体的调优方法与实践”，保留从前言开始、开始排查和全书目录。四项目标带有简短含义；不再用三层交付图或三个抽象工作任务作为首页主题。三种完整使用路径留在前言。
 
-当前工作台只读加载data目录中的内网Langfuse实际JSON导出，不是内网实时查询。100条Trace、34个非空Session、2,151条Observation；7条Trace未记录Session。原始记录不改写；人工判断、引用、映射修正与验证文本保存在本机。LLM未配置，入口禁用，不返回预设建议。首页设备号情境由用户提出并标为示例，不冒充导出或已执行的调优结果；工作台中的附带参考分析不会自动写入用户判断。
+实操区可切换实时数据（内网 Langfuse 只读查询）与本地导出（data 目录离线 JSON）。本地导出约 100 条 Trace、34 个非空 Session、2,151 条 Observation；7 条 Trace 未记录 Session。原始记录不改写；人工判断、引用、映射修正与验证文本保存在本机。LLM 辅助由服务端 ASSIST_LLM_*（OpenAI 兼容）配置；未配置时入口禁用，不返回预设建议。首页设备号情境由用户提出并标为示例，不冒充导出或已执行的调优结果；工作台中的附带参考分析不会自动写入用户判断。
 
 当前规范见[POSITIONING.md](docs/product/POSITIONING.md)、[PRD](docs/product/PRD.md)、[HOME-V12.md](docs/product/HOME-V12.md)及[实际工作台](docs/product/REAL-DATA-WORKSPACE.md)。前言原文的读取和产品理解分别归档于[前言阅读记录](docs/product/PREFACE-READING-NOTES.md)。

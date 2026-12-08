@@ -15,8 +15,7 @@ import { projectTrace } from "../../shared/trace-workspace.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 
-const root = "http://127.0.0.1:4173",
-  storeKey = "agent-tuning-real-export-v1";
+const root = "http://127.0.0.1:4173";
 const out = new URL("../../web/test-results/trace-workspace/", import.meta.url);
 await fs.mkdir(out, { recursive: true });
 const loader = await createServer({
@@ -100,22 +99,11 @@ async function open(
   inv.sourceVersion = trace.source.version;
   inv.sourceFingerprint = trace.source.fingerprint;
   await context.addInitScript(
-    ({ key, inv }) => {
-      if (!sessionStorage.getItem("timeline-seeded")) {
-        localStorage.setItem(
-          key,
-          JSON.stringify({
-            investigations: [inv],
-            selectedObject: "system",
-            returnTo: null,
-            positions: {},
-          }),
-        );
-        sessionStorage.setItem("timeline-seeded", "yes");
-      }
+    ({ inv }) => {
+      window.__AGENT_TUNING_SEED_INVESTIGATIONS__ = [inv];
       localStorage.setItem("agent-tuning-data-source", "export");
     },
-    { key: storeKey, inv },
+    { inv },
   );
   await page.goto(root + "/#/work/" + inv.id);
   try {
@@ -204,10 +192,9 @@ try {
       .click();
     await expect(entry.locator(".tw")).toBeVisible();
     const created = await entry.evaluate(
-      (key) => JSON.parse(localStorage.getItem(key)).investigations[0],
-      storeKey,
+      () => window.__AGENT_TUNING_INVESTIGATIONS__?.[0],
     );
-    assert.ok(created.sourceFingerprint);
+    assert.ok(created?.sourceFingerprint);
     await fresh.close();
     results.push({ name: "cases-entry-and-export-capability", passed: true });
     for (const [id, count] of [
@@ -237,8 +224,6 @@ try {
         await deviation(page);
         await page.locator(".tw-step").nth(2).click();
         await expect(page.locator(".tw-reading-note")).toContainText("步骤 2");
-        await page.reload();
-        await expect(page.locator(".tw-reading-note")).toContainText("步骤 2");
         await page.locator(".tw-reading-note button").click();
         await expect(
           page.getByRole("textbox", { name: "预期结果", exact: true }),
@@ -252,8 +237,7 @@ try {
           .click();
         await expect(page.locator(".pt-decision")).toBeVisible();
         const stored = await page.evaluate(
-          (key) => JSON.parse(localStorage.getItem(key)).investigations[0],
-          storeKey,
+          () => window.__AGENT_TUNING_INVESTIGATIONS__?.[0],
         );
         assert.equal(stored.modelObservationId, model.id);
         assert.equal(stored.location.entry, "D1");
@@ -323,8 +307,7 @@ try {
         .click();
       await expect(page.locator(".pt-decision")).toBeVisible();
       const stored = await page.evaluate(
-        (key) => JSON.parse(localStorage.getItem(key)).investigations[0],
-        storeKey,
+        () => window.__AGENT_TUNING_INVESTIGATIONS__?.[0],
       );
       assert.equal(stored.modelObservationId, "k1-g");
     }
@@ -351,8 +334,7 @@ try {
         .click();
       await expect(page.locator(".pt-decision")).toBeVisible();
       const stored = await page.evaluate(
-        (key) => JSON.parse(localStorage.getItem(key)).investigations[0],
-        storeKey,
+        () => window.__AGENT_TUNING_INVESTIGATIONS__?.[0],
       );
       assert.equal(stored.location.entry, "H4");
       assert.deepEqual(stored.verdicts, {

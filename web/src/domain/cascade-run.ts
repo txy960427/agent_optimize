@@ -1,4 +1,4 @@
-import { canApplyCitations, type CitationContext } from "../../../shared/assist-sources.mjs";
+import { type CitationContext } from "../../../shared/assist-sources.mjs";
 import {
   decisionQuestionShortLabel,
   decisionTarget,
@@ -15,8 +15,10 @@ export type CascadeStepStatus =
 export type CascadeStepDetail = {
   /** 调用来源：api 节点 Assist / stub */
   source: "api" | "stub";
-  /** 原始模型输出或序列化结果 */
+  /** 原始辅助AI输出或序列化结果 */
   raw?: string;
+  /** 发给辅助AI的最终 system/user */
+  prompt?: { system: string; user: string };
   /** 解析后的结构化结果 */
   parsed?: unknown;
   citationContext?: CitationContext;
@@ -238,8 +240,9 @@ export function applyCascadeVerdict(
     return { ...run, status: "done" };
   }
 
-  const citationBlocked = input.detail?.source === "api" && !canApplyCitations(input.detail.citationContext);
-  const clarification = input.askUser?.trim() || (citationBlocked && input.decision !== "unknown" ? `依据待核实：${input.reason || "请人工核对来源。"}` : "");
+  // 引用待核实只影响证据采纳，不改写 yes/no，也不再为此暂停级联。
+  // 仅 askUser（模型主动追问）才改成 unknown 并暂停。
+  const clarification = input.askUser?.trim() || "";
   if (clarification) {
     input = {
       ...input,
@@ -288,7 +291,9 @@ export function applyCascadeVerdict(
 
   const isMain = input.threadId === "main";
   const answers = { ...run.answers };
-  if (isMain && input.decision && !clarification && !citationBlocked) answers[input.nodeId] = input.decision;
+  if (isMain && input.decision && input.decision !== "unknown" && !clarification) {
+    answers[input.nodeId] = input.decision;
+  }
 
   let selectionFault = run.selectionFault;
   if (isMain && fault) selectionFault = fault;

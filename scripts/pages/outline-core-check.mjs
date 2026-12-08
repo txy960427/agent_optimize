@@ -33,7 +33,7 @@ try{
  await reset();await answer('是');await answer('是');await answer('否');await candidate('运行环境与安全监测');
  await reset();await answer('是');await answer('是');await answer('是');await candidate('架构设计');
  await reset();await answer('证据不足');assert((await panel.innerText()).includes('当前不生成候选对象'));assert.equal(await graph.locator('.decision-path-candidate').count(),0);await shot('06-evidence-gap.png',panel);
- await reset();await answer('否');await answer('本任务不适用');assert((await panel.innerText()).includes('Skill 说明'));await answer('否');await candidate('Prompt');
+ await reset();await answer('否');await answer('是');assert((await panel.innerText()).includes('Skill 说明'));await answer('否');await candidate('Prompt');
  await graph.locator('.decision-path-history>button').first().click();await answer('是');assert.equal(await graph.locator('.decision-path-history>button').count(),1,'Stale downstream answers survived an upstream change');assert((await panel.innerText()).includes('模型的判断'));
  await graph.getByRole('button',{name:'退回上一项',exact:true}).click();assert.equal(await graph.locator('.decision-path-history>button').count(),0);
  await graph.locator('.react-flow__node[data-id="H4"]').click();assert((await panel.innerText()).includes('工具请求参数'));assert(await panel.getByRole('button',{name:'是',exact:true}).isDisabled());await panel.getByRole('button',{name:'回到当前判断',exact:true}).click();

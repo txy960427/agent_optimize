@@ -97,28 +97,71 @@ export function mockLocateCompletion({ issue = '', traces = [] }) {
   });
 }
 
+function isAbortError(error) {
+  return (
+    error?.name === 'AbortError' ||
+    error?.code === 20 ||
+    /operation was aborted|aborted/i.test(String(error?.message ?? error ?? ''))
+  );
+}
+
+function assistHostOf(baseUrl) {
+  try {
+    return baseUrl ? new URL(baseUrl).host : '未配置';
+  } catch {
+    return String(baseUrl || '未配置');
+  }
+}
+
+export function isAssistNetworkError(error) {
+  if (!error || isAbortError(error)) return false;
+  const message = String(error?.message ?? error ?? '');
+  const causeMessage = String(error?.cause?.message ?? '');
+  const causeCode = String(error?.cause?.code ?? error?.code ?? '');
+  return (
+    error?.name === 'TypeError' ||
+    /fetch failed|network|ECONNRESET|ENOTFOUND|ECONNREFUSED|EAI_AGAIN|CERT_|unable to verify/i.test(
+      `${message} ${causeMessage} ${causeCode}`,
+    )
+  );
+}
+
+/** 把 Node/undici 的「fetch failed」收成可操作的中文说明（不回显密钥）。 */
+export function describeAssistFetchFailure(error, baseUrl) {
+  const host = assistHostOf(baseUrl);
+  const cause = error?.cause;
+  const detail = [cause?.code, cause?.message || (error?.message && error.message !== 'fetch failed' ? error.message : null)]
+    .filter(Boolean)
+    .join(' · ');
+  return `无法连接辅助模型（${host}）${detail ? `：${detail}` : '：网络请求失败'}。请检查 ASSIST_LLM_BASE_URL 是否可达，或稍后重试。`;
+}
+
 async function readChatCompletion(config, { system, user }) {
   if (config.assist?.mode === 'mock') {
     return { text: null, mock: true };
   }
-  const endpoint = `${config.assist.baseUrl}/chat/completions`;
+  const baseUrl = config.assist.baseUrl;
+  const endpoint = `${baseUrl}/chat/completions`;
+  const timeoutMs = Number(config.assist.timeoutMs) > 0 ? Number(config.assist.timeoutMs) : 300000;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), config.assist.timeoutMs);
-  try {
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const body = JSON.stringify({
+    model: config.assist.model,
+    temperature: 0,
+    messages: [
+      { role: 'system', content: system },
+      { role: 'user', content: user },
+    ],
+  });
+
+  const attemptOnce = async () => {
     const response = await fetch(endpoint, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${config.assist.apiKey}`,
       },
-      body: JSON.stringify({
-        model: config.assist.model,
-        temperature: 0,
-        messages: [
-          { role: 'system', content: system },
-          { role: 'user', content: user },
-        ],
-      }),
+      body,
       signal: controller.signal,
     });
     const payload = await response.json().catch(() => ({}));
@@ -135,6 +178,35 @@ async function readChatCompletion(config, { system, user }) {
       throw error;
     }
     return { text: String(text), mock: false, usage: payload.usage || null };
+  };
+
+  try {
+    try {
+      return await attemptOnce();
+    } catch (error) {
+      if (isAbortError(error) || !isAssistNetworkError(error) || controller.signal.aborted) {
+        throw error;
+      }
+      // 瞬时网络抖动：同一次超时窗口内再试一次
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      if (controller.signal.aborted) throw error;
+      return await attemptOnce();
+    }
+  } catch (error) {
+    if (isAbortError(error)) {
+      const timedOut = new Error(
+        `辅助模型调用超时（${Math.round(timeoutMs / 1000)} 秒）。可检查 ASSIST_LLM_BASE_URL / MODEL，或调大 ASSIST_LLM_TIMEOUT_MS 后重启。`,
+      );
+      timedOut.statusCode = 504;
+      throw timedOut;
+    }
+    if (isAssistNetworkError(error)) {
+      const wrapped = new Error(describeAssistFetchFailure(error, baseUrl));
+      wrapped.statusCode = 503;
+      wrapped.cause = error;
+      throw wrapped;
+    }
+    throw error;
   } finally {
     clearTimeout(timer);
   }
@@ -200,7 +272,7 @@ export async function locateSessionTrace({
   if (completion.mock && bundle.mode !== "off") raw = JSON.stringify(mockSourceReferences(JSON.parse(raw), bundle));
   const parsed = parseLocateResult(raw, traces);
   if (!parsed.ok) {
-    return { ok: false, code: 'parse_error', error: parsed.error, raw };
+    return { ok: false, code: 'parse_error', error: parsed.error, raw, prompt: boundPrompt };
   }
   const validationStarted = performance.now();
   const citationContext = resolveSourceReferences(parsed.value, bundle);
@@ -211,6 +283,7 @@ export async function locateSessionTrace({
     model: config.assist.model,
     value: parsed.value,
     citationContext,
+    prompt: boundPrompt,
     timings: { prepareMs: modelStarted - sourceStarted, modelMs, validationMs, totalMs: performance.now() - sourceStarted },
     usage: completion.usage || null,
     raw,
@@ -328,7 +401,7 @@ export async function locateTraceStep({
   if (completion.mock && bundle.mode !== "off") raw = JSON.stringify(mockSourceReferences(JSON.parse(raw), bundle));
   const parsed = parseLocateStepResult(raw, summary);
   if (!parsed.ok) {
-    return { ok: false, code: 'parse_error', error: parsed.error, raw };
+    return { ok: false, code: 'parse_error', error: parsed.error, raw, prompt: boundPrompt };
   }
   const validationStarted = performance.now();
   const citationContext = resolveSourceReferences(parsed.value, bundle);
@@ -339,6 +412,7 @@ export async function locateTraceStep({
     model: config.assist.model,
     value: parsed.value,
     citationContext,
+    prompt: boundPrompt,
     timings: { prepareMs: modelStarted - sourceStarted, modelMs, validationMs, totalMs: performance.now() - sourceStarted },
     usage: completion.usage || null,
     raw,
@@ -427,7 +501,7 @@ export async function judgeGateInput({
   if (completion.mock && bundle.mode !== "off") raw = JSON.stringify(mockSourceReferences(JSON.parse(raw), bundle));
   const parsed = parseGateResult(raw);
   if (!parsed.ok) {
-    return { ok: false, code: 'parse_error', error: parsed.error, raw };
+    return { ok: false, code: 'parse_error', error: parsed.error, raw, prompt: boundPrompt };
   }
   const validationStarted = performance.now();
   const citationContext = resolveSourceReferences(parsed.value, bundle);
@@ -441,6 +515,7 @@ export async function judgeGateInput({
     timings: { prepareMs: modelStarted - sourceStarted, modelMs, validationMs, totalMs: performance.now() - sourceStarted },
     usage: completion.usage || null,
     raw,
+    prompt: boundPrompt,
   };
 }
 
@@ -526,7 +601,7 @@ export async function judgeDecisionInput({
   if (completion.mock && bundle.mode !== "off") raw = JSON.stringify(mockSourceReferences(JSON.parse(raw), bundle));
   const parsed = parseDecisionResult(raw);
   if (!parsed.ok) {
-    return { ok: false, code: 'parse_error', error: parsed.error, raw };
+    return { ok: false, code: 'parse_error', error: parsed.error, raw, prompt: boundPrompt };
   }
   const validationStarted = performance.now();
   const citationContext = resolveSourceReferences(parsed.value, bundle);
@@ -540,6 +615,7 @@ export async function judgeDecisionInput({
     timings: { prepareMs: modelStarted - sourceStarted, modelMs, validationMs, totalMs: performance.now() - sourceStarted },
     usage: completion.usage || null,
     raw,
+    prompt: boundPrompt,
   };
 }
 
@@ -626,7 +702,7 @@ export async function judgeAssemblyInput({
   if (completion.mock && bundle.mode !== "off") raw = JSON.stringify(mockSourceReferences(JSON.parse(raw), bundle));
   const parsed = parseAssemblyResult(raw);
   if (!parsed.ok) {
-    return { ok: false, code: 'parse_error', error: parsed.error, raw };
+    return { ok: false, code: 'parse_error', error: parsed.error, raw, prompt: boundPrompt };
   }
   const validationStarted = performance.now();
   const citationContext = resolveSourceReferences(parsed.value, bundle);
@@ -640,6 +716,7 @@ export async function judgeAssemblyInput({
     timings: { prepareMs: modelStarted - sourceStarted, modelMs, validationMs, totalMs: performance.now() - sourceStarted },
     usage: completion.usage || null,
     raw,
+    prompt: boundPrompt,
   };
 }
 
@@ -725,7 +802,7 @@ export async function judgeSelectionInput({
   if (completion.mock && bundle.mode !== "off") raw = JSON.stringify(mockSourceReferences(JSON.parse(raw), bundle));
   const parsed = parseSelectionResult(raw);
   if (!parsed.ok) {
-    return { ok: false, code: 'parse_error', error: parsed.error, raw };
+    return { ok: false, code: 'parse_error', error: parsed.error, raw, prompt: boundPrompt };
   }
   const validationStarted = performance.now();
   const citationContext = resolveSourceReferences(parsed.value, bundle);
@@ -739,6 +816,7 @@ export async function judgeSelectionInput({
     timings: { prepareMs: modelStarted - sourceStarted, modelMs, validationMs, totalMs: performance.now() - sourceStarted },
     usage: completion.usage || null,
     raw,
+    prompt: boundPrompt,
   };
 }
 
@@ -824,7 +902,7 @@ export async function judgeExecutionInput({
   if (completion.mock && bundle.mode !== "off") raw = JSON.stringify(mockSourceReferences(JSON.parse(raw), bundle));
   const parsed = parseExecutionResult(raw);
   if (!parsed.ok) {
-    return { ok: false, code: 'parse_error', error: parsed.error, raw };
+    return { ok: false, code: 'parse_error', error: parsed.error, raw, prompt: boundPrompt };
   }
   const validationStarted = performance.now();
   const citationContext = resolveSourceReferences(parsed.value, bundle);
@@ -838,6 +916,7 @@ export async function judgeExecutionInput({
     timings: { prepareMs: modelStarted - sourceStarted, modelMs, validationMs, totalMs: performance.now() - sourceStarted },
     usage: completion.usage || null,
     raw,
+    prompt: boundPrompt,
   };
 }
 
@@ -923,7 +1002,7 @@ export async function judgeHistoryInput({
   if (completion.mock && bundle.mode !== "off") raw = JSON.stringify(mockSourceReferences(JSON.parse(raw), bundle));
   const parsed = parseHistoryResult(raw);
   if (!parsed.ok) {
-    return { ok: false, code: 'parse_error', error: parsed.error, raw };
+    return { ok: false, code: 'parse_error', error: parsed.error, raw, prompt: boundPrompt };
   }
   const validationStarted = performance.now();
   const citationContext = resolveSourceReferences(parsed.value, bundle);
@@ -937,6 +1016,7 @@ export async function judgeHistoryInput({
     timings: { prepareMs: modelStarted - sourceStarted, modelMs, validationMs, totalMs: performance.now() - sourceStarted },
     usage: completion.usage || null,
     raw,
+    prompt: boundPrompt,
   };
 }
 
@@ -944,7 +1024,7 @@ export function mockEnvironmentCompletion({ issueBrief = '', materials = null } 
   return JSON.stringify({
     version: 2,
     decision: 'unknown',
-    reason: 'mock：环境材料不足时默认不清楚，不能默认通过。',
+    reason: 'mock：环境材料不足时默认证据不足，不能默认通过。',
     selectionFault: null,
     askUser: null,
   });
@@ -1022,7 +1102,7 @@ export async function judgeEnvironmentInput({
   if (completion.mock && bundle.mode !== "off") raw = JSON.stringify(mockSourceReferences(JSON.parse(raw), bundle));
   const parsed = parseEnvironmentResult(raw);
   if (!parsed.ok) {
-    return { ok: false, code: 'parse_error', error: parsed.error, raw };
+    return { ok: false, code: 'parse_error', error: parsed.error, raw, prompt: boundPrompt };
   }
   const validationStarted = performance.now();
   const citationContext = resolveSourceReferences(parsed.value, bundle);
@@ -1036,6 +1116,7 @@ export async function judgeEnvironmentInput({
     timings: { prepareMs: modelStarted - sourceStarted, modelMs, validationMs, totalMs: performance.now() - sourceStarted },
     usage: completion.usage || null,
     raw,
+    prompt: boundPrompt,
   };
 }
 

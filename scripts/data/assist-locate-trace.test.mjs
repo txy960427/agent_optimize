@@ -127,22 +127,25 @@ test("摘要列表带 1-based 序号并截断过长正文", () => {
   assert.equal(rows[0].id, "x");
   assert.ok(rows[0].input.length < 400);
   assert.ok(rows[0].output.length < 400);
-  assert.equal(rows[0].errorCount, 2);
+  assert.equal(rows[0].duration, undefined);
+  assert.equal(rows[0].observationCount, undefined);
+  assert.equal(rows[0].errorCount, undefined);
 });
 
-test("默认提示词把 SOP 放在 system，实例数据放在 user，JSON 约束单独成节", () => {
-  assert.match(DEFAULT_LOCATE_SYSTEM, /排查 SOP/);
+test("默认提示词把概念与步骤分层放在 system，实例数据放在 user，JSON 约束单独成节", () => {
+  assert.match(DEFAULT_LOCATE_SYSTEM, /# 概念/);
+  assert.match(DEFAULT_LOCATE_SYSTEM, /# 排查步骤/);
   assert.match(DEFAULT_LOCATE_SYSTEM, /任务段/);
   assert.match(DEFAULT_LOCATE_SYSTEM, /第一条不符合预期/);
-  assert.match(DEFAULT_LOCATE_SYSTEM, /示例/);
-  assert.match(DEFAULT_LOCATE_SYSTEM, /输入输出约束/);
+  assert.match(DEFAULT_LOCATE_SYSTEM, /# 示例/);
+  assert.match(DEFAULT_LOCATE_SYSTEM, /# 输出格式/);
   assert.match(DEFAULT_LOCATE_SYSTEM, /"version":\s*2/);
   assert.equal(DEFAULT_LOCATE_SYSTEM.includes("{{issue}}"), false);
 
   assert.match(DEFAULT_LOCATE_USER_TEMPLATE, /\{\{issue\}\}/);
   assert.match(DEFAULT_LOCATE_USER_TEMPLATE, /\{\{traces_summary_json\}\}/);
   assert.equal(/\{\{symptom\}\}|\{\{expected\}\}/.test(DEFAULT_LOCATE_USER_TEMPLATE), false);
-  assert.equal(/排查 SOP|任务段定义/.test(DEFAULT_LOCATE_USER_TEMPLATE), false);
+  assert.equal(/# 排查步骤|任务段定义/.test(DEFAULT_LOCATE_USER_TEMPLATE), false);
 
   const built = buildLocatePrompt({
     issue: "选中检查不对，应返回当前选中",
@@ -153,7 +156,7 @@ test("默认提示词把 SOP 放在 system，实例数据放在 user，JSON 约�
   assert.match(built.user, /选中检查不对，应返回当前选中/);
   assert.match(built.user, /sess-1/);
   assert.match(built.user, /"index": 1/);
-  assert.equal(/排查 SOP/.test(built.user), false);
+  assert.equal(/# 排查步骤/.test(built.user), false);
 
   const custom = buildLocatePrompt({
     issue: "x",

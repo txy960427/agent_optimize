@@ -64,9 +64,10 @@ test("材料摘要带装配结构与四块材料", () => {
 
 test("提示词含装配边界、规范状态与材料占位", () => {
   assert.match(DEFAULT_ASSEMBLY_SYSTEM, /源文写差但已装入|装配≠源文写差/);
-  assert.match(DEFAULT_ASSEMBLY_SYSTEM, /不属于本节点/);
+  assert.match(DEFAULT_ASSEMBLY_SYSTEM, /# 其他节点再看/);
   assert.match(DEFAULT_ASSEMBLY_SYSTEM, /decision/);
-  assert.match(DEFAULT_ASSEMBLY_SYSTEM, /yes \/ no \/ unknown \/ na/);
+  assert.match(DEFAULT_ASSEMBLY_SYSTEM, /yes \/ no \/ unknown/);
+  assert.doesNotMatch(DEFAULT_ASSEMBLY_SYSTEM, /\/ na/);
   assert.match(DEFAULT_ASSEMBLY_USER_TEMPLATE, /\{\{assemblyStructureJson\}\}/);
   assert.match(DEFAULT_ASSEMBLY_USER_TEMPLATE, /\{\{specStatus\}\}/);
   assert.match(DEFAULT_ASSEMBLY_USER_TEMPLATE, /\{\{rulesText\}\}/);
@@ -95,7 +96,7 @@ test("合法结果可灌入；askUser 时不改总问", () => {
         structure: { ok: null, note: "暂无规范" },
       },
       evidence: [{ part: "spec", ref: "", point: "暂无装配规范" }],
-      reason: "暂无规范，建议不清楚",
+      reason: "暂无规范，建议证据不足",
       askUser: null,
       notes: "",
     }),
@@ -105,7 +106,7 @@ test("合法结果可灌入；askUser 时不改总问", () => {
   const form = applyAssemblyAssistToForm(parsed.value);
   assert.equal(form.applied, true);
   assert.equal(form.draft, "unknown");
-  assert.match(form.note, /不清楚|暂无规范/);
+  assert.match(form.note, /证据不足|暂无规范/);
 
   const ask = parseAssemblyResult({
     version: 1,

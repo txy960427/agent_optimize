@@ -1,9 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  buildContextVars,
   buildSessionNeighborsJson,
   buildTraceStepsJson,
   formatCascadePriorJson,
+  formatSessionNeighborsBrief,
+  formatTraceStepsBrief,
   parseAssistVerdict,
 } from "../../shared/assist-verdict.mjs";
 
@@ -70,6 +73,37 @@ test("traceSteps / neighbors / cascadePrior 组包", () => {
     { nodeId: "D1", label: "模型输入", decision: "yes", reason: "x".repeat(200) },
   ]);
   assert.equal(prior[0].reason.length, 160);
+});
+
+test("情境步骤/邻 Trace 压成一行，不塞 JSON 数组", () => {
+  const steps = buildTraceStepsJson(
+    [
+      { index: 1, title: "一步", owner: "a" },
+      { index: 2, title: "二步", owner: "b" },
+    ],
+    2,
+  );
+  assert.match(formatTraceStepsBrief(steps, 2, 2), /当前第 2\/2 步 · 二步/);
+  assert.match(
+    formatSessionNeighborsBrief([
+      { traceId: "t1", relative: "before", stepCount: 1 },
+      { traceId: "t2", relative: "after", stepCount: 2 },
+    ]),
+    /同 Session 另有 2 条 Trace/,
+  );
+  assert.doesNotMatch(
+    formatSessionNeighborsBrief([{ traceId: "t1", relative: "before", stepCount: 1 }]),
+    /t1/,
+  );
+  const vars = buildContextVars({
+    stepIndex: 2,
+    stepCount: 2,
+    traceStepsJson: steps,
+    sessionNeighborsJson: [{ traceId: "t9", relative: "after", stepCount: 1 }],
+  });
+  assert.match(vars.traceStepsJson, /当前第 2\/2 步/);
+  assert.match(vars.sessionNeighborsJson, /同 Session 另有 1 条/);
+  assert.equal(vars.traceStepsJson.includes("["), false);
 });
 
 test("步骤一览读取 stepsFor 的 loop 结构，不丢步骤名与 Agent", () => {

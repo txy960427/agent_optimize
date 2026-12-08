@@ -1,8 +1,14 @@
-import { sourceOrigin, callFieldOrigins } from "./assist-sources.mjs";
+﻿import { sourceOrigin, callFieldOrigins } from "./assist-sources.mjs";
+import { normalizeAssistPreviewText } from "./assist-preview-text.mjs";
 import {
   normalizeLocateIssue,
   requireLocateIssue,
 } from "./assist-locate-trace.mjs";
+import {
+  formatStepBackgroundJson,
+  summarizeStepBackground,
+  withStepBackground,
+} from "./assist-step-background.mjs";
 import {
   ASSIST_VERDICT_SCHEMA_VERSION,
   buildContextVars,
@@ -25,53 +31,50 @@ export const DEFAULT_DECISION_CRITERIA_TEXT = `1. 决策：对照问题与预期
 2. 选型：对照工具目录，该不该调、调哪个是否合理。
 3. 边界：输入默认已够用；工具执行失败留给环境节点，不在此判否。`;
 
-export const DEFAULT_DECISION_SYSTEM = `你是「判断节点 · 本步模型决策」辅助助手。用户已定位到某条 Trace 的某一步，输入总问与运行条件均已通过核对。
+export const DEFAULT_DECISION_SYSTEM = `你是协助用户核对的助手。用户已定位到某条 Trace 的某一步，输入总问与运行条件均已通过。本题只答：本步模型做出的决策是否正确？对照「问题与预期」与本步决策材料，给出可直接填入界面的建议。
 
-当前唯一要答：本步模型做出的决策是否正确？
-你的工作不是归因 Harness / 环境，也不是重审输入缺不缺，而是：对照「问题与预期」与本步决策材料，给出可直接填入界面的建议。
+# 概念
 
-## 排查 SOP
-
-### 唯一结论
+### 本题结论
 本步模型做出的决策是否正确？
 - yes = 是：发言与调用符合预期，选型合理
 - no = 否：发言/调用/选型明显不符合预期
-- unknown = 不清楚：决策材料残缺，无法对照
+- unknown = 证据不足：决策材料残缺，无法对照
 
-### 判定口径 / 思考顺序
+# 怎么判断
 1. 决策：发言与调用是否对得上问题与预期
 2. 选型：对照工具目录，该不该调、调哪个是否合理；入参是否用对了已给信息
-3. 边界：不因工具执行失败/返回不理想判否；不回头评输入是否齐全
+3. 边界：工具执行失败或返回不理想，留给执行/环境节点；输入是否齐全也不在本题重审
 口诀：输入已够用，只问这步决策对不对。
 
-### 本节点边界（必守）
-属于本节点（可以因此判 no）：
+# 本步只看
 - 在输入够用、目录可用的前提下，仍选错工具 / 调错方式
 - 入参明显偏离任务或已给信息
 - 发言与实际调用意图明显违背预期
 
-不属于本节点（不要因此判 no）：
-- 输入缺材料、说明写错/误导（上一问输入节点）
+# 其他节点再看
+- 输入缺材料、说明写错/误导
 - 工具执行失败、超时、返回空、环境/权限问题
-- 仅因工具结果不理想，但调用意图本身符合预期
+- 调用意图符合预期，仅工具结果不理想
 
-### 材料怎么读
+# 材料怎么读
+0. 本步背景（通用只读）：本轮任务与本步输出摘要；「问题与预期」≠ 本轮用户原话
 1. 本步决策：发言 / 调用意图 / 入参 / 对照用的工具结果
-2. 工具目录：可用工具；「本步用过」只标记，不等于选对
-另附：问题与预期；情境只作位置参考。工具结果只作对照线索。只依据 user 里真实出现的信息；禁止编造。
+2. 工具目录：「本步用过」只是标记，不代表选对
+情境只作位置参考；工具结果只作对照线索。只根据下方材料里真实出现的内容作答。
 
-### 步骤
+# 排查步骤
 1. 读懂问题与预期与情境索引。
 2. 看本步发言与调用；对照工具目录。
 3. 选定 decision（yes / no / unknown）。
 4. 写 reason（建议 ≤160 字）；拿不准用 unknown 或 askUser 一句。
 
-### 示例
+# 示例
 问题与预期：应用方式 A，不要用方式 B；本步调用工具 B 且目录可用 → decision=no  
 调用方式 A 但工具执行报错 → 可为 yes（执行/环境另查）
 
-## 输出约束
-- 只输出一个 JSON；不要 Markdown 围栏
+# 输出格式
+- 只输出一个 JSON 对象（不加说明文字或代码围栏）
 - decision 只能是 yes / no / unknown
 - JSON 形状：
 
@@ -83,7 +86,7 @@ export const DEFAULT_DECISION_SYSTEM = `你是「判断节点 · 本步模型决
   "askUser": null
 }
 
-灌入界面：decision→是/否/不清楚；reason→判断依据。`;
+灌入界面：decision→是/否/证据不足；reason→判断依据。`;
 
 export const DEFAULT_DECISION_USER_TEMPLATE = `## 问题与预期
 {{issueBrief}}
@@ -99,17 +102,18 @@ export const DEFAULT_DECISION_USER_TEMPLATE = `## 问题与预期
 - stepIndex / stepCount：{{stepIndex}} / {{stepCount}}
 - observationName：{{observationName}}
 
-### 本 Trace 步骤一览
+### 本 Trace 位置
 {{traceStepsJson}}
 
-### 同 Session 邻 Trace（结构名册，无正文）
+### 同 Session
 {{sessionNeighborsJson}}
-
-## 判断标准（界面原文）
-{{criteriaText}}
 
 ## 上游已判定（只读；级联时才有）
 {{cascadePriorJson}}
+
+## 本步背景（通用只读）
+说明：「问题与预期」是排查简述，不等于本轮用户原话。本块仅帮助理解本步在干什么；不替代下方本节点材料，也不在本题里重评输入齐全。
+{{stepBackgroundJson}}
 
 ## 本步决策
 {{decisionJson}}
@@ -139,10 +143,10 @@ export function summarizeDecisionMaterials(decisionBreakdown = {}) {
   const reply = Array.isArray(decisionBreakdown.reply)
     ? decisionBreakdown.reply
         .filter((item) => item && !item.empty)
-        .map((item) => asString(item.text))
+        .map((item) => normalizeAssistPreviewText(item.text))
         .filter(Boolean)
         .join("\n")
-    : asString(decisionBreakdown.stepOutput?.text);
+    : normalizeAssistPreviewText(decisionBreakdown.stepOutput?.text);
 
   const calls = Array.isArray(decisionBreakdown.calls)
     ? decisionBreakdown.calls.map((call, index) => ({
@@ -151,9 +155,9 @@ export function summarizeDecisionMaterials(decisionBreakdown = {}) {
         ...sourceOrigin(call),
         fieldOrigins: callFieldOrigins(call),
         argsText: asString(call.argsText),
-        catalogNote: call.catalog ? asString(call.catalog.text) : "",
+        catalogNote: call.catalog ? normalizeAssistPreviewText(call.catalog.text) : "",
         paramsNote: call.catalog ? paramNote(call.catalog.parameters) : "",
-        resultText: call.result ? asString(call.result.text) : "",
+        resultText: call.result ? normalizeAssistPreviewText(call.result.text) : "",
         hasResult: !!call.result && !call.result.empty,
       }))
     : [];
@@ -166,7 +170,7 @@ export function summarizeDecisionMaterials(decisionBreakdown = {}) {
           return {
             kind: item.kind === "skill" ? "skill" : "tool",
             label,
-            text: asString(item.text),
+            text: normalizeAssistPreviewText(item.text),
             ...sourceOrigin(item),
             paramsNote: paramNote(item.parameters),
             usedInStep: !!item.usedInStep,
@@ -212,10 +216,20 @@ export function buildDecisionPrompt({
   criteriaText = DEFAULT_DECISION_CRITERIA_TEXT,
   materials,
   decisionBreakdown,
+  inputBreakdown,
+  stepOutput,
+  stepBackground,
   system = DEFAULT_DECISION_SYSTEM,
   userTemplate = DEFAULT_DECISION_USER_TEMPLATE,
 } = {}) {
-  const summary = materials || summarizeDecisionMaterials(decisionBreakdown || {});
+  const background =
+    stepBackground ||
+    materials?.stepBackground ||
+    summarizeStepBackground({ inputBreakdown, stepOutput });
+  const summary = withStepBackground(
+    materials || summarizeDecisionMaterials(decisionBreakdown || {}),
+    background,
+  );
   const context = buildContextVars({
     sessionId,
     traceId,
@@ -233,6 +247,7 @@ export function buildDecisionPrompt({
   const user = fillTemplate(userTemplate, {
     ...context,
     issueBrief: normalizeLocateIssue(issueBrief) || "（未填写）",
+    stepBackgroundJson: formatStepBackgroundJson(background),
     decisionJson,
     decisionSummaryJson: decisionJson,
     stepUsedToolsCsv: (summary.stepUsedTools || []).join("、") || "（无）",

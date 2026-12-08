@@ -1,4 +1,4 @@
-import { AssistSourceLocation } from "../../components/AssistSourceLocation";
+﻿import { AssistSourceLocation } from "../../components/AssistSourceLocation";
 import { locateCitationSource } from "../../domain/assist-source-location";
 import type { SourceEntry } from "../../../../shared/assist-sources.mjs";
 import { useCitationArchive } from "../../components/useCitationArchive";
@@ -28,6 +28,7 @@ import {
   deskAssemblyStructure,
   deskContrast,
   deskDecisionBreakdown,
+  deskEnvironmentBreakdown,
   deskEvidence,
   deskExecutionBreakdown,
   deskHistoryBreakdown,
@@ -44,6 +45,7 @@ import {
   selectionMaterialParts,
   type DeskContrast,
   type DeskDecisionBreakdown,
+  type DeskEnvironmentBreakdown,
   type DeskEvidenceItem,
   type DeskExecutionBreakdown,
   type DeskHistoryBreakdown,
@@ -53,6 +55,7 @@ import {
   type DeskTrailItem,
 } from "../../domain/decision-desk";
 import { practiceState, keepAnswersBefore, stepToolEvidence, stepsFor } from "../../domain/practice";
+import { normalizeAssistPreviewText } from "../../../../shared/assist-preview-text.mjs";
 import {
   buildSessionNeighborsJson,
   buildTraceStepsJson,
@@ -76,7 +79,7 @@ const gateLabels: Record<string, string> = {
 const gateChoiceLabels: Record<string, string> = {
   yes: "是",
   no: "否",
-  unknown: "不清楚（证据不足）",
+  unknown: "证据不足",
 };
 
 function verdictsFromGate(gate: Verdict): Investigation["verdicts"] {
@@ -130,11 +133,15 @@ const decisionTabLabels: Record<string, string> = {
 const selectionTabLabels: Record<string, string> = {
   selection: "本步选用",
   tools: "工具目录",
+  skills: "技能目录",
 };
 
 function selectionTabFilled(breakdown: DeskSelectionBreakdown, id: string): boolean {
   if (id === "selection") return breakdown.calls.length > 0;
-  if (id === "tools") return breakdown.tools.some((item) => !item.empty);
+  if (id === "tools")
+    return breakdown.tools.some((item) => !item.empty && item.kind !== "skill");
+  if (id === "skills")
+    return breakdown.tools.some((item) => !item.empty && item.kind === "skill");
   return false;
 }
 
@@ -226,6 +233,78 @@ function clipDesc(text: string, limit = 72): { preview: string; clipped: boolean
   return { preview: `${trimmed.slice(0, limit)}…`, clipped: true };
 }
 
+function CatalogEntries({
+  items,
+  kindLabel,
+  emptyText,
+  openKey,
+  setOpenKey,
+}: {
+  items: DeskEvidenceItem[];
+  kindLabel: string;
+  emptyText: string;
+  openKey: string;
+  setOpenKey: (key: string) => void;
+}) {
+  if (!items.length) return <p className="is-absent">{emptyText}</p>;
+  return (
+    <>
+      <p className="pt-catalog-count">
+        {items.length} 个{kindLabel}
+      </p>
+      <ul className="pt-catalog">
+        {items.map((item) => {
+          const open = openKey === item.key;
+          const names = (item.parameters ?? []).map((parameter) => parameter.name);
+          const used = !!item.usedInStep || !!item.usedInRound;
+          const { preview, clipped } = clipDesc(item.text || "");
+          return (
+            <li key={item.key} data-used={used ? "yes" : undefined}>
+              <button
+                type="button"
+                aria-expanded={open}
+                onClick={() => setOpenKey(open ? "" : item.key)}
+              >
+                <span className="pt-kind">{kindLabel}</span>
+                <span className="pt-catalog-title">
+                  <strong>{item.label}</strong>
+                  {item.usedInStep ? (
+                    <span className="pt-used-tag">本步用过</span>
+                  ) : item.usedInRound ? (
+                    <span className="pt-used-tag">本轮用过</span>
+                  ) : null}
+                </span>
+                {item.text ? (
+                  <span className="pt-desc">
+                    {preview}
+                    {clipped ? <small className="pt-desc-more"> 展开</small> : null}
+                  </span>
+                ) : null}
+                {names.length ? <span className="pt-extra">{names.join("、")}</span> : null}
+              </button>
+              {open ? (
+                <div className="pt-catalog-detail">
+                  {item.text ? <p>{item.text}</p> : null}
+                  {item.parameters?.length ? (
+                    <ul>
+                      {item.parameters.map((parameter) => (
+                        <li key={parameter.name}>
+                          <b>{parameter.name}</b>
+                          {parameter.detail ? <span>{parameter.detail}</span> : null}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </div>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+    </>
+  );
+}
+
 function SelectionMaterials({ breakdown }: { breakdown: DeskSelectionBreakdown }) {
   const [part, setPart] = useState("selection");
   const [openKey, setOpenKey] = useState("");
@@ -233,7 +312,7 @@ function SelectionMaterials({ breakdown }: { breakdown: DeskSelectionBreakdown }
   const catalogByName = new Map(
     breakdown.tools.filter((item) => !item.empty).map((item) => [item.label, item]),
   );
-  const tools = breakdown.tools
+  const ranked = breakdown.tools
     .filter((item) => !item.empty)
     .slice()
     .sort(
@@ -241,8 +320,8 @@ function SelectionMaterials({ breakdown }: { breakdown: DeskSelectionBreakdown }
         Number(!!right.usedInStep) - Number(!!left.usedInStep) ||
         Number(!!right.usedInRound) - Number(!!left.usedInRound),
     );
-  const skills = tools.filter((item) => item.kind === "skill");
-  const toolRows = tools.filter((item) => item.kind !== "skill");
+  const skills = ranked.filter((item) => item.kind === "skill");
+  const toolRows = ranked.filter((item) => item.kind !== "skill");
   return (
     <>
       <div className="pt-input-tabs" role="tablist" aria-label="能力选用">
@@ -288,38 +367,62 @@ function SelectionMaterials({ breakdown }: { breakdown: DeskSelectionBreakdown }
                       const open = openKey === call.key;
                       const desc = catalog?.text?.trim() || "";
                       const { preview, clipped } = clipDesc(desc);
+                      const hasArgs =
+                        !!call.argsText && call.argsText !== "无参数";
+                      const canExpand = !!desc || hasArgs;
                       return (
                         <li key={call.key}>
                           <button
                             type="button"
                             className="pt-select-order-btn"
                             aria-expanded={open}
-                            onClick={() => setOpenKey(open ? "" : call.key)}
+                            onClick={() =>
+                              canExpand && setOpenKey(open ? "" : call.key)
+                            }
                           >
                             <span className="pt-kind">{kind}</span>
                             <span className="pt-catalog-title">
                               <strong>{call.name}</strong>
-                              {call.argsText && call.argsText !== "无参数" ? (
-                                <span className="pt-used-tag">{call.argsText}</span>
+                              {!open && hasArgs ? (
+                                <span
+                                  className="pt-used-tag"
+                                  title={call.argsText}
+                                >
+                                  {call.argsText}
+                                </span>
+                              ) : null}
+                              {open ? (
+                                <small className="pt-desc-more">收起</small>
                               ) : null}
                             </span>
-                            {desc ? (
+                            {open ? null : desc ? (
                               <span className="pt-desc">
                                 {preview}
-                                {clipped ? (
-                                  <small className="pt-desc-more">
-                                    {open ? " 收起" : " 展开"}
-                                  </small>
+                                {clipped || hasArgs ? (
+                                  <small className="pt-desc-more"> 展开</small>
                                 ) : null}
                               </span>
                             ) : (
-                              <span className="pt-extra">目录中未见说明</span>
+                              <span className="pt-extra">
+                                {hasArgs ? (
+                                  <>
+                                    目录中未见说明
+                                    <small className="pt-desc-more"> 展开</small>
+                                  </>
+                                ) : (
+                                  "目录中未见说明"
+                                )}
+                              </span>
                             )}
                           </button>
-                          {open && desc ? (
+                          {open ? (
                             <div className="pt-catalog-detail">
-                              <p>{desc}</p>
-                              {call.argsText && call.argsText !== "无参数" ? (
+                              {desc ? (
+                                <p>{desc}</p>
+                              ) : (
+                                <p className="is-absent">目录中未见说明</p>
+                              )}
+                              {hasArgs ? (
                                 <p>
                                   <b>入参摘要</b> {call.argsText}
                                 </p>
@@ -341,63 +444,22 @@ function SelectionMaterials({ breakdown }: { breakdown: DeskSelectionBreakdown }
               </div>
             </article>
           </div>
-        ) : tools.length === 0 ? (
-          <p className="is-absent">{breakdown.tools[0]?.text || "这次输入里没有。"}</p>
+        ) : active[0] === "skills" ? (
+          <CatalogEntries
+            items={skills}
+            kindLabel="技能"
+            emptyText="这次输入里没有技能说明。"
+            openKey={openKey}
+            setOpenKey={setOpenKey}
+          />
         ) : (
-          <>
-            <p className="pt-catalog-count">
-              {toolRows.length} 个工具，{skills.length} 个技能
-            </p>
-            <ul className="pt-catalog">
-              {tools.map((item) => {
-                const open = openKey === item.key;
-                const names = (item.parameters ?? []).map((parameter) => parameter.name);
-                const used = !!item.usedInStep || !!item.usedInRound;
-                const { preview, clipped } = clipDesc(item.text || "");
-                return (
-                  <li key={item.key} data-used={used ? "yes" : undefined}>
-                    <button
-                      type="button"
-                      aria-expanded={open}
-                      onClick={() => setOpenKey(open ? "" : item.key)}
-                    >
-                      <span className="pt-kind">{item.kind === "skill" ? "技能" : "工具"}</span>
-                      <span className="pt-catalog-title">
-                        <strong>{item.label}</strong>
-                        {item.usedInStep ? (
-                          <span className="pt-used-tag">本步用过</span>
-                        ) : item.usedInRound ? (
-                          <span className="pt-used-tag">本轮用过</span>
-                        ) : null}
-                      </span>
-                      {item.text ? (
-                        <span className="pt-desc">
-                          {preview}
-                          {clipped ? <small className="pt-desc-more"> 展开</small> : null}
-                        </span>
-                      ) : null}
-                      {names.length ? <span className="pt-extra">{names.join("、")}</span> : null}
-                    </button>
-                    {open ? (
-                      <div className="pt-catalog-detail">
-                        {item.text ? <p>{item.text}</p> : null}
-                        {item.parameters?.length ? (
-                          <ul>
-                            {item.parameters.map((parameter) => (
-                              <li key={parameter.name}>
-                                <b>{parameter.name}</b>
-                                {parameter.detail ? <span>{parameter.detail}</span> : null}
-                              </li>
-                            ))}
-                          </ul>
-                        ) : null}
-                      </div>
-                    ) : null}
-                  </li>
-                );
-              })}
-            </ul>
-          </>
+          <CatalogEntries
+            items={toolRows}
+            kindLabel="工具"
+            emptyText={breakdown.tools[0]?.text || "这次输入里没有工具。"}
+            openKey={openKey}
+            setOpenKey={setOpenKey}
+          />
         )}
       </div>
     </>
@@ -409,6 +471,85 @@ const executionStatusLabel: Record<DeskExecutionBreakdown["calls"][number]["stat
   missing: "未见返回",
   empty: "返回为空",
 };
+
+function EnvironmentMaterials({
+  breakdown,
+  onCite,
+}: {
+  breakdown: DeskEnvironmentBreakdown;
+  onCite: (item: DeskEvidenceItem) => void;
+}) {
+  const sections: {
+    key: string;
+    title: string;
+    items: DeskEnvironmentBreakdown["alerts"];
+    emptyText: string;
+  }[] = [
+    {
+      key: "alerts",
+      title: "异常状态",
+      items: breakdown.alerts,
+      emptyText: breakdown.alertEmptyText,
+    },
+    {
+      key: "hints",
+      title: "执行失败线索",
+      items: breakdown.failureHints,
+      emptyText: breakdown.failureEmptyText,
+    },
+    {
+      key: "tags",
+      title: "运行标签（仅上下文）",
+      items: breakdown.tags,
+      emptyText: breakdown.tagEmptyText,
+    },
+  ];
+  return (
+    <div className="pt-input-panel">
+      <div className="pt-task-rail">
+        <article className="pt-input-entry">
+          <div className="pt-step-fold-body">
+            {sections.map((section) => (
+              <div key={section.key} className="pt-decision-call">
+                <div className="pt-step-fold-item">
+                  <em>{section.title}</em>
+                  {!section.items.length ? <p className="is-absent">{section.emptyText}</p> : null}
+                </div>
+                {section.items.map((item) => (
+                  <div key={item.id} className="pt-step-fold-item">
+                    <em>{item.name}</em>
+                    <p>{item.text}</p>
+                    {item.sourcePath ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onCite({
+                            key: item.id,
+                            label: item.name,
+                            text: item.text,
+                            empty: false,
+                            sourcePath: item.sourcePath,
+                          })
+                        }
+                      >
+                        <Quote size={12} />
+                        引用
+                      </button>
+                    ) : null}
+                  </div>
+                ))}
+              </div>
+            ))}
+            <div className="pt-step-fold-item">
+              <em>说明</em>
+              <p className="pt-desk-note">{breakdown.note}</p>
+            </div>
+          </div>
+        </article>
+      </div>
+    </div>
+  );
+}
 
 function ExecutionMaterials({
   breakdown,
@@ -442,37 +583,63 @@ function ExecutionMaterials({
           <div className="pt-task-rail">
             <article className="pt-input-entry">
               <div className="pt-step-fold-body">
-                {breakdown.calls.map((call) => (
-                  <div key={call.key} className="pt-decision-call">
-                    <div className="pt-step-fold-item">
-                      <em>调用</em>
-                      <p className="pt-decision-use">
-                        {call.name}
-                        <span className="pt-used-tag">{executionStatusLabel[call.status]}</span>
-                      </p>
-                    </div>
-                    {call.catalog ? (
-                      <>
-                        <div className="pt-step-fold-item">
-                          <em>工具说明</em>
+                {breakdown.calls.map((call) => {
+                  const hasArgsObject =
+                    call.args &&
+                    typeof call.args === "object" &&
+                    !Array.isArray(call.args) &&
+                    Object.keys(call.args as object).length > 0;
+                  const paramCount = call.catalog?.parameters?.length ?? 0;
+                  return (
+                    <div key={call.key} className="pt-decision-call">
+                      <div className="pt-step-fold-item">
+                        <em>调用</em>
+                        <p className="pt-decision-use">
+                          {call.name}
+                          <span className="pt-used-tag">{executionStatusLabel[call.status]}</span>
+                        </p>
+                      </div>
+                      <div className="pt-step-fold-item">
+                        <em>调用入参</em>
+                        {hasArgsObject ? (
+                          <JsonBlock value={call.args} />
+                        ) : (
+                          <p>{call.argsText || "无参数"}</p>
+                        )}
+                      </div>
+                      <div className="pt-step-fold-item">
+                        <em>工具结果 · {call.name}</em>
+                        {call.result ? (
+                          <>
+                            <ToolResultBody item={call.result} />
+                            {call.result.sourcePath ? (
+                              <button type="button" onClick={() => onCite(call.result!)}>
+                                <Quote size={12} />
+                                引用
+                              </button>
+                            ) : null}
+                          </>
+                        ) : (
+                          <p className="is-absent">未见对应返回。</p>
+                        )}
+                      </div>
+                      {call.catalog ? (
+                        <details className="pt-step-fold-item pt-param-fold">
+                          <summary>
+                            <em>工具说明（约定对照）</em>
+                            <span>
+                              {call.catalog.text ? "需要时展开" : "目录中未见说明正文"}
+                              {paramCount ? ` · ${paramCount} 个参数` : " · 无参数说明"}
+                            </span>
+                          </summary>
                           {call.catalog.text ? (
                             <p>{call.catalog.text}</p>
                           ) : (
                             <p className="is-absent">目录中未见说明正文。</p>
                           )}
-                        </div>
-                        <details className="pt-step-fold-item pt-param-fold">
-                          <summary>
-                            <em>参数说明</em>
-                            <span>
-                              {call.catalog.parameters?.length
-                                ? `${call.catalog.parameters.length} 个参数`
-                                : "无"}
-                            </span>
-                          </summary>
-                          {call.catalog.parameters?.length ? (
+                          {paramCount ? (
                             <ul className="pt-param-list">
-                              {call.catalog.parameters.map((parameter) => (
+                              {call.catalog.parameters!.map((parameter) => (
                                 <li key={parameter.name}>
                                   <b>{parameter.name}</b>
                                   {parameter.detail ? <span>{parameter.detail}</span> : null}
@@ -483,42 +650,15 @@ function ExecutionMaterials({
                             <p className="is-absent">目录中未见参数说明。</p>
                           )}
                         </details>
-                      </>
-                    ) : (
-                      <div className="pt-step-fold-item">
-                        <em>工具说明</em>
-                        <p className="is-absent">工具目录中未匹配到 {call.name}。</p>
-                      </div>
-                    )}
-                    <div className="pt-step-fold-item">
-                      <em>调用入参</em>
-                      {call.args &&
-                      typeof call.args === "object" &&
-                      !Array.isArray(call.args) &&
-                      Object.keys(call.args as object).length ? (
-                        <JsonBlock value={call.args} />
                       ) : (
-                        <p>{call.argsText}</p>
+                        <div className="pt-step-fold-item">
+                          <em>工具说明（约定对照）</em>
+                          <p className="is-absent">工具目录中未匹配到 {call.name}。</p>
+                        </div>
                       )}
                     </div>
-                    <div className="pt-step-fold-item">
-                      <em>工具结果 · {call.name}</em>
-                      {call.result ? (
-                        <>
-                          <ToolResultBody item={call.result} />
-                          {call.result.sourcePath ? (
-                            <button type="button" onClick={() => onCite(call.result!)}>
-                              <Quote size={12} />
-                              引用
-                            </button>
-                          ) : null}
-                        </>
-                      ) : (
-                        <p className="is-absent">未见对应返回。</p>
-                      )}
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
                 {breakdown.orphanResults.map((item) => (
                   <div key={item.key} className="pt-step-fold-item">
                     <em>{item.label}</em>
@@ -850,12 +990,16 @@ function InputMaterials({
               </span>
             ) : null}
           </div>
-          <div className="pt-assembly-flow">
+          <div className="pt-assembly-flow" role="tablist" aria-label="Prompt 装配材料">
             {structure.slots.map((slot, index) => (
               <span key={slot.id} className="pt-assembly-slot">
                 {index > 0 ? <span className="pt-assembly-arrow">→</span> : null}
                 <button
                   type="button"
+                  role="tab"
+                  title={slot.label}
+                  aria-label={`${slot.label}（${slot.filled ? "有" : "无"}）`}
+                  aria-selected={part === slot.id}
                   aria-current={part === slot.id}
                   data-filled={slot.filled ? "yes" : "no"}
                   onClick={() => setPart(slot.id)}
@@ -866,34 +1010,34 @@ function InputMaterials({
               </span>
             ))}
           </div>
-          <p className="pt-assembly-boundary">{structure.boundary}</p>
         </div>
-      ) : null}
-      <div
-        className="pt-input-tabs"
-        role="tablist"
-        aria-label={assembly ? "Prompt 装配材料" : "本步模型输入"}
-      >
-        {parts.map(([id, label]) => {
-          const filled = tabFilled(breakdown, id);
-          const short = inputTabLabels[id] ?? label;
-          return (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              title={label}
-              aria-label={`${label}（${filled ? "有" : "无"}）`}
-              aria-selected={id === active[0]}
-              data-filled={filled ? "yes" : "no"}
-              onClick={() => setPart(id)}
-            >
-              {short}
-              <small>{filled ? "有" : "无"}</small>
-            </button>
-          );
-        })}
-      </div>
+      ) : (
+        <div
+          className="pt-input-tabs"
+          role="tablist"
+          aria-label="本步模型输入"
+        >
+          {parts.map(([id, label]) => {
+            const filled = tabFilled(breakdown, id);
+            const short = inputTabLabels[id] ?? label;
+            return (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                title={label}
+                aria-label={`${label}（${filled ? "有" : "无"}）`}
+                aria-selected={id === active[0]}
+                data-filled={filled ? "yes" : "no"}
+                onClick={() => setPart(id)}
+              >
+                {short}
+                <small>{filled ? "有" : "无"}</small>
+              </button>
+            );
+          })}
+        </div>
+      )}
       <div className="pt-input-panel" role="tabpanel">
         {active[0] === "tools" ? (
           toolAbsent ? (
@@ -1134,7 +1278,7 @@ export function PracticeDecision({
   /** 从 /findings 进入或已结案时自动打开排查记录弹窗 */
   autoSettleOpen?: boolean;
 }) {
-  const [locatedSource,setLocatedSource]=useState<SourceEntry|null>(null);
+  const [locatedSource, setLocatedSource] = useState<SourceEntry | null>(null);
   void _go;
   const practice = practiceState(inv),
     submitted = practice.rootSubmitted ?? inv.stage >= 3;
@@ -1249,15 +1393,25 @@ export function PracticeDecision({
     practice.selectionFaultDrafts?.[inspected] ?? inv.selectionFault?.[inspected];
   const evidenceNode = decisionIds.has(inspected) ? inspected : null;
   const relatedTools = stepToolEvidence(trace, inv);
+  const stepEnvObservations = [
+    ...(model ? [model] : []),
+    ...relatedTools,
+  ];
+  const environmentBreakdown = deskEnvironmentBreakdown({
+    stepObservations: stepEnvObservations,
+    traceObservations: trace.observations,
+  });
   const evidenceSource = {
     input: model?.input,
     output: model?.output,
     tools: relatedTools.map((record) => ({
       id: record.id,
       name: record.name,
-      text: contentText(record.output).trim() || recordText(record.output),
+      text: normalizeAssistPreviewText(
+        contentText(record.output).trim() || recordText(record.output),
+      ),
     })),
-    environment: [] as { id: string; name: string; text: string }[],
+    environment: environmentBreakdown.records,
     inputPrefix: model ? `observation:${model.id}.input` : "input",
     outputPrefix: model ? `observation:${model.id}.output` : "output",
     issueBrief: brief,
@@ -1414,17 +1568,21 @@ export function PracticeDecision({
     surface.trail.flatMap((item) => (item.answer ? [[item.id, item.answer]] : [])),
   );
   const stepLabel = inv.location?.label ?? `步骤 ${inv.loop}`;
+  const assistStepKey = inv.location?.key || `step:${inv.loop}`;
   const modelLabel = model?.name || model?.model || "未记录";
   const citationArchive = useCitationArchive(inv, update);
   const assistContext = {
     onCitationAccepted: citationArchive.accept,
     onLocateSource: setLocatedSource,
-    canLocateSource: (source:SourceEntry)=>locateCitationSource(source,trace)!==null,
-    sourceContext: { sourceFingerprint: trace.source.fingerprint, sourceVersion: trace.source.version, positionKey: inv.location?.key, modelObservationId: model?.id },
-    traceStepsJson: buildTraceStepsJson(
-      stepsFor(trace, inv),
-      inv.loop,
-    ),
+    canLocateSource: (source: SourceEntry) =>
+      locateCitationSource(source, trace) !== null,
+    sourceContext: {
+      sourceFingerprint: trace.source.fingerprint,
+      sourceVersion: trace.source.version,
+      positionKey: inv.location?.key,
+      modelObservationId: model?.id,
+    },
+    traceStepsJson: buildTraceStepsJson(stepsFor(trace, inv), inv.loop),
     sessionNeighborsJson: buildSessionNeighborsJson(
       [
         {
@@ -1625,7 +1783,7 @@ export function PracticeDecision({
               ) : inspected === "H3" ? (
                 <>
                   {stepLabel} · 能力选用
-                  <span className="pt-pane-hint">本步选用 · 工具目录</span>
+                  <span className="pt-pane-hint">选用顺序 · 对照目录</span>
                 </>
               ) : inspected === "D2" ? (
                 <>
@@ -1640,7 +1798,7 @@ export function PracticeDecision({
               ) : inspected === "E1" ? (
                 <>
                   {stepLabel} · 环境与安全
-                  <span className="pt-pane-hint">运行条件 · 观测 · 安全监测</span>
+                  <span className="pt-pane-hint">异常状态 · 失败线索 · 运行标签</span>
                 </>
               ) : evidenceNode ? (
                 <>
@@ -1675,6 +1833,8 @@ export function PracticeDecision({
             <DecisionMaterials breakdown={decisionBreakdown} />
           ) : inspected === "H4" ? (
             <ExecutionMaterials breakdown={executionBreakdown} onCite={cite} />
+          ) : inspected === "E1" ? (
+            <EnvironmentMaterials breakdown={environmentBreakdown} onCite={cite} />
           ) : evidenceNode ? (
             <>
               {evidence.map((item) => (
@@ -1710,10 +1870,17 @@ export function PracticeDecision({
             </button>
           </p>
         </section>
-        <section className="pt-desk-judge" aria-label="当前节点判断标准和辅助">
+        <section className="pt-desk-judge" aria-label="当前节点判断标准">
           {!showPendingSettlement && !outcome ? (
             <header className="pt-desk-pane-head">
-              <h2>当前节点判断标准和辅助</h2>
+              <h2>
+                当前节点判断标准
+                <span className="pt-desk-pane-question">
+                  {isRoot
+                    ? "本步模型输入是否齐全、精准、一致？"
+                    : (node?.title ?? titleText)}
+                </span>
+              </h2>
             </header>
           ) : null}
           {showPendingSettlement ? (
@@ -1731,9 +1898,6 @@ export function PracticeDecision({
             </>
           ) : (
             <>
-              <h2 className="pt-judge-title">
-                {isRoot ? "本步模型输入是否齐全、精准、一致？" : (node?.title ?? titleText)}
-              </h2>
               {node?.description && !isRoot && inspected !== "D2" ? (
                 <p className="pt-desk-note">{node.description}</p>
               ) : null}
@@ -1745,7 +1909,7 @@ export function PracticeDecision({
                     <ol className="pt-gate-steps">
                       <li>
                         <strong>齐全</strong>
-                        ：该有的任务、规则、历史相关信息、Skill/工具说明、反馈，是否已进入本步输入。
+                        ：该有的任务、规则、历史相关、Skill/工具说明、反馈，是否已进入本步输入。
                       </li>
                       <li>
                         <strong>精准</strong>
@@ -1758,28 +1922,57 @@ export function PracticeDecision({
                       </li>
                     </ol>
                   </div>
-                  <div role="radiogroup" aria-label="总问" className="pt-gate-choices">
-                    {(["yes", "no", "unknown"] as Verdict[]).map((value) => (
-                      <label key={value} className={gateDraft === value ? "chosen" : ""}>
-                        <input
-                          type="radio"
-                          name="decision-gate"
-                          checked={gateDraft === value}
-                          onChange={() => {
-                            update({
-                              practice: {
-                                ...practice,
-                                gateDraft: value,
-                                gateNote,
-                                gateHint: "",
-                              },
-                            });
-                            setError("");
-                          }}
-                        />
-                        {gateChoiceLabels[value]}
-                      </label>
-                    ))}
+                  <div className="pt-judge-choice-row">
+                    <GateAssist
+                      enabled={editable}
+                      issueBrief={brief}
+                      sessionId={trace.sessionId}
+                      traceId={trace.id}
+                      stepLabel={stepLabel}
+                      stepKey={assistStepKey}
+                      stepIndex={inv.loop}
+                      stepCount={trace.loopCount || trace.generationCount || ""}
+                      observationName={modelLabel}
+                      {...assistContext}
+                      breakdown={inputBreakdown}
+                      stepOutput={stepOutput}
+                      stepResults={evidenceSource.tools}
+                      autoStart={practice.reviewMode === "llm"}
+                      onApply={({ gateDraft: nextGate, gateNote: nextNote }) => {
+                        update({
+                          practice: {
+                            ...practice,
+                            gateDraft: nextGate,
+                            gateHint: "",
+                            gateNote: nextNote,
+                          },
+                        });
+                        setError("");
+                      }}
+                    />
+                    <div role="radiogroup" aria-label="总问" className="pt-gate-choices">
+                      {(["yes", "no", "unknown"] as Verdict[]).map((value) => (
+                        <label key={value} className={gateDraft === value ? "chosen" : ""}>
+                          <input
+                            type="radio"
+                            name="decision-gate"
+                            checked={gateDraft === value}
+                            onChange={() => {
+                              update({
+                                practice: {
+                                  ...practice,
+                                  gateDraft: value,
+                                  gateNote,
+                                  gateHint: "",
+                                },
+                              });
+                              setError("");
+                            }}
+                          />
+                          {gateChoiceLabels[value]}
+                        </label>
+                      ))}
+                    </div>
                   </div>
                   <label className="pt-field">
                     判断依据 / 待补信息
@@ -1816,31 +2009,222 @@ export function PracticeDecision({
                         </li>
                         <li>
                           <strong>边界</strong>
-                          ：输入默认已够用；工具执行失败留给环境节点，不在此判否。
+                          ：输入默认已够用；工具执行失败留给环境节点，不在此判否。选「是」且涉及工具调用时，下一步回核工具执行。
                         </li>
                       </ol>
                     </div>
                   ) : null}
-                  <div role="radiogroup" aria-label="节点判断">
-                    {(["yes", "no", ...(node?.na ? ["na"] : []), "unknown"] as Answer[]).map((answer) => (
-                      <label key={answer} className={draft === answer ? "chosen" : ""}>
-                        <input
-                          type="radio"
-                          name={"decision-" + inspected}
-                          checked={draft === answer}
-                          onChange={() => {
-                            update({
-                              practice: {
-                                ...practice,
-                                drafts: { ...practice.drafts, [inspected]: answer },
+                  <div className="pt-judge-choice-row">
+                    {inspected === "H3" ? (
+                      <SelectionAssist
+                        enabled={editable}
+                        issueBrief={brief}
+                        sessionId={trace.sessionId}
+                        traceId={trace.id}
+                        stepLabel={stepLabel}
+                        stepKey={assistStepKey}
+                        stepIndex={inv.loop}
+                        stepCount={trace.loopCount || trace.generationCount || ""}
+                        observationName={modelLabel}
+                        {...assistContext}
+                        selectionBreakdown={selectionBreakdown}
+                        inputBreakdown={inputBreakdown}
+                        stepOutput={stepOutput}
+                        autoStart={practice.reviewMode === "llm"}
+                        onApply={({
+                          draft: nextDraft,
+                          note: nextNote,
+                          selectionFault: nextFault,
+                        }) => {
+                          const nextFaultDrafts = { ...selectionFault };
+                          if (nextDraft === "no" && nextFault)
+                            nextFaultDrafts.H3 = nextFault;
+                          else delete nextFaultDrafts.H3;
+                          update({
+                            practice: {
+                              ...practice,
+                              drafts: { ...practice.drafts, H3: nextDraft },
+                              draftNotes: { ...practice.draftNotes, H3: nextNote },
+                              selectionFaultDrafts: nextFaultDrafts,
+                            },
+                          });
+                          setError("");
+                        }}
+                      />
+                    ) : null}
+                    {inspected === "D2" ? (
+                      <DecisionAssist
+                        enabled={editable}
+                        issueBrief={brief}
+                        sessionId={trace.sessionId}
+                        traceId={trace.id}
+                        stepLabel={stepLabel}
+                        stepKey={assistStepKey}
+                        stepIndex={inv.loop}
+                        stepCount={trace.loopCount || trace.generationCount || ""}
+                        observationName={modelLabel}
+                        {...assistContext}
+                        decisionBreakdown={decisionBreakdown}
+                        inputBreakdown={inputBreakdown}
+                        stepOutput={stepOutput}
+                        autoStart={practice.reviewMode === "llm"}
+                        onApply={({ draft: nextDraft, note: nextNote }) => {
+                          update({
+                            practice: {
+                              ...practice,
+                              drafts: { ...practice.drafts, D2: nextDraft },
+                              draftNotes: { ...practice.draftNotes, D2: nextNote },
+                            },
+                          });
+                          setError("");
+                        }}
+                      />
+                    ) : null}
+                    {inspected === "H2" ? (
+                      <AssemblyAssist
+                        enabled={editable}
+                        issueBrief={brief}
+                        sessionId={trace.sessionId}
+                        traceId={trace.id}
+                        stepLabel={stepLabel}
+                        stepKey={assistStepKey}
+                        stepIndex={inv.loop}
+                        stepCount={trace.loopCount || trace.generationCount || ""}
+                        observationName={modelLabel}
+                        {...assistContext}
+                        breakdown={inputBreakdown}
+                        structure={assemblyStructure}
+                        stepOutput={stepOutput}
+                        autoStart={practice.reviewMode === "llm"}
+                        onApply={({ draft: nextDraft, note: nextNote }) => {
+                          update({
+                            practice: {
+                              ...practice,
+                              drafts: {
+                                ...practice.drafts,
+                                H2: nextDraft as Answer,
                               },
-                            });
-                            setError("");
-                          }}
-                        />
-                        {labels[answer]}
-                      </label>
-                    ))}
+                              draftNotes: { ...practice.draftNotes, H2: nextNote },
+                            },
+                          });
+                          setError("");
+                        }}
+                      />
+                    ) : null}
+                    {inspected === "H4" ? (
+                      <ExecutionAssist
+                        enabled={editable}
+                        issueBrief={brief}
+                        sessionId={trace.sessionId}
+                        traceId={trace.id}
+                        stepLabel={stepLabel}
+                        stepKey={assistStepKey}
+                        stepIndex={inv.loop}
+                        stepCount={trace.loopCount || trace.generationCount || ""}
+                        observationName={modelLabel}
+                        {...assistContext}
+                        executionBreakdown={executionBreakdown}
+                        inputBreakdown={inputBreakdown}
+                        stepOutput={stepOutput}
+                        autoStart={practice.reviewMode === "llm"}
+                        onApply={({ draft: nextDraft, note: nextNote }) => {
+                          update({
+                            practice: {
+                              ...practice,
+                              drafts: {
+                                ...practice.drafts,
+                                H4: nextDraft as Answer,
+                              },
+                              draftNotes: { ...practice.draftNotes, H4: nextNote },
+                            },
+                          });
+                          setError("");
+                        }}
+                      />
+                    ) : null}
+                    {inspected === "H1" ? (
+                      <HistoryAssist
+                        enabled={editable}
+                        issueBrief={brief}
+                        sessionId={trace.sessionId}
+                        traceId={trace.id}
+                        stepLabel={stepLabel}
+                        stepKey={assistStepKey}
+                        stepIndex={inv.loop}
+                        stepCount={trace.loopCount || trace.generationCount || ""}
+                        observationName={modelLabel}
+                        {...assistContext}
+                        historyBreakdown={historyBreakdown}
+                        inputBreakdown={inputBreakdown}
+                        stepOutput={stepOutput}
+                        autoStart={practice.reviewMode === "llm"}
+                        onApply={({ draft: nextDraft, note: nextNote }) => {
+                          update({
+                            practice: {
+                              ...practice,
+                              drafts: {
+                                ...practice.drafts,
+                                H1: nextDraft as Answer,
+                              },
+                              draftNotes: { ...practice.draftNotes, H1: nextNote },
+                            },
+                          });
+                          setError("");
+                        }}
+                      />
+                    ) : null}
+                    {inspected === "E1" ? (
+                      <EnvironmentAssist
+                        enabled={editable}
+                        issueBrief={brief}
+                        sessionId={trace.sessionId}
+                        traceId={trace.id}
+                        stepLabel={stepLabel}
+                        stepKey={assistStepKey}
+                        stepIndex={inv.loop}
+                        stepCount={trace.loopCount || trace.generationCount || ""}
+                        observationName={modelLabel}
+                        {...assistContext}
+                        environmentRecords={evidenceSource.environment}
+                        inputBreakdown={inputBreakdown}
+                        stepOutput={stepOutput}
+                        autoStart={practice.reviewMode === "llm"}
+                        onApply={({ draft: nextDraft, note: nextNote }) => {
+                          update({
+                            practice: {
+                              ...practice,
+                              drafts: {
+                                ...practice.drafts,
+                                E1: nextDraft as Answer,
+                              },
+                              draftNotes: { ...practice.draftNotes, E1: nextNote },
+                            },
+                          });
+                          setError("");
+                        }}
+                      />
+                    ) : null}
+                    <div role="radiogroup" aria-label="节点判断">
+                      {(["yes", "no", ...(node?.na ? ["na"] : []), "unknown"] as Answer[]).map((answer) => (
+                        <label key={answer} className={draft === answer ? "chosen" : ""}>
+                          <input
+                            type="radio"
+                            name={"decision-" + inspected}
+                            checked={draft === answer}
+                            onChange={() => {
+                              update({
+                                practice: {
+                                  ...practice,
+                                  drafts: { ...practice.drafts, [inspected]: answer },
+                                },
+                              });
+                              setError("");
+                            }}
+                          />
+                          {labels[answer]}
+                        </label>
+                      ))}
+                    </div>
                   </div>
                   {inspected === "H3" && draft === "no" ? (
                     <div role="radiogroup" aria-label="选用否的类型" className="pt-fault">
@@ -1896,201 +2280,6 @@ export function PracticeDecision({
                   {error}
                 </p>
               )}
-              {isRoot ? (
-                <GateAssist
-                  enabled={editable}
-                  issueBrief={brief}
-                  sessionId={trace.sessionId}
-                  traceId={trace.id}
-                  stepLabel={stepLabel}
-                  stepIndex={inv.loop}
-                  stepCount={trace.loopCount || trace.generationCount || ""}
-                  observationName={modelLabel}
-                  {...assistContext}
-                  breakdown={inputBreakdown}
-                  stepOutput={stepOutput}
-                  stepResults={evidenceSource.tools}
-                  autoStart={practice.reviewMode === "llm"}
-                  onApply={({ gateDraft: nextGate, gateNote: nextNote }) => {
-                    update({
-                      practice: {
-                        ...practice,
-                        gateDraft: nextGate,
-                        gateHint: "",
-                        gateNote: nextNote,
-                      },
-                    });
-                    setError("");
-                  }}
-                />
-              ) : null}
-              {inspected === "H3" ? (
-                <SelectionAssist
-                  enabled={editable}
-                  issueBrief={brief}
-                  sessionId={trace.sessionId}
-                  traceId={trace.id}
-                  stepLabel={stepLabel}
-                  stepIndex={inv.loop}
-                  stepCount={trace.loopCount || trace.generationCount || ""}
-                  observationName={modelLabel}
-                  {...assistContext}
-                  selectionBreakdown={selectionBreakdown}
-                  autoStart={practice.reviewMode === "llm"}
-                  onApply={({ draft: nextDraft, note: nextNote, selectionFault: nextFault }) => {
-                    const nextFaultDrafts = { ...selectionFault };
-                    if (nextDraft === "no" && nextFault) nextFaultDrafts.H3 = nextFault;
-                    else delete nextFaultDrafts.H3;
-                    update({
-                      practice: {
-                        ...practice,
-                        drafts: { ...practice.drafts, H3: nextDraft },
-                        draftNotes: { ...practice.draftNotes, H3: nextNote },
-                        selectionFaultDrafts: nextFaultDrafts,
-                      },
-                    });
-                    setError("");
-                  }}
-                />
-              ) : null}
-              {inspected === "D2" ? (
-                <DecisionAssist
-                  enabled={editable}
-                  issueBrief={brief}
-                  sessionId={trace.sessionId}
-                  traceId={trace.id}
-                  stepLabel={stepLabel}
-                  stepIndex={inv.loop}
-                  stepCount={trace.loopCount || trace.generationCount || ""}
-                  observationName={modelLabel}
-                  {...assistContext}
-                  decisionBreakdown={decisionBreakdown}
-                  autoStart={practice.reviewMode === "llm"}
-                  onApply={({ draft: nextDraft, note: nextNote }) => {
-                    update({
-                      practice: {
-                        ...practice,
-                        drafts: { ...practice.drafts, D2: nextDraft },
-                        draftNotes: { ...practice.draftNotes, D2: nextNote },
-                      },
-                    });
-                    setError("");
-                  }}
-                />
-              ) : null}
-              {inspected === "H2" ? (
-                <AssemblyAssist
-                  enabled={editable}
-                  issueBrief={brief}
-                  sessionId={trace.sessionId}
-                  traceId={trace.id}
-                  stepLabel={stepLabel}
-                  stepIndex={inv.loop}
-                  stepCount={trace.loopCount || trace.generationCount || ""}
-                  observationName={modelLabel}
-                  {...assistContext}
-                  breakdown={inputBreakdown}
-                  structure={assemblyStructure}
-                  autoStart={practice.reviewMode === "llm"}
-                  onApply={({ draft: nextDraft, note: nextNote }) => {
-                    update({
-                      practice: {
-                        ...practice,
-                        drafts: {
-                          ...practice.drafts,
-                          H2: nextDraft as Answer,
-                        },
-                        draftNotes: { ...practice.draftNotes, H2: nextNote },
-                      },
-                    });
-                    setError("");
-                  }}
-                />
-              ) : null}
-              {inspected === "H4" ? (
-                <ExecutionAssist
-                  enabled={editable}
-                  issueBrief={brief}
-                  sessionId={trace.sessionId}
-                  traceId={trace.id}
-                  stepLabel={stepLabel}
-                  stepIndex={inv.loop}
-                  stepCount={trace.loopCount || trace.generationCount || ""}
-                  observationName={modelLabel}
-                  {...assistContext}
-                  executionBreakdown={executionBreakdown}
-                  autoStart={practice.reviewMode === "llm"}
-                  onApply={({ draft: nextDraft, note: nextNote }) => {
-                    update({
-                      practice: {
-                        ...practice,
-                        drafts: {
-                          ...practice.drafts,
-                          H4: nextDraft as Answer,
-                        },
-                        draftNotes: { ...practice.draftNotes, H4: nextNote },
-                      },
-                    });
-                    setError("");
-                  }}
-                />
-              ) : null}
-              {inspected === "H1" ? (
-                <HistoryAssist
-                  enabled={editable}
-                  issueBrief={brief}
-                  sessionId={trace.sessionId}
-                  traceId={trace.id}
-                  stepLabel={stepLabel}
-                  stepIndex={inv.loop}
-                  stepCount={trace.loopCount || trace.generationCount || ""}
-                  observationName={modelLabel}
-                  {...assistContext}
-                  historyBreakdown={historyBreakdown}
-                  autoStart={practice.reviewMode === "llm"}
-                  onApply={({ draft: nextDraft, note: nextNote }) => {
-                    update({
-                      practice: {
-                        ...practice,
-                        drafts: {
-                          ...practice.drafts,
-                          H1: nextDraft as Answer,
-                        },
-                        draftNotes: { ...practice.draftNotes, H1: nextNote },
-                      },
-                    });
-                    setError("");
-                  }}
-                />
-              ) : null}
-              {inspected === "E1" ? (
-                <EnvironmentAssist
-                  enabled={editable}
-                  issueBrief={brief}
-                  sessionId={trace.sessionId}
-                  traceId={trace.id}
-                  stepLabel={stepLabel}
-                  stepIndex={inv.loop}
-                  stepCount={trace.loopCount || trace.generationCount || ""}
-                  observationName={modelLabel}
-                  {...assistContext}
-                  environmentRecords={evidenceSource.environment}
-                  autoStart={practice.reviewMode === "llm"}
-                  onApply={({ draft: nextDraft, note: nextNote }) => {
-                    update({
-                      practice: {
-                        ...practice,
-                        drafts: {
-                          ...practice.drafts,
-                          E1: nextDraft as Answer,
-                        },
-                        draftNotes: { ...practice.draftNotes, E1: nextNote },
-                      },
-                    });
-                    setError("");
-                  }}
-                />
-              ) : null}
               {editable && (
                 <Button onClick={submit}>
                   提交这一节点
@@ -2119,7 +2308,11 @@ export function PracticeDecision({
           />
         </div>
       </Modal>
-      <AssistSourceLocation source={locatedSource} trace={trace} onClose={()=>setLocatedSource(null)}/>
+      <AssistSourceLocation
+        source={locatedSource}
+        trace={trace}
+        onClose={() => setLocatedSource(null)}
+      />
       <SettleRecordModal
         citations={inv.assistCitations}
         onImportCitations={citationArchive.merge}
