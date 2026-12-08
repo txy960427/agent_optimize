@@ -1,3 +1,4 @@
+import type { SourceReference } from "./assist-sources.mjs";
 export const ASSIST_LOCATE_PROMPT_KEY: string;
 export const ASSIST_LOCATE_SCHEMA_VERSION: number;
 export const DEFAULT_LOCATE_SYSTEM: string;
@@ -29,6 +30,7 @@ export type LocateCandidate = {
   confidence: string;
   reason: string;
   evidence: string[];
+  references?: SourceReference[];
 };
 
 export type LocateFocus = {

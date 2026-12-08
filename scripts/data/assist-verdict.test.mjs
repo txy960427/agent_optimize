@@ -71,3 +71,14 @@ test("traceSteps / neighbors / cascadePrior 组包", () => {
   ]);
   assert.equal(prior[0].reason.length, 160);
 });
+
+test("步骤一览读取 stepsFor 的 loop 结构，不丢步骤名与 Agent", () => {
+  const steps = buildTraceStepsJson([
+    { loop: { index: 3, title: "查询配置", owner: "配置助手" } },
+    { loop: { index: 4, title: "保存配置", owner: "执行助手" } },
+  ], 4);
+  assert.deepEqual(steps, [
+    { index: 3, label: "查询配置", agentName: "配置助手", isCurrent: false },
+    { index: 4, label: "保存配置", agentName: "执行助手", isCurrent: true },
+  ]);
+});

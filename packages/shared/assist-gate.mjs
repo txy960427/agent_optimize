@@ -1,3 +1,4 @@
+import { sourceOrigin, callFieldOrigins } from "./assist-sources.mjs";
 import {
   normalizeLocateIssue,
   requireLocateIssue,
@@ -90,7 +91,7 @@ Skill与工具说明：工具 B 的描述里写「否则使用工具 A'」，但
 - JSON 形状：
 
 {
-  "version": 2,
+  "version": 3,
   "decision": "yes",
   "reason": "一句话写入判断依据",
   "selectionFault": null,
@@ -149,6 +150,7 @@ export function summarizeGateMaterials(
   const task = breakdown.task
     ? {
         label: asString(breakdown.task.label).trim() || "本轮任务",
+        ...sourceOrigin(breakdown.task),
         text: asString(breakdown.task.text),
       }
     : null;
@@ -162,6 +164,7 @@ export function summarizeGateMaterials(
     ? stepResults.map((item) => ({
         name: asString(item.name).trim() || "未命名",
         text: asString(item.text),
+            ...sourceOrigin(item),
       }))
     : [];
   const reply = asString(stepOutput?.text);
@@ -187,6 +190,7 @@ export function summarizeGateMaterials(
           ? step.results.map((item) => ({
               label: asString(item.label).trim(),
               text: asString(item.text),
+            ...sourceOrigin(item),
             }))
           : [],
       }))
@@ -219,6 +223,7 @@ export function summarizeGateMaterials(
             kind: item.kind === "skill" ? "skill" : "tool",
             label,
             text: asString(item.text),
+            ...sourceOrigin(item),
             usedInRound: !!item.usedInRound,
             usedInStep: stepUsedNames.has(label),
           };
@@ -234,6 +239,7 @@ export function summarizeGateMaterials(
   return {
     taskFeedback: { task, currentStep, priorSteps },
     rules,
+    rulesOrigins: (breakdown.rules || []).filter(item => item && !item.empty).map(sourceOrigin),
     historyRelated: earlierTurns,
     tools,
     usedTools,
@@ -305,7 +311,7 @@ export function buildGatePrompt({
 export function parseGateResult(raw) {
   const parsed = parseAssistVerdict(raw, {
     nodeId: "D1",
-    allowNa: true,
+    allowNa: false,
     requireSelectionFault: false,
     schemaVersion: ASSIST_GATE_SCHEMA_VERSION,
   });

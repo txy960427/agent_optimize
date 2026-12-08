@@ -1,3 +1,4 @@
+import { canApplyCitations, type CitationContext } from "@agent-optimize/shared/assist-sources.mjs";
 import {
   decisionQuestionShortLabel,
   decisionTarget,
@@ -18,6 +19,7 @@ export type CascadeStepDetail = {
   raw?: string;
   /** 解析后的结构化结果 */
   parsed?: unknown;
+  citationContext?: CitationContext;
 };
 
 export type CascadeStepRecord = {
@@ -70,6 +72,7 @@ export type CascadeVerdictInput = {
   nodeId: string;
   decision: Answer;
   reason: string;
+  askUser?: string | null;
   selectionFault?: "" | "skill" | "tool";
   error?: string;
   detail?: CascadeStepDetail;
@@ -235,6 +238,17 @@ export function applyCascadeVerdict(
     return { ...run, status: "done" };
   }
 
+  const citationBlocked = input.detail?.source === "api" && !canApplyCitations(input.detail.citationContext);
+  const clarification = input.askUser?.trim() || (citationBlocked && input.decision !== "unknown" ? `依据待核实：${input.reason || "请人工核对来源。"}` : "");
+  if (clarification) {
+    input = {
+      ...input,
+      decision: "unknown",
+      reason: `需要补充：${clarification}`,
+      selectionFault: "",
+    };
+  }
+
   const fault: "" | "skill" | "tool" =
     input.nodeId === "H3" && input.decision === "no"
       ? input.selectionFault === "tool"
@@ -274,7 +288,7 @@ export function applyCascadeVerdict(
 
   const isMain = input.threadId === "main";
   const answers = { ...run.answers };
-  if (isMain && input.decision) answers[input.nodeId] = input.decision;
+  if (isMain && input.decision && !clarification && !citationBlocked) answers[input.nodeId] = input.decision;
 
   let selectionFault = run.selectionFault;
   if (isMain && fault) selectionFault = fault;

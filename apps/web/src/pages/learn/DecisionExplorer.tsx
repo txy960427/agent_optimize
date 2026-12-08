@@ -7,7 +7,6 @@ import {
   MarkerType,
   BaseEdge,
   EdgeLabelRenderer,
-  getNodesBounds,
   type EdgeProps,
   type Node,
   type NodeProps,
@@ -324,7 +323,10 @@ export function DecisionDiagram({
       if (align !== "start") return;
       const currentNodes = instance.getNodes();
       if (!currentNodes.length) return;
-      const bounds = getNodesBounds(currentNodes);
+      // Read measured dimensions from this canvas's internal node lookup.
+      // External nodes may only carry CSS sizes; treating those as zero width
+      // would incorrectly allow the start alignment to push results offscreen.
+      const bounds = instance.getNodesBounds(currentNodes);
       const zoom = instance.getZoom();
       const pad = compact ? 36 : 16;
       const contentW = bounds.width * zoom;

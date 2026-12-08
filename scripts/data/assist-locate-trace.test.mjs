@@ -136,7 +136,7 @@ test("默认提示词把 SOP 放在 system，实例数据放在 user，JSON 约�
   assert.match(DEFAULT_LOCATE_SYSTEM, /第一条不符合预期/);
   assert.match(DEFAULT_LOCATE_SYSTEM, /示例/);
   assert.match(DEFAULT_LOCATE_SYSTEM, /输入输出约束/);
-  assert.match(DEFAULT_LOCATE_SYSTEM, /"version":\s*1/);
+  assert.match(DEFAULT_LOCATE_SYSTEM, /"version":\s*2/);
   assert.equal(DEFAULT_LOCATE_SYSTEM.includes("{{issue}}"), false);
 
   assert.match(DEFAULT_LOCATE_USER_TEMPLATE, /\{\{issue\}\}/);

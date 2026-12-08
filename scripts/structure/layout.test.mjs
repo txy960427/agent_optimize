@@ -44,6 +44,7 @@ test('宽屏布局约定放在样式入口最后，现有页面和新组件共�
   }
   assert.match(layout, /container-name:\s*canvas/);
   assert.match(layout, /--measure:\s*42rem/);
+  // Canonical frame: 42rem prose + 2.5rem column gap + 12.5rem rail.
   assert.match(layout, /--frame:\s*57rem/);
   assert.match(layout, /\.breakout\b/);
   for (const page of ['.preface-page', '.real-cases', '.reading-layout.course-layout']) {

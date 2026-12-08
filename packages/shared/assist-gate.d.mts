@@ -1,3 +1,4 @@
+import type { SourceReference } from "./assist-sources.mjs";
 export const ASSIST_GATE_PROMPT_KEY: string;
 export const ASSIST_GATE_SCHEMA_VERSION: number;
 export const DEFAULT_GATE_CRITERIA_TEXT: string;
@@ -6,11 +7,12 @@ export const DEFAULT_GATE_USER_TEMPLATE: string;
 
 export type GateAssistResult = {
   version: number;
-  decision: "yes" | "no" | "unknown" | "na";
-  gate?: "yes" | "no" | "unknown" | "na";
+  decision: "yes" | "no" | "unknown";
+  gate?: "yes" | "no" | "unknown";
   reason: string;
   selectionFault: "skill" | "tool" | null;
   askUser: string | null;
+  references?: SourceReference[];
 };
 
 export type GateAssistParseOk = { ok: true; value: GateAssistResult };
@@ -84,7 +86,7 @@ export function buildGatePrompt(input?: Record<string, unknown>): {
 export function parseGateResult(raw: unknown): GateAssistParseResult;
 
 export function applyGateAssistToForm(result: GateAssistResult | null | undefined): {
-  gateDraft: "yes" | "no" | "unknown" | "na" | "";
+  gateDraft: GateAssistResult["decision"] | "";
   gateNote: string;
   applied: boolean;
 };

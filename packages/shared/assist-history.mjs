@@ -80,7 +80,7 @@ export const DEFAULT_HISTORY_SYSTEM = `你是「判断节点 · 历史相关信�
 - JSON 形状：
 
 {
-  "version": 2,
+  "version": 3,
   "decision": "yes",
   "reason": "一句话写入判断依据",
   "selectionFault": null,

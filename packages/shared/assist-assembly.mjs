@@ -1,3 +1,4 @@
+import { sourceOrigin, callFieldOrigins } from "./assist-sources.mjs";
 import {
   normalizeLocateIssue,
   requireLocateIssue,
@@ -83,7 +84,7 @@ Prompt 装配是否按规范？
 - JSON 形状：
 
 {
-  "version": 2,
+  "version": 3,
   "decision": "yes",
   "reason": "写入判断依据的短句",
   "selectionFault": null,
@@ -185,6 +186,7 @@ export function summarizeAssemblyMaterials(breakdown = {}, { structure = null } 
   const task = breakdown.task
     ? {
         label: asString(breakdown.task.label).trim() || "本轮任务",
+        ...sourceOrigin(breakdown.task),
         text: asString(breakdown.task.text),
       }
     : null;
@@ -221,12 +223,14 @@ export function summarizeAssemblyMaterials(breakdown = {}, { structure = null } 
           kind: item.kind === "skill" ? "skill" : "tool",
           label: asString(item.label).trim(),
           text: asString(item.text),
+            ...sourceOrigin(item),
           usedInRound: !!item.usedInRound,
         }))
     : [];
   return {
     assembly,
     rules,
+    rulesOrigins: (breakdown.rules || []).filter(item => item && !item.empty).map(sourceOrigin),
     historyRelated,
     taskFeedback: { task, priorSteps },
     tools,

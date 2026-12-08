@@ -1,3 +1,4 @@
+import { parseSourceReferences } from "./assist-sources.mjs";
 import {
   extractJsonObject,
   normalizeLocateIssue,
@@ -8,7 +9,7 @@ export { normalizeLocateIssue, requireLocateIssue, extractJsonObject };
 
 export const ASSIST_LOCATE_STEP_PROMPT_KEY = "agent-tuning-assist-locate-step-prompt";
 export const ASSIST_ISSUE_STORAGE_KEY = "agent-tuning-assist-issue";
-export const ASSIST_LOCATE_STEP_SCHEMA_VERSION = 1;
+export const ASSIST_LOCATE_STEP_SCHEMA_VERSION = 2;
 const SUMMARY_LIMIT = 160;
 
 export const DEFAULT_LOCATE_STEP_SYSTEM = `你是单条 Trace 内的步骤排查助手。用户会给出「要查的问题」（通常已在 Session 定位 Trace 时写过：哪里不对、期望怎样），以及同一 Trace 内按时间排列的步骤摘要。你的工作不是做最终归因（Harness/模型/环境），而是定位：哪一步是「关键异常起点」。
@@ -89,7 +90,7 @@ export const DEFAULT_LOCATE_STEP_SYSTEM = `你是单条 Trace 内的步骤排查
 - JSON 形状固定如下：
 
 {
-  "version": 1,
+  "version": 2,
   "entryUsed": "compare",
   "candidates": [
     {
@@ -135,6 +136,7 @@ export function summarizeStepsForAssist(steps = [], limit = SUMMARY_LIMIT) {
   return (Array.isArray(steps) ? steps : []).map((step, index) => ({
     index: Number(step.index) || index + 1,
     positionKey: asString(step.positionKey).trim(),
+    ...(step.sourceId ? { sourceId: step.sourceId } : {}),
     kind: asString(step.kind).trim(),
     name: asString(step.name).trim(),
     durationMs: step.durationMs == null ? null : Number(step.durationMs),
@@ -158,6 +160,7 @@ function normalizeCandidate(candidate) {
     role: asString(candidate.role).trim() || "related",
     confidence: asString(candidate.confidence).trim() || "medium",
     reason: asString(candidate.reason).trim(),
+    ...(candidate.references === undefined ? {} : { references: parseSourceReferences(candidate.references) }),
     evidence: Array.isArray(candidate.evidence)
       ? candidate.evidence.map((item) => asString(item).trim()).filter(Boolean)
       : [],

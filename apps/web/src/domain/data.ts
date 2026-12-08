@@ -39,7 +39,7 @@ export const gateQuestionTitle = '本步模型输入是否齐全、精准、一�
 export const decisionNodes:DecisionNode[]=[
  {id:'H1',title:'历史相关信息是否正确取回？',description:'本步依赖的历史对话、记忆/检索与任务相关状态是否已取回并进入模型输入。',yes:'H2',no:'@memory',na:'H2'},
  {id:'H2',title:'Prompt 装配是否按规范？',description:'角色与规则、任务约束及 Skill/工具说明是否按规范装入（装配≠源文写得好不好）。',yes:'H3',no:'@prompt',na:'H3'},
- {id:'H3',title:'能力选用及顺序是否合理？',description:'调用意图是否合理。否时区分 Skill 约束选用与直连工具源内容问题；不落模型。',yes:'H4',no:'@skill',na:'H4'},
+ {id:'H3',title:'能力选用及顺序是否合理？',description:'对照 Skill 约束与工具源说明核对选用及顺序。只有来源有错才判否；说明正确仍选错时，回查输入与模型决策。',yes:'H4',no:'@skill',na:'H4'},
  {id:'H4',title:'工具是否按约定完成执行并返回？',description:'在调用意图已确认的前提下，核对入参、返回与报错；不复审该不该选。',yes:'@architecture',no:'@tool',na:'@architecture'},
  {id:'D2',title:'本步模型做出的决策是否正确？',description:'运行条件已过关、输入默认足够。只看本步发言与选用及参数对不对；否 → 模型，是 → 再查架构衔接。不因工具执行失败判否。',yes:'@architecture',no:'@model'},
  {id:'E1',title:'运行条件能否支撑本步执行？',description:'执行请求与返回/报错、相关运行状态。列条件、核可用、看影响；无材料不得默认通过。',yes:'D2',no:'@environment'},
@@ -167,7 +167,7 @@ export function deriveDecision(
 export interface Investigation {sourceVersion?:string;sourceFingerprint?:string;modelObservationId?:string;mappingConfirmed?:boolean;mappingOverrides?:Record<string,{loop:number;phase:PhaseNumber}|null>;manualLoops?:Loop[];references?:{observationId:string;field:string;path:string}[];id:string;traceId:string;contrastIds:string[];createdAt:string;updatedAt:string;stage:number;loop:number;phase:PhaseNumber;observationId?:string;method:'keyword'|'status'|'compare';keyword:string;/** @deprecated 迁移用；权威字段为 issueBrief */symptom:string;/** @deprecated 迁移用；权威字段为 issueBrief */expected:string;/** 问题与预期（全流程权威） */issueBrief:string;/** 总问：能 yes / 不能 no / 证据不足 unknown */gateAnswer?:Verdict;checks:Record<string,{verdict:Verdict;note:string}>;verdicts:Record<Criterion,Verdict>;notes:Record<Criterion,string>;answers:Record<string,Answer>;/** H3 选用否时：skill | tool */selectionFault?:Partial<Record<string,'skill'|'tool'>>;decisionNotes:Record<string,string>;pending:string;candidateLoops:number[];reviewRequired:boolean;verification:string;verificationResult:string;noIssue:boolean;history:string[]}
 export type StepCheck={expected:string;verdict:Verdict;note:string;missing:string};
 export type PracticeState={pane:'inspect'|'expected'|'judge'|'confirm';scope:'all'|'step';stepChecks:Record<string,StepCheck>;rootSubmitted?:boolean;drafts?:Record<string,Answer>;draftNotes?:Record<string,string>;criteriaDraft?:Record<Criterion,Verdict>;criteriaNotes?:Record<Criterion,string>;gateDraft?:Verdict;gateNote?:string;/** @deprecated 界面已取消「可选线索」；保留字段仅兼容旧本地草稿 */gateHint?:''|'missing'|'incorrect';/** 进入决策台后的核对方式：人工 / 自动打开已有 LLM 辅助 */reviewMode?:'manual'|'llm';selectionFaultDrafts?:Partial<Record<string,'skill'|'tool'>>;timeline?:TimelineState};
-export interface Investigation {practice?:PracticeState}
+export interface Investigation {practice?:PracticeState;assistCitations?:import('./assist-source-storage').CitationArchive}
 export interface Investigation {location?:{key:string;label:string;entry:'D1'|'H4'}}
 export interface TimelineState {selected?:string;scopePath?:{id:string;callerKey:string|null;returnSelected:string}[];checking?:string;checkingScope?:{id:string;callerKey:string|null;returnSelected:string}[];searchScope?:'execution'|'full';modelChoices?:Record<string,string>}
 

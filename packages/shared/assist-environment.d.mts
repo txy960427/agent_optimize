@@ -1,3 +1,4 @@
+import type { SourceReference } from "./assist-sources.mjs";
 export const ASSIST_ENVIRONMENT_PROMPT_KEY: string;
 export const ASSIST_ENVIRONMENT_SCHEMA_VERSION: number;
 export const DEFAULT_ENVIRONMENT_CRITERIA_TEXT: string;
@@ -10,6 +11,7 @@ export type EnvironmentAssistResult = {
   reason: string;
   selectionFault: "skill" | "tool" | null;
   askUser: string | null;
+  references?: SourceReference[];
 };
 
 export type EnvironmentAssistParseOk = { ok: true; value: EnvironmentAssistResult };
@@ -43,7 +45,7 @@ export function summarizeEnvironmentMaterials(...args: unknown[]): EnvironmentMa
 export function buildEnvironmentPrompt(input?: Record<string, unknown>): { system: string; user: string };
 export function parseEnvironmentResult(raw: unknown): EnvironmentAssistParseResult;
 export function applyEnvironmentAssistToForm(result: EnvironmentAssistResult | null | undefined): {
-  draft: "yes" | "no" | "unknown" | "na" | "";
+  draft: EnvironmentAssistResult["decision"] | "";
   note: string;
   applied: boolean;
 };

@@ -1,5 +1,7 @@
 # 智能体调优技术指南 · 产品设计文档
 
+2026-12-07 [LLM 辅助来源引用改造](ASSIST-SOURCE-REFERENCES-PLAN.md)已实施：覆盖 7 个判断节点和 2 个定位入口，提供材料编号、原文校验、前端展开、快照保存及异常兜底。261 项自动测试、15 项启动后浏览器场景与生产构建通过；真实模型质量和等待增量待配置后验收，见[实施与验收记录](ASSIST-SOURCE-REFERENCES-VERIFICATION.md)。
+
 2026-11-27：首页以[HOME3-PREVIEW.md](HOME3-PREVIEW.md)当前规范为准。正式应用只保留主线地图首页，旧多首页参数统一回到`#/`；删除方法与案例介绍区，章节采用原首页2的七章卡片。
 
 2026-11-26 实操 v3 已接入正式站点：Session 分组、步骤输入输出、候选步骤确认、完整决策图和历史抽屉。当前实现及边界见 [PRACTICE-INTEGRATION-V3.md](PRACTICE-INTEGRATION-V3.md)，覆盖下文 v0.9 的实操布局描述。

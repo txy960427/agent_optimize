@@ -1,3 +1,4 @@
+import { useCitationArchive } from "../../components/useCitationArchive";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Copy } from "lucide-react";
 import type {
@@ -64,6 +65,7 @@ export function TraceTimeline({
     () => workspaceFor(trace, inv),
     [trace, inv.mappingOverrides, inv.manualLoops],
   );
+  const citationArchive=useCitationArchive(inv,update);
   const practice = practiceState(inv),
     timeline = practice.timeline ?? {};
   const selected =
@@ -765,7 +767,8 @@ export function TraceTimeline({
                 requestPreview={clipLine(String(trace.input ?? ""), 160, "")}
                 outputPreview={clipLine(String(trace.output ?? ""), 160, "")}
                 onIssueChange={setAssistIssueLive}
-                onRecommendStep={({ positionKey, reason }) => {
+                onRecommendStep={({ positionKey, reason, citationContext, acceptedBy }) => {
+                  if(citationContext) citationArchive.accept("locate-step",citationContext,acceptedBy);
                   setAssistPickKey(positionKey);
                   setAssistPickReason(reason);
                   pick(positionKey);
