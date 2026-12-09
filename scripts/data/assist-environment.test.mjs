@@ -14,11 +14,13 @@ test("空环境材料 → empty", () => {
   assert.equal(summary.items.length, 0);
 });
 
-test("system 要求无材料不得默认通过，且无当前 case 工具名", () => {
+test("system 要求无报错迹象即通过，且无当前 case 工具名", () => {
   assert.match(DEFAULT_ENVIRONMENT_SYSTEM, /先查运行条件，再进入模型决策核对/);
   assert.match(DEFAULT_ENVIRONMENT_SYSTEM, /先别假定模型决策已经正确/);
-  assert.match(DEFAULT_ENVIRONMENT_SYSTEM, /无材料不能默认通过|材料为空/);
+  assert.match(DEFAULT_ENVIRONMENT_SYSTEM, /无报错即通过/);
+  assert.match(DEFAULT_ENVIRONMENT_SYSTEM, /材料为空同样算 yes/);
   assert.match(DEFAULT_ENVIRONMENT_SYSTEM, /间接运行线索|间接线索/);
+  assert.doesNotMatch(DEFAULT_ENVIRONMENT_SYSTEM, /无材料不能默认通过|不得据此判 yes/);
   assert.doesNotMatch(DEFAULT_ENVIRONMENT_SYSTEM, /open_viewer_background|pa_query_study|open_app/);
   const prompt = buildEnvironmentPrompt({
     issueBrief: "应能正常执行",

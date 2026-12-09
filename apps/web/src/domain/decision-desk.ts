@@ -20,9 +20,9 @@ import {
 export const EMPTY_GROUP = "这一类没有对应消息";
 export const EMPTY_INPUT = "这次输入里没有。";
 export const EMPTY_ENVIRONMENT =
-  "当前记录里没有单独的环境或安全监测原文，本步也未见可用的间接运行线索；不得因材料缺失默认判定环境正常。";
+  "当前记录里没有单独的环境或安全监测原文，本步也未见运行类报错线索；无报错迹象即视为环境侧通过。";
 export const ENVIRONMENT_INDIRECT_NOTE =
-  "异常状态与执行失败线索才是间接判据；部署标签仅作运行上下文，不能单独支撑「环境正常」。未见异常也不等于已核验通过。以上均非独立环境/安全监测原文；证据不足时应选「证据不足」。";
+  "运行类报错线索（权限、依赖、网络、超时、沙箱、资源、安全拦截）才是判否依据；部署标签仅作运行上下文。未见报错迹象即通过，无需专门监测原文佐证。";
 export const ENVIRONMENT_ALERT_EMPTY =
   "本步未见 ERROR/WARNING；同 Trace 也未见其他异常观测。";
 export const ENVIRONMENT_FAILURE_EMPTY =

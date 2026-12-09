@@ -418,7 +418,10 @@ export function AssistSettingsPage() {
                                 | "maxOutputTokens"
                                 | "retryCount";
                               if (e.target.value === "") {
-                                if (f.optional) {
+                                if (
+                                  key === "temperature" ||
+                                  key === "maxOutputTokens"
+                                ) {
                                   v.global[key] = null;
                                   return;
                                 }

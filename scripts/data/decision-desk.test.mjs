@@ -485,7 +485,7 @@ try {
     assert.equal(empty.calls.length, 0);
   });
 
-  test("D2 左栏：本步决策展开说明/入参/结果 + 工具目录；E1 空态不得默认通过", () => {
+  test("D2 左栏：本步决策展开说明/入参/结果 + 工具目录；E1 空态视为通过", () => {
     const model = deskEvidence("D2", {
       input,
       output,
@@ -574,7 +574,7 @@ try {
     assert.match(paired.calls[0]?.result?.text || "", /已后台加载 Viewer/);
     assert.equal(paired.stepResults.length, 0);
 
-    assert.match(EMPTY_ENVIRONMENT, /不得.*默认/);
+    assert.match(EMPTY_ENVIRONMENT, /无报错迹象即视为环境侧通过/);
     assert.match(EMPTY_ENVIRONMENT, /间接运行线索|本步也未见/);
     const missing = deskEvidence("E1", { input, output, tools: [], environment: [] });
     assert.deepEqual(

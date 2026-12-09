@@ -46,6 +46,15 @@ test("提示词含执行边界与 H3 区分", () => {
   assert.match(prompt.user, /执行配对/);
 });
 
+test("提示词含能力缺口口径与业务确认兜底", () => {
+  assert.match(DEFAULT_EXECUTION_SYSTEM, /能力缺口/);
+  assert.match(DEFAULT_EXECUTION_SYSTEM, /该会的不会/);
+  assert.match(DEFAULT_EXECUTION_SYSTEM, /业务预期未写明/);
+  assert.match(DEFAULT_EXECUTION_SYSTEM, /需业务确认/);
+  assert.match(DEFAULT_EXECUTION_SYSTEM, /修好这一个工具解决不了/);
+  assert.doesNotMatch(DEFAULT_EXECUTION_SYSTEM, /问题在工具\/应改工具|工具坏了/);
+});
+
 test("parse：yes/no；缺 reason 失败", () => {
   const ok = parseExecutionResult({
     version: 1,
