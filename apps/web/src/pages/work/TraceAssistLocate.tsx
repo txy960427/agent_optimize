@@ -1,3 +1,5 @@
+import {useAssistPreviewContext,useAssistRuntime} from "../../api/assistSettings";
+import {AssistConfigNotice} from "../../components/AssistConfigNotice";
 import type { LocateStepResult } from "@agent-optimize/shared/assist-locate-step.mjs";
 import {
   canApplyCitations,
@@ -13,7 +15,6 @@ import { Pencil, Sparkles } from "lucide-react";
 import {
   normalizeLocateIssue,
   readAssistIssue,
-  readLocateStepPromptConfig,
   requireLocateIssue,
   resolveLocateStepFocus,
   summarizeStepsForAssist,
@@ -58,6 +59,7 @@ export function TraceAssistLocate({
   onRecommendStep,
   onIssueChange,
 }: Props) {
+  const runtime=useAssistRuntime();
   const [status, setStatus] = useState<AssistStatus | null>(null);
   const [issueOpen, setIssueOpen] = useState(false);
   const [issueIntent, setIssueIntent] = useState<"start" | "edit">("edit");
@@ -96,6 +98,7 @@ export function TraceAssistLocate({
     return text;
   }
 
+  useAssistPreviewContext("locate-step",{issue,traceId,steps:summary,requestPreview,outputPreview});
   const scope = JSON.stringify([
     issue,
     traceId,
@@ -257,7 +260,7 @@ export function TraceAssistLocate({
     );
   }
 
-  const configured = !!status?.configured;
+  const configured = runtime.loaded?runtime.configured:!!status?.configured;
   const disabledReason = configured
     ? ""
     : "LLM辅助定位尚未配置。请在服务端打开辅助模型后重启 API。密钥只留在服务端。";
@@ -280,7 +283,6 @@ export function TraceAssistLocate({
     setError("");
     setAskUser("");
     try {
-      const prompt = readLocateStepPromptConfig(window.localStorage);
       const response = await locateTraceStep({
         traceId,
         signal: ticket.signal,
@@ -288,10 +290,6 @@ export function TraceAssistLocate({
         steps: summary,
         requestPreview,
         outputPreview,
-        promptOverride:
-          prompt.source === "local"
-            ? { system: prompt.system, userTemplate: prompt.userTemplate }
-            : undefined,
       });
       if (!requestScope.isCurrent(ticket)) return;
       if (!response.ok) {
@@ -396,6 +394,7 @@ export function TraceAssistLocate({
 
   return (
     <div className="tw-assist">
+      <AssistConfigNotice stale={persistence.hydrate.status==="stale"?persistence.hydrate.value:undefined}/>
       <div className="tw-assist-actions">
         <Button
           type="button"

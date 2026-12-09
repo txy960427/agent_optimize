@@ -1,3 +1,4 @@
+import {locateEnvelopeError} from "./assist-locator-contract.mjs";
 import { parseSourceReferences } from "./assist-sources.mjs";
 import {
   extractJsonObject,
@@ -151,6 +152,8 @@ export function summarizeStepsForAssist(steps = [], limit = SUMMARY_LIMIT) {
       toolNames,
       textPreview: clip(normalizeAssistPreviewText(step.textPreview), limit),
       handoffPreview: clip(normalizeAssistPreviewText(step.handoffPreview), limit),
+      coverage:'summary',
+      truncation:{textPreview:!!step.truncation?.textPreview||normalizeAssistPreviewText(step.textPreview).length>limit,handoffPreview:!!step.truncation?.handoffPreview||normalizeAssistPreviewText(step.handoffPreview).length>limit,limit},
     };
   });
 }
@@ -198,6 +201,8 @@ export function parseLocateStepResult(raw, steps = []) {
   if (!data || typeof data !== "object" || Array.isArray(data)) {
     return { ok: false, error: "模型返回无法解析为 JSON 对象。" };
   }
+  const envelopeError=locateEnvelopeError(data,steps,"step");
+  if(envelopeError)return {ok:false,error:envelopeError};
   const summary = summarizeStepsForAssist(steps);
   const version = Number(data.version) || ASSIST_LOCATE_STEP_SCHEMA_VERSION;
   const entryUsed = asString(data.entryUsed).trim() || "compare";
@@ -279,23 +284,26 @@ export function buildLocateStepPrompt({
   issue,
   traceId,
   steps = [],
+  summaryLimit = SUMMARY_LIMIT,
   requestPreview = "",
   outputPreview = "",
   system = DEFAULT_LOCATE_STEP_SYSTEM,
   userTemplate = DEFAULT_LOCATE_STEP_USER_TEMPLATE,
 } = {}) {
-  const summary = summarizeStepsForAssist(steps);
-  const user = fillTemplate(userTemplate, {
+  const summary = summarizeStepsForAssist(steps, summaryLimit);
+  const variables = {
     issue: normalizeLocateIssue(issue) || "（未填写）",
     traceId: asString(traceId).trim() || "（未填写）",
     n: summary.length,
     request_preview: clip(requestPreview, 180) || "（无）",
     output_preview: clip(outputPreview, 180) || "（无）",
     steps_summary_json: JSON.stringify(summary, null, 2),
-  });
+  };
+  const user = fillTemplate(userTemplate, variables);
   return {
-    system: asString(system).trim() || DEFAULT_LOCATE_STEP_SYSTEM,
+    system: fillTemplate(asString(system).trim() || DEFAULT_LOCATE_STEP_SYSTEM, variables),
     user,
+    variables,
   };
 }
 

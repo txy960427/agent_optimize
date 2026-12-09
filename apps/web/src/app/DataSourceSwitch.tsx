@@ -1,4 +1,4 @@
-import { Cloud, HardDrive } from 'lucide-react';
+import { Cloud, HardDrive, Settings2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { apiUrl } from '../api/base';
 import { useDataSource, useLiveProject, type DataSource, type LiveProjectOption } from '../api/realData';
@@ -64,6 +64,7 @@ export function DataSourceSwitch() {
           ))}
         </select>
       )}
+      <a className="pt-ai-config-entry" href="#/assist-settings" aria-current={location.hash.startsWith('#/assist-settings')?'page':undefined}><Settings2 size={13}/>AI 配置</a>
     </div>
   );
 }

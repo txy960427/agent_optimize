@@ -99,3 +99,21 @@ export function normalizeAssistPreviewText(value) {
   if (typeof current === "object") return JSON.stringify(current);
   return String(current).replace(/\s+/g, " ").trim();
 }
+
+/** Evidence retains every provided message; the preview helper may choose the latest. */
+export function normalizeAssistEvidenceText(value) {
+  let current=value;
+  for(let depth=0;depth<6;depth++){
+    if(typeof current==='string'&&looksLikeJsonText(current)){
+      try{current=JSON.parse(current);continue;}catch{/* Plain text below. */}
+    }
+    const messages=messagesOf(current)??(current&&typeof current==='object'&&Array.isArray(current.messages)?current.messages:null);
+    if(messages?.length){
+      const parts=messages.map(messagePayload).filter(part=>part!=null);
+      if(parts.length>1)return parts.map(normalizeAssistEvidenceText).filter(Boolean).join('\n\n');
+      if(parts.length===1){current=parts[0];continue;}
+    }
+    return normalizeAssistPreviewText(current);
+  }
+  return typeof current==='string'?current:JSON.stringify(current??'');
+}

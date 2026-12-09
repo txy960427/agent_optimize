@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Copy, FileJson2, FileText, Quote } from 'lucide-react';
+import { copyText } from '../../lib/copyText';
 import type { Observation } from '../../domain/data';
 import { contentText, contextGroup, contextGroups, messagesOf, recordText, roleOf } from '../../api/realData';
 import { Badge, Empty, Notice, Segments } from '../../components/ui';
@@ -14,7 +15,7 @@ export function RecordReader({record,boundary,traceId,onReference,notify}:{recor
  const prefix=boundary?`trace:${traceId}.${field}`:kind==='record'?`observation:${id}`:`observation:${id}.${field}`;const rootHasMessages=!Array.isArray(value)&&value&&typeof value==='object'&&'messages'in value;const messagePrefix=prefix+(rootHasMessages?'.messages':'');
  const extra=rootHasMessages?Object.fromEntries(Object.entries(value).filter(([key])=>key!=='messages')):null;
  const refer=(path=prefix)=>onReference?.({observationId:id,field,path});
- async function copy(){try{await navigator.clipboard.writeText(recordText(value));notify('已复制当前字段的完整内容')}catch{notify('复制失败，请手动选择原文')}}
+ async function copy(){if(await copyText(recordText(value)))notify('已复制当前字段的完整内容');else notify('复制失败，请手动选择原文')}
  return <div className="record-reader"><header className="rr-heading"><div><Badge>{boundary?'TRACE':record?.type}</Badge><h3>{boundary?(boundary.field==='input'?'Trace原始输入':'Trace原始输出'):record?.name}</h3></div><button className="icon-btn" aria-label="复制完整当前字段" onClick={()=>void copy()}><Copy size={16}/></button></header><div className="rr-toolbar">{!boundary&&<Segments value={kind} onChange={setKind} label="记录字段" items={[{id:'input',label:'输入'},{id:'output',label:'输出'},{id:'record',label:'完整记录'}]}/>}<div className="rr-formats"><button aria-pressed={format==='read'} onClick={()=>setFormat('read')}><FileText size={14}/>阅读</button><button aria-pressed={format==='json'} onClick={()=>setFormat('json')}><FileJson2 size={14}/>原始JSON</button></div></div>
  {value==null?<Notice tone="warning">导出中未记录这个字段，不能从摘要推断它的内容。</Notice>:format==='json'||kind==='record'?<div className="rr-json"><LongText text={recordText(value)} limit={8000}/></div>:messages?<><div className="rr-message-filters"><span>{messages.length} 条消息 · 保留原顺序</span><label>角色<select aria-label="过滤消息角色" value={role} onChange={e=>setRole(e.target.value)}><option value="all">全部角色</option>{roles.map(r=><option value={r} key={r}>{r} ({messages.filter(m=>roleOf(m)===r).length})</option>)}</select></label><label>阅读分组<select aria-label="过滤上下文来源分组" value={group} onChange={e=>setGroup(e.target.value)}><option value="all">全部分组</option>{contextGroups.map(g=>{const count=messages.filter((m,i)=>contextGroup(m,i,messages)===g.id).length;return <option key={g.id} value={g.id} disabled={!count}>{g.label} ({count})</option>})}</select></label></div><div className="rr-messages">{messages.map((message,index)=>{
   const messageRole=roleOf(message);const messageGroup=contextGroup(message,index,messages);if(role!=='all'&&role!==messageRole||group!=='all'&&group!==messageGroup)return null;

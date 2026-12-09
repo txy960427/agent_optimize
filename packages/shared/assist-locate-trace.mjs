@@ -1,3 +1,6 @@
+import {locateEnvelopeError} from "./assist-locator-contract.mjs";
+import {normalizeAssistEvidenceText} from './assist-preview-text.mjs';
+import {fillAssistTemplate as fillTemplate} from "./assist-template.mjs";
 import { parseSourceReferences } from "./assist-sources.mjs";
 export const ASSIST_LOCATE_PROMPT_KEY = "agent-tuning-assist-locate-prompt";
 export const ASSIST_LOCATE_SCHEMA_VERSION = 2;
@@ -130,13 +133,18 @@ function clip(value, limit = SUMMARY_LIMIT) {
 
 export function summarizeTracesForAssist(traces = [], limit = SUMMARY_LIMIT) {
   // 定位只靠序号、id、输入输出；时间/耗时/埋点数对本步帮助小，不进摘要以减负
-  return traces.map((trace, index) => ({
+  return traces.map((trace, index) => {
+    const input=normalizeAssistEvidenceText(trace.input).replace(/\s+/g,' ').trim();
+    const output=normalizeAssistEvidenceText(trace.output).replace(/\s+/g,' ').trim();
+    return ({
     index: index + 1,
     id: trace.id,
     ...(trace.sourceId ? { sourceId: trace.sourceId } : {}),
-    input: clip(trace.input, limit),
-    output: clip(trace.output, limit),
-  }));
+    input: clip(input, limit),
+    output: clip(output, limit),
+    coverage:'summary',
+    truncation:{input:!!trace.truncation?.input||input.length>limit,output:!!trace.truncation?.output||output.length>limit,limit},
+  });});
 }
 
 export function extractJsonObject(text) {
@@ -215,6 +223,8 @@ export function parseLocateResult(raw, traces = []) {
   if (!data || typeof data !== "object" || Array.isArray(data)) {
     return { ok: false, error: "模型返回无法解析为 JSON 对象。" };
   }
+  const envelopeError=locateEnvelopeError(data,traces,"trace");
+  if(envelopeError)return {ok:false,error:envelopeError};
   const version = Number(data.version) || ASSIST_LOCATE_SCHEMA_VERSION;
   const tasks = Array.isArray(data.tasks) ? data.tasks.map(normalizeTask).filter(Boolean) : [];
   const candidates = Array.isArray(data.candidates)
@@ -286,11 +296,6 @@ export function resolveLocateFocus(result, traces = []) {
   return { ...matched, action: "select_and_scroll" };
 }
 
-function fillTemplate(template, vars) {
-  return String(template).replace(/\{\{(\w+)\}\}/g, (_, key) =>
-    vars[key] == null ? "" : String(vars[key]),
-  );
-}
 
 export function buildLocatePrompt({
   issue,
@@ -298,14 +303,15 @@ export function buildLocatePrompt({
   expected,
   sessionId,
   traces = [],
+  summaryLimit = SUMMARY_LIMIT,
   system = DEFAULT_LOCATE_SYSTEM,
   userTemplate = DEFAULT_LOCATE_USER_TEMPLATE,
 } = {}) {
-  const summary = summarizeTracesForAssist(traces);
+  const summary = summarizeTracesForAssist(traces, summaryLimit);
   const text =
     normalizeLocateIssue(issue) ||
     normalizeLocateIssue([symptom, expected].filter(Boolean).join("；"));
-  const user = fillTemplate(userTemplate, {
+  const variables = {
     issue: text || "（未填写）",
     // 兼容旧自定义模板里的 {{symptom}} / {{expected}}
     symptom: text || "（未填写）",
@@ -313,8 +319,9 @@ export function buildLocatePrompt({
     sessionId: asString(sessionId).trim() || "（未填写）",
     n: summary.length,
     traces_summary_json: JSON.stringify(summary, null, 2),
-  });
-  return { system: asString(system).trim() || DEFAULT_LOCATE_SYSTEM, user };
+  };
+  const user = fillTemplate(userTemplate, variables);
+  return { system: fillTemplate(asString(system).trim() || DEFAULT_LOCATE_SYSTEM, variables), user, variables };
 }
 
 export function readLocatePromptConfig(storage) {

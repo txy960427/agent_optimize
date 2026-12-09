@@ -1,3 +1,4 @@
+import {useAssistRuntime} from "../api/assistSettings";
 import { useEffect, useRef, useState } from "react";
 import type { CitationContext } from "@agent-optimize/shared/assist-sources.mjs";
 import {
@@ -11,6 +12,7 @@ import type { AssistPromptSnapshot } from "../domain/assist-result-storage";
 type HydrateState =
   | { status: "pending" }
   | { status: "empty" }
+  | { status: "stale"; value: PersistedAssistLocateResult }
   | { status: "ready"; value: PersistedAssistLocateResult };
 
 /**
@@ -24,24 +26,23 @@ export function usePersistedLocateResult(input: {
   scope: string;
 }) {
   const [hydrate, setHydrate] = useState<HydrateState>({ status: "pending" });
-  const skipNextScopeClear = useRef(false);
+  const runtime=useAssistRuntime();
+  const isCurrent=(entry:PersistedAssistLocateResult)=>!!runtime.revision&&entry.prompt?.configRevision===runtime.revision&&entry.scopeKey===input.scope;
 
   useEffect(() => {
+    if(!runtime.loaded){setHydrate({status:"pending"});return;}
     if (!input.ownerId) {
       setHydrate({ status: "empty" });
-      return;
-    }
-    if (skipNextScopeClear.current) {
-      skipNextScopeClear.current = false;
       return;
     }
     const saved = readAssistLocateResult({
       kind: input.kind,
       ownerId: input.ownerId,
       scopeKey: input.scope,
+      allowStale:true,
     });
-    setHydrate(saved ? { status: "ready", value: saved } : { status: "empty" });
-  }, [input.kind, input.ownerId, input.scope]);
+    setHydrate(saved ? {status:isCurrent(saved)?"ready":"stale",value:saved}:{status:"empty"});
+  }, [input.kind, input.ownerId, input.scope,runtime.loaded,runtime.revision]);
 
   function persist(payload: {
     result: unknown;
@@ -66,8 +67,7 @@ export function usePersistedLocateResult(input: {
       raw: payload.raw,
     });
     if (saved) {
-      skipNextScopeClear.current = true;
-      setHydrate({ status: "ready", value: saved });
+      setHydrate({status:isCurrent(saved)?"ready":"stale",value:saved});
     }
   }
 

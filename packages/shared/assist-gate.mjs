@@ -1,5 +1,5 @@
 ﻿import { sourceOrigin, callFieldOrigins } from "./assist-sources.mjs";
-import { normalizeAssistPreviewText } from "./assist-preview-text.mjs";
+import { normalizeAssistEvidenceText as normalizeAssistPreviewText } from "./assist-preview-text.mjs";
 import {
   normalizeLocateIssue,
   requireLocateIssue,
@@ -114,7 +114,7 @@ export const DEFAULT_GATE_USER_TEMPLATE = `## 问题与预期
 ### 同 Session
 {{sessionNeighborsJson}}
 
-## 上游已判定（只读；级联时才有）
+## 前序核对记录（上游已判定，只读）
 {{cascadePriorJson}}
 
 ## 任务与反馈
@@ -163,6 +163,7 @@ export function summarizeGateMaterials(
     : [];
   const reply = normalizeAssistPreviewText(stepOutput?.text);
   const currentStep = {
+    materialRole: "comparison_after_model",
     reply,
     decisions: currentDecisions,
     results: currentResults,
@@ -219,6 +220,7 @@ export function summarizeGateMaterials(
             kind: item.kind === "skill" ? "skill" : "tool",
             label,
             text: normalizeAssistPreviewText(item.text),
+            ...(item.schema ? { schema: item.schema } : {}),
             ...sourceOrigin(item),
             usedInRound: !!item.usedInRound,
             usedInStep: stepUsedNames.has(label),
@@ -277,7 +279,7 @@ export function buildGatePrompt({
     cascadePriorJson,
     criteriaText: asString(criteriaText).trim() || DEFAULT_GATE_CRITERIA_TEXT,
   });
-  const user = fillTemplate(userTemplate, {
+  const variables = {
     ...context,
     issueBrief: normalizeLocateIssue(issueBrief) || "（未填写）",
     taskFeedbackJson: JSON.stringify(summary.taskFeedback ?? {}, null, 2),
@@ -297,10 +299,12 @@ export function buildGatePrompt({
         : "（无）",
     historyRelatedSummaryJson: JSON.stringify(summary.historyRelated ?? [], null, 2),
     toolsCatalogSummaryJson: JSON.stringify(summary.tools ?? [], null, 2),
-  });
+  };
+  const user = fillTemplate(userTemplate, variables);
   return {
-    system: asString(system).trim() || DEFAULT_GATE_SYSTEM,
+    system: fillTemplate(asString(system).trim() || DEFAULT_GATE_SYSTEM, variables),
     user,
+    variables,
   };
 }
 

@@ -1,3 +1,4 @@
+import {compileAssistSettingsPrompt,assistValueFingerprint} from "@agent-optimize/shared/assist-settings.mjs";
 import { prepareSourceBundle, bindSourcePrompt, resolveSourceReferences, mockSourceReferences } from "@agent-optimize/shared/assist-sources.mjs";
 import {
   buildLocatePrompt,
@@ -46,6 +47,14 @@ import {
   parseEnvironmentResult,
   summarizeEnvironmentMaterials,
 } from '@agent-optimize/shared/assist-environment.mjs';
+
+function configuredNodePrompt(config,nodeId,legacy) {
+  return config.assist?.settings ? compileAssistSettingsPrompt(config.assist.settings,nodeId,{referenceMode:config.assist.referenceMode??config.assist.settings.common.referenceMode}) : legacy;
+}
+function promptSnapshot(prompt,config,materials) {
+  return {...prompt, configRevision:config.assist?.configRevision??null, model:config.assist?.model??null,
+    materialFingerprint:assistValueFingerprint(materials)};
+}
 
 export function mockLocateCompletion({ issue = '', traces = [] }) {
   const firstErrorIndex = traces.findIndex((trace) => Number(trace.errorCount ?? 0) > 0);
@@ -136,7 +145,7 @@ export function describeAssistFetchFailure(error, baseUrl) {
   return `无法连接辅助模型（${host}）${detail ? `：${detail}` : '：网络请求失败'}。请检查 ASSIST_LLM_BASE_URL 是否可达，或稍后重试。`;
 }
 
-async function readChatCompletion(config, { system, user }) {
+export async function readChatCompletion(config, { system, user }) {
   if (config.assist?.mode === 'mock') {
     return { text: null, mock: true };
   }
@@ -147,7 +156,8 @@ async function readChatCompletion(config, { system, user }) {
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   const body = JSON.stringify({
     model: config.assist.model,
-    temperature: 0,
+    ...(config.assist.temperature == null && config.assist.settings ? {} : {temperature:config.assist.temperature??0}),
+    ...(config.assist.maxOutputTokens ? {max_tokens:config.assist.maxOutputTokens} : {}),
     messages: [
       { role: 'system', content: system },
       { role: 'user', content: user },
@@ -181,21 +191,18 @@ async function readChatCompletion(config, { system, user }) {
   };
 
   try {
-    try {
-      return await attemptOnce();
-    } catch (error) {
-      if (isAbortError(error) || !isAssistNetworkError(error) || controller.signal.aborted) {
-        throw error;
+    const retries=Number.isInteger(config.assist.retryCount)?config.assist.retryCount:1;
+    for(let attempt=0;;attempt++){
+      try{return await attemptOnce();}catch(error){
+        if(attempt>=retries||isAbortError(error)||!isAssistNetworkError(error)||controller.signal.aborted)throw error;
+        await new Promise(resolve=>setTimeout(resolve,400));
+        if(controller.signal.aborted)throw error;
       }
-      // 瞬时网络抖动：同一次超时窗口内再试一次
-      await new Promise((resolve) => setTimeout(resolve, 400));
-      if (controller.signal.aborted) throw error;
-      return await attemptOnce();
     }
   } catch (error) {
     if (isAbortError(error)) {
       const timedOut = new Error(
-        `辅助模型调用超时（${Math.round(timeoutMs / 1000)} 秒）。可检查 ASSIST_LLM_BASE_URL / MODEL，或调大 ASSIST_LLM_TIMEOUT_MS 后重启。`,
+        `辅助模型调用超时（${Math.round(timeoutMs / 1000)} 秒）。可在统一 AI 配置中检查地址、模型和超时，保存后重新加载。`,
       );
       timedOut.statusCode = 504;
       throw timedOut;
@@ -251,17 +258,17 @@ export async function locateSessionTrace({
 
   const sourceStarted = performance.now();
   const bundle = prepareSourceBundle({
-    nodeId: "locate-trace", materials: { traces: summarizeTracesForAssist(traces) }, issueBrief: text,
+    nodeId: "locate-trace", materials: { traces: summarizeTracesForAssist(traces,config.assist?.settings?.common.traceSummaryLimit) }, issueBrief: text,
     context: { ...sourceContext, sessionId }, requestId, mode: referenceMode || config.assist?.referenceMode,
   });
   const prompt = buildLocatePrompt({
     issue: bundle.issueBrief,
     sessionId,
     traces: bundle.materials.traces,
-    system,
-    userTemplate,
+    ...configuredNodePrompt(config, "locate-trace", {system,userTemplate}),
+    summaryLimit:config.assist?.settings?.common.traceSummaryLimit,
   });
-  const boundPrompt = bindSourcePrompt(prompt, bundle);
+  const boundPrompt = promptSnapshot(bindSourcePrompt(prompt, bundle,{instructionsIncluded:!!config.assist?.settings}),config,bundle.materials);
   const modelStarted = performance.now();
   const completion = await chat(config, boundPrompt);
   const modelMs = performance.now() - modelStarted;
@@ -371,7 +378,7 @@ export async function locateTraceStep({
   if (issueError) {
     return { ok: false, code: 'bad_request', error: issueError };
   }
-  const summary = summarizeStepsForAssist(steps);
+  const summary = summarizeStepsForAssist(steps,config.assist?.settings?.common.stepSummaryLimit);
   if (!summary.length) {
     return { ok: false, code: 'not_found', error: '当前 Trace 没有可定位的步骤。' };
   }
@@ -387,10 +394,10 @@ export async function locateTraceStep({
     steps: bundle.materials.steps,
     requestPreview,
     outputPreview,
-    system,
-    userTemplate,
+    ...configuredNodePrompt(config, "locate-step", {system,userTemplate}),
+    summaryLimit:config.assist?.settings?.common.stepSummaryLimit,
   });
-  const boundPrompt = bindSourcePrompt(prompt, bundle);
+  const boundPrompt = promptSnapshot(bindSourcePrompt(prompt, bundle,{instructionsIncluded:!!config.assist?.settings}),config,bundle.materials);
   const modelStarted = performance.now();
   const completion = await chat(config, boundPrompt);
   const modelMs = performance.now() - modelStarted;
@@ -452,6 +459,7 @@ export async function judgeGateInput({
   sourceContext = {},
   chat = readChatCompletion,
 }) {
+  if(config?.assist?.settings){const node=config.assist.settings.nodes["D1"];criteriaText=node.sections.find(s=>s.title==="怎么判断")?.text??node.sections.find(s=>s.title==="排查步骤")?.text??"";}
   if (!config?.assist?.configured) {
     return {
       ok: false,
@@ -487,10 +495,9 @@ export async function judgeGateInput({
     cascadePriorJson,
     criteriaText: bundle.criteriaText,
     materials: bundle.materials,
-    system,
-    userTemplate,
+    ...configuredNodePrompt(config, "D1", {system,userTemplate}),
   });
-  const boundPrompt = bindSourcePrompt(prompt, bundle);
+  const boundPrompt = promptSnapshot(bindSourcePrompt(prompt, bundle,{instructionsIncluded:!!config.assist?.settings}),config,bundle.materials);
   const modelStarted = performance.now();
   const completion = await chat(config, boundPrompt);
   const modelMs = performance.now() - modelStarted;
@@ -566,6 +573,7 @@ export async function judgeDecisionInput({
   sourceContext = {},
   chat = readChatCompletion,
 }) {
+  if(config?.assist?.settings){const node=config.assist.settings.nodes["D2"];criteriaText=node.sections.find(s=>s.title==="怎么判断")?.text??node.sections.find(s=>s.title==="排查步骤")?.text??"";}
   if (!config?.assist?.configured) {
     return {
       ok: false,
@@ -601,10 +609,9 @@ export async function judgeDecisionInput({
     cascadePriorJson,
     criteriaText: bundle.criteriaText,
     materials: bundle.materials,
-    system,
-    userTemplate,
+    ...configuredNodePrompt(config, "D2", {system,userTemplate}),
   });
-  const boundPrompt = bindSourcePrompt(prompt, bundle);
+  const boundPrompt = promptSnapshot(bindSourcePrompt(prompt, bundle,{instructionsIncluded:!!config.assist?.settings}),config,bundle.materials);
   const modelStarted = performance.now();
   const completion = await chat(config, boundPrompt);
   const modelMs = performance.now() - modelStarted;
@@ -680,6 +687,10 @@ export async function judgeAssemblyInput({
   sourceContext = {},
   chat = readChatCompletion,
 }) {
+  if(config?.assist?.settings){const node=config.assist.settings.nodes["H2"];criteriaText=node.sections.find(s=>s.title==="怎么判断")?.text??node.sections.find(s=>s.title==="排查步骤")?.text??"";}
+  const assemblySpec=config?.assist?.settings?.nodes.H2.assemblySpecText;
+  if(assemblySpec){const base=materials??summarizeAssemblyMaterials(breakdown||{},{structure});materials={...base,assembly:{...base.assembly,specText:assemblySpec,specPending:false,specOrigin:"configured_standard"}};}
+
   if (!config?.assist?.configured) {
     return {
       ok: false,
@@ -715,10 +726,9 @@ export async function judgeAssemblyInput({
     cascadePriorJson,
     criteriaText: bundle.criteriaText,
     materials: bundle.materials,
-    system,
-    userTemplate,
+    ...configuredNodePrompt(config, "H2", {system,userTemplate}),
   });
-  const boundPrompt = bindSourcePrompt(prompt, bundle);
+  const boundPrompt = promptSnapshot(bindSourcePrompt(prompt, bundle,{instructionsIncluded:!!config.assist?.settings}),config,bundle.materials);
   const modelStarted = performance.now();
   const completion = await chat(config, boundPrompt);
   const modelMs = performance.now() - modelStarted;
@@ -792,6 +802,7 @@ export async function judgeSelectionInput({
   sourceContext = {},
   chat = readChatCompletion,
 }) {
+  if(config?.assist?.settings){const node=config.assist.settings.nodes["H3"];criteriaText=node.sections.find(s=>s.title==="怎么判断")?.text??node.sections.find(s=>s.title==="排查步骤")?.text??"";}
   if (!config?.assist?.configured) {
     return {
       ok: false,
@@ -827,10 +838,9 @@ export async function judgeSelectionInput({
     cascadePriorJson,
     criteriaText: bundle.criteriaText,
     materials: bundle.materials,
-    system,
-    userTemplate,
+    ...configuredNodePrompt(config, "H3", {system,userTemplate}),
   });
-  const boundPrompt = bindSourcePrompt(prompt, bundle);
+  const boundPrompt = promptSnapshot(bindSourcePrompt(prompt, bundle,{instructionsIncluded:!!config.assist?.settings}),config,bundle.materials);
   const modelStarted = performance.now();
   const completion = await chat(config, boundPrompt);
   const modelMs = performance.now() - modelStarted;
@@ -892,6 +902,7 @@ export async function judgeExecutionInput({
   sourceContext = {},
   chat = readChatCompletion,
 }) {
+  if(config?.assist?.settings){const node=config.assist.settings.nodes["H4"];criteriaText=node.sections.find(s=>s.title==="怎么判断")?.text??node.sections.find(s=>s.title==="排查步骤")?.text??"";}
   if (!config?.assist?.configured) {
     return {
       ok: false,
@@ -927,10 +938,9 @@ export async function judgeExecutionInput({
     cascadePriorJson,
     criteriaText: bundle.criteriaText,
     materials: bundle.materials,
-    system,
-    userTemplate,
+    ...configuredNodePrompt(config, "H4", {system,userTemplate}),
   });
-  const boundPrompt = bindSourcePrompt(prompt, bundle);
+  const boundPrompt = promptSnapshot(bindSourcePrompt(prompt, bundle,{instructionsIncluded:!!config.assist?.settings}),config,bundle.materials);
   const modelStarted = performance.now();
   const completion = await chat(config, boundPrompt);
   const modelMs = performance.now() - modelStarted;
@@ -992,6 +1002,7 @@ export async function judgeHistoryInput({
   sourceContext = {},
   chat = readChatCompletion,
 }) {
+  if(config?.assist?.settings){const node=config.assist.settings.nodes["H1"];criteriaText=node.sections.find(s=>s.title==="怎么判断")?.text??node.sections.find(s=>s.title==="排查步骤")?.text??"";}
   if (!config?.assist?.configured) {
     return {
       ok: false,
@@ -1027,10 +1038,9 @@ export async function judgeHistoryInput({
     cascadePriorJson,
     criteriaText: bundle.criteriaText,
     materials: bundle.materials,
-    system,
-    userTemplate,
+    ...configuredNodePrompt(config, "H1", {system,userTemplate}),
   });
-  const boundPrompt = bindSourcePrompt(prompt, bundle);
+  const boundPrompt = promptSnapshot(bindSourcePrompt(prompt, bundle,{instructionsIncluded:!!config.assist?.settings}),config,bundle.materials);
   const modelStarted = performance.now();
   const completion = await chat(config, boundPrompt);
   const modelMs = performance.now() - modelStarted;
@@ -1092,6 +1102,7 @@ export async function judgeEnvironmentInput({
   sourceContext = {},
   chat = readChatCompletion,
 }) {
+  if(config?.assist?.settings){const node=config.assist.settings.nodes["E1"];criteriaText=node.sections.find(s=>s.title==="怎么判断")?.text??node.sections.find(s=>s.title==="排查步骤")?.text??"";}
   if (!config?.assist?.configured) {
     return {
       ok: false,
@@ -1127,10 +1138,9 @@ export async function judgeEnvironmentInput({
     cascadePriorJson,
     criteriaText: bundle.criteriaText,
     materials: bundle.materials,
-    system,
-    userTemplate,
+    ...configuredNodePrompt(config, "E1", {system,userTemplate}),
   });
-  const boundPrompt = bindSourcePrompt(prompt, bundle);
+  const boundPrompt = promptSnapshot(bindSourcePrompt(prompt, bundle,{instructionsIncluded:!!config.assist?.settings}),config,bundle.materials);
   const modelStarted = performance.now();
   const completion = await chat(config, boundPrompt);
   const modelMs = performance.now() - modelStarted;

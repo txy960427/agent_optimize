@@ -1,3 +1,4 @@
+import {assistRequestFetch,updateAssistRuntimeStatus} from "./assistSettings";
 import { apiUrl } from "./base";
 import type { CitationContext } from "@agent-optimize/shared/assist-sources.mjs";
 import { sourceQuery, type TraceSummary } from "./realData";
@@ -36,13 +37,15 @@ import type {
 } from "@agent-optimize/shared/assist-environment.mjs";
 
 export type AssistStatus = {
+  configRevision?:string;unifiedConfig?:boolean;
   configured: boolean;
   mode: string;
   model: string | null;
   referenceMode?: string;
 };
 
-export type AssistPromptPayload = { system: string; user: string };
+export type AssistPromptPayload = {
+  configRevision?:string|null;model?:string|null;materialFingerprint?:string;variables?:Record<string,unknown>; system: string; user: string };
 
 function readAssistPrompt(data: unknown): AssistPromptPayload | undefined {
   if (!data || typeof data !== "object") return undefined;
@@ -54,6 +57,7 @@ function readAssistPrompt(data: unknown): AssistPromptPayload | undefined {
     typeof (prompt as AssistPromptPayload).user === "string"
   ) {
     return {
+      ...(prompt as AssistPromptPayload),
       system: (prompt as AssistPromptPayload).system,
       user: (prompt as AssistPromptPayload).user,
     };
@@ -79,7 +83,10 @@ export async function fetchAssistStatus(signal?: AbortSignal): Promise<AssistSta
   if (!response.ok) {
     throw new Error(data.error ?? "无法读取辅助定位状态");
   }
+  updateAssistRuntimeStatus(data);
   return {
+    configRevision:data.configRevision,
+    unifiedConfig:!!data.unifiedConfig,
     configured: !!data.configured,
     mode: String(data.mode ?? "off"),
     referenceMode: String(data.referenceMode ?? "short_quote"),
@@ -92,14 +99,16 @@ export async function locateSessionTrace(input: {
   issue: string;
   sourceContext?: Record<string, unknown>;
   promptOverride?: { system: string; userTemplate: string };
+  configRevision?:string;
   signal?: AbortSignal;
 }): Promise<LocateTraceResponse> {
   const requestId = globalThis.crypto?.randomUUID?.() ?? `assist-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  const response = await fetch(apiUrl("/api/assist/locate-trace?" + sourceQuery()), {
+  const response = await assistRequestFetch(apiUrl("/api/assist/locate-trace?" + sourceQuery()), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       requestId,
+      configRevision:input.configRevision,
       sessionId: input.sessionId,
       issue: input.issue,
       sourceContext: input.sourceContext,
@@ -149,14 +158,16 @@ export async function locateTraceStep(input: {
   outputPreview?: string;
   sourceContext?: Record<string, unknown>;
   promptOverride?: { system: string; userTemplate: string };
+  configRevision?:string;
   signal?: AbortSignal;
 }): Promise<LocateStepResponse> {
   const requestId = globalThis.crypto?.randomUUID?.() ?? `assist-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  const response = await fetch(apiUrl("/api/assist/locate-step?" + sourceQuery()), {
+  const response = await assistRequestFetch(apiUrl("/api/assist/locate-step?" + sourceQuery()), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       requestId,
+      configRevision:input.configRevision,
       traceId: input.traceId,
       issue: input.issue,
       steps: input.steps,
@@ -216,14 +227,16 @@ export async function judgeGateInput(input: {
   materials: GateMaterialsSummary;
   sourceContext?: Record<string, unknown>;
   promptOverride?: { system: string; userTemplate: string };
+  configRevision?:string;
   signal?: AbortSignal;
 }): Promise<JudgeGateResponse> {
   const requestId = globalThis.crypto?.randomUUID?.() ?? `assist-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  const response = await fetch(apiUrl("/api/assist/judge-gate?" + sourceQuery()), {
+  const response = await assistRequestFetch(apiUrl("/api/assist/judge-gate?" + sourceQuery()), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       requestId,
+      configRevision:input.configRevision,
       issueBrief: input.issueBrief,
       sessionId: input.sessionId,
       traceId: input.traceId,
@@ -278,14 +291,16 @@ export async function judgeDecisionInput(input: {
   materials: DecisionMaterialsSummary;
   sourceContext?: Record<string, unknown>;
   promptOverride?: { system: string; userTemplate: string };
+  configRevision?:string;
   signal?: AbortSignal;
 }): Promise<JudgeDecisionResponse> {
   const requestId = globalThis.crypto?.randomUUID?.() ?? `assist-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  const response = await fetch(apiUrl("/api/assist/judge-decision?" + sourceQuery()), {
+  const response = await assistRequestFetch(apiUrl("/api/assist/judge-decision?" + sourceQuery()), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       requestId,
+      configRevision:input.configRevision,
       issueBrief: input.issueBrief,
       sessionId: input.sessionId,
       traceId: input.traceId,
@@ -364,14 +379,16 @@ export async function judgeAssemblyInput(input: {
   materials: AssemblyMaterialsSummary;
   sourceContext?: Record<string, unknown>;
   promptOverride?: { system: string; userTemplate: string };
+  configRevision?:string;
   signal?: AbortSignal;
 }): Promise<JudgeAssemblyResponse> {
   const requestId = globalThis.crypto?.randomUUID?.() ?? `assist-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  const response = await fetch(apiUrl("/api/assist/judge-assembly?" + sourceQuery()), {
+  const response = await assistRequestFetch(apiUrl("/api/assist/judge-assembly?" + sourceQuery()), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       requestId,
+      configRevision:input.configRevision,
       issueBrief: input.issueBrief,
       sessionId: input.sessionId,
       traceId: input.traceId,
@@ -438,14 +455,16 @@ export async function judgeSelectionInput(input: {
   materials: SelectionMaterialsSummary;
   sourceContext?: Record<string, unknown>;
   promptOverride?: { system: string; userTemplate: string };
+  configRevision?:string;
   signal?: AbortSignal;
 }): Promise<JudgeSelectionResponse> {
   const requestId = globalThis.crypto?.randomUUID?.() ?? `assist-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  const response = await fetch(apiUrl("/api/assist/judge-selection?" + sourceQuery()), {
+  const response = await assistRequestFetch(apiUrl("/api/assist/judge-selection?" + sourceQuery()), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       requestId,
+      configRevision:input.configRevision,
       issueBrief: input.issueBrief,
       sessionId: input.sessionId,
       traceId: input.traceId,
@@ -512,14 +531,16 @@ export async function judgeExecutionInput(input: {
   materials: ExecutionMaterialsSummary;
   sourceContext?: Record<string, unknown>;
   promptOverride?: { system: string; userTemplate: string };
+  configRevision?:string;
   signal?: AbortSignal;
 }): Promise<JudgeExecutionResponse> {
   const requestId = globalThis.crypto?.randomUUID?.() ?? `assist-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  const response = await fetch(apiUrl("/api/assist/judge-execution?" + sourceQuery()), {
+  const response = await assistRequestFetch(apiUrl("/api/assist/judge-execution?" + sourceQuery()), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       requestId,
+      configRevision:input.configRevision,
       issueBrief: input.issueBrief,
       sessionId: input.sessionId,
       traceId: input.traceId,
@@ -586,14 +607,16 @@ export async function judgeHistoryInput(input: {
   materials: HistoryMaterialsSummary;
   sourceContext?: Record<string, unknown>;
   promptOverride?: { system: string; userTemplate: string };
+  configRevision?:string;
   signal?: AbortSignal;
 }): Promise<JudgeHistoryResponse> {
   const requestId = globalThis.crypto?.randomUUID?.() ?? `assist-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  const response = await fetch(apiUrl("/api/assist/judge-history?" + sourceQuery()), {
+  const response = await assistRequestFetch(apiUrl("/api/assist/judge-history?" + sourceQuery()), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       requestId,
+      configRevision:input.configRevision,
       issueBrief: input.issueBrief,
       sessionId: input.sessionId,
       traceId: input.traceId,
@@ -660,14 +683,16 @@ export async function judgeEnvironmentInput(input: {
   materials: EnvironmentMaterialsSummary;
   sourceContext?: Record<string, unknown>;
   promptOverride?: { system: string; userTemplate: string };
+  configRevision?:string;
   signal?: AbortSignal;
 }): Promise<JudgeEnvironmentResponse> {
   const requestId = globalThis.crypto?.randomUUID?.() ?? `assist-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  const response = await fetch(apiUrl("/api/assist/judge-environment?" + sourceQuery()), {
+  const response = await assistRequestFetch(apiUrl("/api/assist/judge-environment?" + sourceQuery()), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       requestId,
+      configRevision:input.configRevision,
       issueBrief: input.issueBrief,
       sessionId: input.sessionId,
       traceId: input.traceId,

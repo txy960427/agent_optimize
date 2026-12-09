@@ -84,6 +84,7 @@ export function resolveLocateStepFocus(
 ): LocateStepFocus | null;
 
 export function buildLocateStepPrompt(input?: {
+  summaryLimit?:number;
   issue?: string;
   traceId?: string;
   steps?: Array<Partial<AssistStepSummary>>;

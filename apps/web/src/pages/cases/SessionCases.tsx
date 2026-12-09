@@ -28,6 +28,7 @@ import { apiUrl } from "../../api/base";
 import { Badge, Button, Empty, Modal, Notice } from "../../components/ui";
 import { observationBreakdown } from "../../domain/display-extract";
 import { DataSourceSwitch } from "../../app/DataSourceSwitch";
+import { copyText } from "../../lib/copyText";
 import {
   SessionAssistLocate,
   focusSessionTrace,
@@ -235,6 +236,7 @@ export function Cases({ params, onStart, go }: Props) {
     return () => clearTimeout(timer);
   }, [copiedTrace]);
   const [assistPickId, setAssistPickId] = useState("");
+  const [assistIssueLive, setAssistIssueLive] = useState("");
   const [assistEvidence, setAssistEvidence] = useState<LocateEvidenceDetail | null>(
     null,
   );
@@ -243,6 +245,7 @@ export function Cases({ params, onStart, go }: Props) {
   const assistSwitchRef = useRef<((index: number) => Promise<void>) | null>(null);
   useEffect(() => {
     setAssistPickId("");
+    setAssistIssueLive("");
     setAssistEvidence(null);
     setAssistEvidenceOpen(false);
     setAssistSwitching(false);
@@ -503,10 +506,7 @@ export function Cases({ params, onStart, go }: Props) {
                   aria-label="复制会话ID"
                   title="复制完整会话ID"
                   onClick={() => {
-                    navigator.clipboard
-                      ?.writeText(sessionId)
-                      .then(() => setCopied(true))
-                      .catch(() => setCopied(false));
+                    void copyText(sessionId).then((ok) => setCopied(ok));
                   }}
                 >
                   <Copy size={12} />
@@ -577,6 +577,7 @@ export function Cases({ params, onStart, go }: Props) {
                   <SessionAssistLocate
                     sessionId={sessionId}
                     traces={sessionRows}
+                    onIssueChange={setAssistIssueLive}
                     onRecommendTrace={({
                       traceId,
                       evidence,
@@ -667,6 +668,7 @@ export function Cases({ params, onStart, go }: Props) {
                   open={assistEvidenceOpen}
                   onOpenChange={setAssistEvidenceOpen}
                   detail={assistEvidence}
+                  issueBrief={assistIssueLive}
                   switching={assistSwitching}
                   onSwitchCandidate={(index) => {
                     const run = assistSwitchRef.current;
@@ -717,10 +719,7 @@ export function Cases({ params, onStart, go }: Props) {
                             aria-label="复制Trace ID"
                             title="复制完整Trace ID"
                             onClick={() => {
-                              navigator.clipboard
-                                ?.writeText(trace.id)
-                                .then(() => setCopiedTrace(true))
-                                .catch(() => setCopiedTrace(false));
+                              void copyText(trace.id).then((ok) => setCopiedTrace(ok));
                             }}
                           >
                             <Copy size={11} />

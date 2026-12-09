@@ -1,3 +1,6 @@
+import {getAssistRuntime,useAssistRuntime} from "../../api/assistSettings";
+import {assistValueFingerprint} from "@agent-optimize/shared/assist-settings.mjs";
+import {cascadeConfigIsCurrent} from "../../domain/cascade-run";
 ﻿import { AssistSourceLocation } from "../../components/AssistSourceLocation";
 import { locateCitationSource } from "../../domain/assist-source-location";
 import type { SourceEntry } from "@agent-optimize/shared/assist-sources.mjs";
@@ -42,7 +45,6 @@ import {
   buildTraceStepsJson,
   formatCascadePriorJson,
 } from '@agent-optimize/shared/assist-verdict.mjs';
-import { readNodePromptOverride } from '@agent-optimize/shared/assist-node-prompt.mjs';
 import {
   decisionQuestionIndex,
   decisionQuestionLabel,
@@ -781,6 +783,8 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
     locationKey: inv.location?.key,
     stepIndex: inv.loop,
   });
+  const runtime=useAssistRuntime();
+  const currentScopeFingerprint=assistValueFingerprint({brief,traceId:trace.id,source:trace.source.fingerprint,position:assistStepKey,model:inv.modelObservationId});
   const [status, setStatus] = useState<AssistStatus | null>(null);
   const [run, setRun] = useState<CascadeRun>(() => {
     const saved = readAssistStepBundle(trace.id, assistStepKey);
@@ -820,7 +824,7 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
       return;
     }
     setRun(createCascadeRun({ entry, continueAfterFinding: false }));
-  }, [trace.id, assistStepKey, entry]);
+  }, [trace.id, assistStepKey, entry,currentScopeFingerprint]);
 
   const model =
     trace.observations.find((o) => o.id === inv.modelObservationId) ??
@@ -913,6 +917,7 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
     nodeId: string,
     cascadePriorJson: unknown[],
     signal: AbortSignal,
+    configRevision?:string,
   ): Promise<NodeVerdict> {
     const traceStepsJson = buildTraceStepsJson(
       stepsFor(trace, inv),
@@ -934,6 +939,7 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
       trace.id,
     );
     const common = {
+      configRevision,
       issueBrief: brief,
       sourceContext: {sourceFingerprint:trace.source.fingerprint,sourceVersion:trace.source.version,positionKey:inv.location?.key,modelObservationId:model?.id},
       sessionId: trace.sessionId,
@@ -945,7 +951,6 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
       traceStepsJson,
       sessionNeighborsJson,
       cascadePriorJson,
-      promptOverride: readNodePromptOverride(window.localStorage, nodeId),
       signal,
     };
 
@@ -1134,7 +1139,7 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
   async function runCascade(signal: AbortSignal) {
     stopRef.current = false;
     setError("");
-    let current = createCascadeRun({ entry, continueAfterFinding: false });
+    let current = createCascadeRun({ entry, continueAfterFinding: false,configRevision:getAssistRuntime().revision??undefined,scopeFingerprint:currentScopeFingerprint });
     commitRun(current);
 
     if (!brief.trim()) {
@@ -1144,6 +1149,7 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
     }
 
     while (!stopRef.current) {
+      if(!cascadeConfigIsCurrent(current,getAssistRuntime().revision,currentScopeFingerprint)){commitRun({...current,status:"paused"});setError("配置、问题或材料已变化，请重新开始排查。");break;}
       const work = cascadeActiveWork(current);
       if (!work) {
         current = { ...current, status: current.findings.length ? "done" : "done" };
@@ -1162,7 +1168,7 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
       commitRun(current);
 
       try {
-        const verdict = await judgeNode(work.nodeId, prior, signal);
+        const verdict = await judgeNode(work.nodeId, prior, signal,current.configRevision);
         if (stopRef.current || signal.aborted) break;
         current = applyCascadeVerdict(current, {
           threadId: work.threadId,
@@ -1215,7 +1221,7 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
       setStatus(next);
       if (!next.configured) {
         setError(
-          "LLM 辅助尚未配置。请在服务端打开辅助模型后重启 API。密钥只留在服务端。",
+          "LLM 辅助尚未配置。请在“统一 AI 配置”中设置模型，保存并重新加载。",
         );
         return;
       }
@@ -1240,6 +1246,7 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
   }
 
   function applyFindingsToInvestigation() {
+    if(!cascadeConfigIsCurrent(run,getAssistRuntime().revision,currentScopeFingerprint)){notify("已有级联结果需重新核对，请重新开始排查。");return;}
     for (const step of run.steps) {
       if (step.detail?.citationContext && step.decision && step.threadId === "main") citationArchive.accept(step.nodeId, step.detail.citationContext);
     }
@@ -1324,11 +1331,12 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
 
   const running = cascadeRunningNode(run);
   const visited = cascadeVisitedIds(run);
-  const configured = !!status?.configured;
+  const configured = runtime.loaded?runtime.configured:!!status?.configured;
   const busy = run.status === "running";
 
   return (
     <section className="pt-cascade" aria-label="AI辅助核对">
+      {run.steps.length>0&&!cascadeConfigIsCurrent(run,runtime.revision,currentScopeFingerprint)?<div className="assist-config-notice"><p role="status">已有级联结果需重新核对。配置、问题或材料已变化；旧结果保留供查看，请重新开始排查。</p></div>:null}
       <header className="pt-cascade-bar">
         <div
           className={brief.trim() ? "pt-cascade-issue" : "pt-cascade-issue is-empty"}
@@ -1501,28 +1509,32 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
                 待优化对象
                 {run.findings.length ? ` · ${run.findings.length}` : " · 暂无"}
               </span>
-              <strong>
-                {run.findings.length
-                  ? run.findings.map((f) => objectById(f.objectId).name).join(" · ")
-                  : "排查发现后显示"}
-              </strong>
+              {!objectsOpen ? (
+                <strong>
+                  {run.findings.length
+                    ? run.findings.map((f) => objectById(f.objectId).name).join(" · ")
+                    : "排查发现后显示"}
+                </strong>
+              ) : null}
               <em>{objectsOpen ? "收起" : "展开"}</em>
             </button>
             {objectsOpen && run.findings.length ? (
               <ul>
-                {run.findings.map((finding) => (
-                  <li key={finding.id}>
-                    <strong>
-                      {objectById(finding.objectId).name}
-                      {finding.primary ? " · 主" : " · 次"}
-                    </strong>
-                    <span>
-                      来自「{decisionQuestionShortLabel(finding.nodeId)}」
-                      {finding.threadId === "main" ? " · 主路径" : " · 次要路径"}
-                    </span>
-                    <p>{finding.reason}</p>
-                  </li>
-                ))}
+                {run.findings.map((finding) => {
+                  const parts = [
+                    objectById(finding.objectId).name,
+                    `来自「${decisionQuestionShortLabel(finding.nodeId)}」`,
+                  ];
+                  if (finding.threadId !== "main") parts.push("次要路径");
+                  else if (run.findings.length > 1 && finding.primary)
+                    parts.push("主对象");
+                  return (
+                    <li key={finding.id}>
+                      <strong>{parts.join(" · ")}</strong>
+                      <p>{finding.reason}</p>
+                    </li>
+                  );
+                })}
               </ul>
             ) : null}
             {run.findings.length ? (

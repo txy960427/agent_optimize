@@ -1,6 +1,7 @@
 import { useCitationArchive } from "../../components/useCitationArchive";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Copy } from "lucide-react";
+import { copyText } from "../../lib/copyText";
 import type {
   Investigation,
   PracticeState,
@@ -724,10 +725,7 @@ export function TraceTimeline({
                       aria-label="复制Trace ID"
                       title="复制完整Trace ID"
                       onClick={() => {
-                        navigator.clipboard
-                          ?.writeText(trace.id)
-                          .then(() => setCopied(true))
-                          .catch(() => setCopied(false));
+                        void copyText(trace.id).then((ok) => setCopied(ok));
                       }}
                     >
                       <Copy size={11} />
@@ -1071,6 +1069,7 @@ export function TraceTimeline({
         open={assistEvidenceOpen}
         onOpenChange={setAssistEvidenceOpen}
         detail={assistEvidence}
+        issueBrief={problemBrief()}
         switching={assistSwitching}
         onSwitchCandidate={(index) => {
           const run = assistSwitchRef.current;

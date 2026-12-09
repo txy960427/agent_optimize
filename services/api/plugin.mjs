@@ -1,6 +1,9 @@
 import { createExportStore } from './export-store.mjs';
 import { createLangfuseStore } from './langfuse-store.mjs';
 import { loadConfig } from './config.mjs';
+import {createAssistSettingsStore} from './assist-settings-store.mjs';
+import {ASSIST_CAPABILITIES,assistVariableDescription,validateAssistSettings,assistValueFingerprint,compileAssistSettingsPrompt} from '@agent-optimize/shared/assist-settings.mjs';
+import {fillAssistTemplate} from '@agent-optimize/shared/assist-template.mjs';
 import { createLangfuseClient, LangfuseApiError } from './langfuse-client.mjs';
 import {
   judgeAssemblyInput,
@@ -31,8 +34,9 @@ function withProject(resolved, project) {
   };
 }
 
-export function localDataPlugin({ store, stores, config, liveStores } = {}) {
+export function localDataPlugin({ store, stores, config, liveStores, settingsStore, settingsPath } = {}) {
   const resolved = config ?? loadConfig();
+  const assistSettings = settingsStore ?? createAssistSettingsStore({config:resolved,filePath:settingsPath});
   const projects = resolved.langfuse?.projects ?? [];
   const projectStores = liveStores ?? ((stores || store) ? new Map() : new Map(projects.map(project => [
     project.id,
@@ -108,17 +112,50 @@ export function localDataPlugin({ store, stores, config, liveStores } = {}) {
       try {
         if (isAssist) {
           const route = url.pathname.slice('/api/assist/'.length);
+          const snapshot=assistSettings.getSnapshot();
+          const assistConfig=snapshot.config;
+          if(route==='config' && req.method==='GET'){
+            res.end(JSON.stringify({...assistSettings.readPublic(),capabilities:ASSIST_CAPABILITIES.map(c=>({id:c.id,label:c.label,variables:c.variables.map(name=>({name,description:assistVariableDescription(name)})),protocol:c.defaultSystem.slice(c.defaultSystem.indexOf('# 输出格式'))}))}));return;
+          }
+          if(route==='config' && req.method==='PUT'){
+            const body=await readRequestBody(req);
+            try{res.end(JSON.stringify(assistSettings.save(body.settings)));}catch(error){error.statusCode=400;throw error;}return;
+          }
+          if(route==='config/reload' && req.method==='POST'){
+            try{res.end(JSON.stringify(assistSettings.reload()));}catch(error){error.statusCode=400;throw error;}return;
+          }
+          if(route==='config/preview' && req.method==='POST'){
+            const body=await readRequestBody(req);
+            const methods={'locate-trace':locateSessionTrace,'locate-step':locateTraceStep,D1:judgeGateInput,H1:judgeHistoryInput,H2:judgeAssemblyInput,H3:judgeSelectionInput,H4:judgeExecutionInput,E1:judgeEnvironmentInput,D2:judgeDecisionInput};
+            if(!Object.hasOwn(methods,body.nodeId)){res.statusCode=400;res.end(JSON.stringify({error:'请选择有效的核对节点'}));return;}
+            let settings;
+            try{settings=body.settings?validateAssistSettings(body.settings):snapshot.settings;}catch(error){error.statusCode=400;throw error;}
+            const compiled=compileAssistSettingsPrompt(settings,body.nodeId);
+            if(body.previewMode==='template'||!body.context){res.end(JSON.stringify({prompt:{system:compiled.system,user:compiled.userTemplate,composition:compiled.composition,variables:{},model:settings.global.model,configRevision:assistValueFingerprint(settings)},preview:true,previewMode:'template',draft:!!body.settings}));return;}
+            const context={...body.context};
+            if(body.nodeId==='locate-trace'&&context.sessionId){const {store:previewStore}=pickStore(url);context.traces=(await previewStore.session(context.sessionId))?.traces??[];}
+            const previewConfig={...assistConfig,assist:{...assistConfig.assist,...settings.global,referenceMode:settings.common.referenceMode,settings,configured:true,mode:'mock',configRevision:assistValueFingerprint(settings)}};
+            const result=await methods[body.nodeId]({...context,config:previewConfig,chat:async()=>({mock:true})});
+            if(!result.ok){res.statusCode=400;res.end(JSON.stringify({error:result.error}));return;}
+            const renderedComposition=Object.fromEntries(Object.entries(compiled.composition).map(([message,blocks])=>[message,blocks.map(block=>({...block,text:fillAssistTemplate(block.text,result.prompt.variables)}))]));
+            res.end(JSON.stringify({prompt:{...result.prompt,composition:renderedComposition},preview:true,previewMode:'actual',draft:!!body.settings}));return;
+          }
           if (route === 'status' && req.method === 'GET') {
             res.end(JSON.stringify({
-              configured: !!resolved.assist?.configured,
-              mode: resolved.assist?.mode ?? 'off',
-              referenceMode: resolved.assist?.referenceMode ?? 'short_quote',
-              model: resolved.assist?.configured ? resolved.assist.model : null,
+              configured: !!assistConfig.assist?.configured,
+              mode: assistConfig.assist?.mode ?? 'off',
+              referenceMode: assistConfig.assist?.referenceMode ?? 'short_quote',
+              model: assistConfig.assist?.configured ? assistConfig.assist.model : null,
+              configRevision:snapshot.revision,
+              unifiedConfig:true,
             }));
             return;
           }
           if (route === 'locate-trace' && req.method === 'POST') {
             const body = await readRequestBody(req);
+            if(body.configRevision && body.configRevision!==snapshot.revision){
+              res.statusCode=409;res.end(JSON.stringify({ok:false,code:'config_changed',error:'配置已重新加载，请重新开始本次核对。',configRevision:snapshot.revision}));return;
+            }
             const sourceParam = new URLSearchParams();
             if (body.source) sourceParam.set('source', String(body.source));
             if (body.project) sourceParam.set('project', String(body.project));
@@ -126,19 +163,22 @@ export function localDataPlugin({ store, stores, config, liveStores } = {}) {
             const { store: dataStore } = pickStore(pickUrl);
             const session = body.sessionId ? await dataStore.session(String(body.sessionId)) : null;
             const result = await locateSessionTrace({
-              config: resolved,
+              config: assistConfig,
               sessionId: body.sessionId,
               issue: body.issue,
               issueBrief: body.issueBrief,
               symptom: body.symptom,
               expected: body.expected,
               traces: session?.traces ?? [],
-              referenceMode: resolved.assist?.referenceMode,
+              referenceMode: assistConfig.assist?.referenceMode,
               requestId: body.requestId,
               sourceContext: { ...body.sourceContext, source: body.source, project: body.project },
               system: body.promptOverride?.system,
               userTemplate: body.promptOverride?.userTemplate,
             });
+            if(assistSettings.getSnapshot().revision!==snapshot.revision){
+              res.statusCode=409;res.end(JSON.stringify({ok:false,code:'config_changed',error:'配置在核对期间已重新加载，本次结果未采纳。',configRevision:assistSettings.getSnapshot().revision}));return;
+            }
             if (!result.ok) {
               res.statusCode = result.code === 'disabled' ? 503
                 : result.code === 'bad_request' ? 400
@@ -167,19 +207,25 @@ export function localDataPlugin({ store, stores, config, liveStores } = {}) {
           }
           if (route === 'locate-step' && req.method === 'POST') {
             const body = await readRequestBody(req);
+            if(body.configRevision && body.configRevision!==snapshot.revision){
+              res.statusCode=409;res.end(JSON.stringify({ok:false,code:'config_changed',error:'配置已重新加载，请重新开始本次核对。',configRevision:snapshot.revision}));return;
+            }
             const result = await locateTraceStep({
-              config: resolved,
+              config: assistConfig,
               traceId: body.traceId,
               issue: body.issue,
               steps: body.steps,
               requestPreview: body.requestPreview,
               outputPreview: body.outputPreview,
-              referenceMode: resolved.assist?.referenceMode,
+              referenceMode: assistConfig.assist?.referenceMode,
               requestId: body.requestId,
               sourceContext: { ...body.sourceContext, source: body.source, project: body.project },
               system: body.promptOverride?.system,
               userTemplate: body.promptOverride?.userTemplate,
             });
+            if(assistSettings.getSnapshot().revision!==snapshot.revision){
+              res.statusCode=409;res.end(JSON.stringify({ok:false,code:'config_changed',error:'配置在核对期间已重新加载，本次结果未采纳。',configRevision:assistSettings.getSnapshot().revision}));return;
+            }
             if (!result.ok) {
               res.statusCode = result.code === 'disabled' ? 503
                 : result.code === 'bad_request' ? 400
@@ -208,8 +254,11 @@ export function localDataPlugin({ store, stores, config, liveStores } = {}) {
           }
           if (route === 'judge-gate' && req.method === 'POST') {
             const body = await readRequestBody(req);
+            if(body.configRevision && body.configRevision!==snapshot.revision){
+              res.statusCode=409;res.end(JSON.stringify({ok:false,code:'config_changed',error:'配置已重新加载，请重新开始本次核对。',configRevision:snapshot.revision}));return;
+            }
             const result = await judgeGateInput({
-              config: resolved,
+              config: assistConfig,
               issueBrief: body.issueBrief ?? body.issue,
               sessionId: body.sessionId,
               traceId: body.traceId,
@@ -223,12 +272,15 @@ export function localDataPlugin({ store, stores, config, liveStores } = {}) {
               criteriaText: body.criteriaText,
               materials: body.materials,
               breakdown: body.breakdown,
-              referenceMode: resolved.assist?.referenceMode,
+              referenceMode: assistConfig.assist?.referenceMode,
               requestId: body.requestId,
               sourceContext: { ...body.sourceContext, source: body.source, project: body.project },
               system: body.promptOverride?.system,
               userTemplate: body.promptOverride?.userTemplate,
             });
+            if(assistSettings.getSnapshot().revision!==snapshot.revision){
+              res.statusCode=409;res.end(JSON.stringify({ok:false,code:'config_changed',error:'配置在核对期间已重新加载，本次结果未采纳。',configRevision:assistSettings.getSnapshot().revision}));return;
+            }
             if (!result.ok) {
               res.statusCode = result.code === 'disabled' ? 503
                 : result.code === 'bad_request' ? 400
@@ -257,8 +309,11 @@ export function localDataPlugin({ store, stores, config, liveStores } = {}) {
           }
           if (route === 'judge-decision' && req.method === 'POST') {
             const body = await readRequestBody(req);
+            if(body.configRevision && body.configRevision!==snapshot.revision){
+              res.statusCode=409;res.end(JSON.stringify({ok:false,code:'config_changed',error:'配置已重新加载，请重新开始本次核对。',configRevision:snapshot.revision}));return;
+            }
             const result = await judgeDecisionInput({
-              config: resolved,
+              config: assistConfig,
               issueBrief: body.issueBrief ?? body.issue,
               sessionId: body.sessionId,
               traceId: body.traceId,
@@ -272,12 +327,15 @@ export function localDataPlugin({ store, stores, config, liveStores } = {}) {
               criteriaText: body.criteriaText,
               materials: body.materials,
               decisionBreakdown: body.decisionBreakdown,
-              referenceMode: resolved.assist?.referenceMode,
+              referenceMode: assistConfig.assist?.referenceMode,
               requestId: body.requestId,
               sourceContext: { ...body.sourceContext, source: body.source, project: body.project },
               system: body.promptOverride?.system,
               userTemplate: body.promptOverride?.userTemplate,
             });
+            if(assistSettings.getSnapshot().revision!==snapshot.revision){
+              res.statusCode=409;res.end(JSON.stringify({ok:false,code:'config_changed',error:'配置在核对期间已重新加载，本次结果未采纳。',configRevision:assistSettings.getSnapshot().revision}));return;
+            }
             if (!result.ok) {
               res.statusCode = result.code === 'disabled' ? 503
                 : result.code === 'bad_request' ? 400
@@ -306,8 +364,11 @@ export function localDataPlugin({ store, stores, config, liveStores } = {}) {
           }
           if (route === 'judge-assembly' && req.method === 'POST') {
             const body = await readRequestBody(req);
+            if(body.configRevision && body.configRevision!==snapshot.revision){
+              res.statusCode=409;res.end(JSON.stringify({ok:false,code:'config_changed',error:'配置已重新加载，请重新开始本次核对。',configRevision:snapshot.revision}));return;
+            }
             const result = await judgeAssemblyInput({
-              config: resolved,
+              config: assistConfig,
               issueBrief: body.issueBrief ?? body.issue,
               sessionId: body.sessionId,
               traceId: body.traceId,
@@ -322,12 +383,15 @@ export function localDataPlugin({ store, stores, config, liveStores } = {}) {
               materials: body.materials,
               breakdown: body.breakdown,
               structure: body.structure,
-              referenceMode: resolved.assist?.referenceMode,
+              referenceMode: assistConfig.assist?.referenceMode,
               requestId: body.requestId,
               sourceContext: { ...body.sourceContext, source: body.source, project: body.project },
               system: body.promptOverride?.system,
               userTemplate: body.promptOverride?.userTemplate,
             });
+            if(assistSettings.getSnapshot().revision!==snapshot.revision){
+              res.statusCode=409;res.end(JSON.stringify({ok:false,code:'config_changed',error:'配置在核对期间已重新加载，本次结果未采纳。',configRevision:assistSettings.getSnapshot().revision}));return;
+            }
             if (!result.ok) {
               res.statusCode = result.code === 'disabled' ? 503
                 : result.code === 'bad_request' ? 400
@@ -356,8 +420,11 @@ export function localDataPlugin({ store, stores, config, liveStores } = {}) {
           }
           if (route === 'judge-selection' && req.method === 'POST') {
             const body = await readRequestBody(req);
+            if(body.configRevision && body.configRevision!==snapshot.revision){
+              res.statusCode=409;res.end(JSON.stringify({ok:false,code:'config_changed',error:'配置已重新加载，请重新开始本次核对。',configRevision:snapshot.revision}));return;
+            }
             const result = await judgeSelectionInput({
-              config: resolved,
+              config: assistConfig,
               issueBrief: body.issueBrief ?? body.issue,
               sessionId: body.sessionId,
               traceId: body.traceId,
@@ -371,12 +438,15 @@ export function localDataPlugin({ store, stores, config, liveStores } = {}) {
               criteriaText: body.criteriaText,
               materials: body.materials,
               selectionBreakdown: body.selectionBreakdown,
-              referenceMode: resolved.assist?.referenceMode,
+              referenceMode: assistConfig.assist?.referenceMode,
               requestId: body.requestId,
               sourceContext: { ...body.sourceContext, source: body.source, project: body.project },
               system: body.promptOverride?.system,
               userTemplate: body.promptOverride?.userTemplate,
             });
+            if(assistSettings.getSnapshot().revision!==snapshot.revision){
+              res.statusCode=409;res.end(JSON.stringify({ok:false,code:'config_changed',error:'配置在核对期间已重新加载，本次结果未采纳。',configRevision:assistSettings.getSnapshot().revision}));return;
+            }
             if (!result.ok) {
               res.statusCode = result.code === 'disabled' ? 503
                 : result.code === 'bad_request' ? 400
@@ -405,8 +475,11 @@ export function localDataPlugin({ store, stores, config, liveStores } = {}) {
           }
           if (route === 'judge-execution' && req.method === 'POST') {
             const body = await readRequestBody(req);
+            if(body.configRevision && body.configRevision!==snapshot.revision){
+              res.statusCode=409;res.end(JSON.stringify({ok:false,code:'config_changed',error:'配置已重新加载，请重新开始本次核对。',configRevision:snapshot.revision}));return;
+            }
             const result = await judgeExecutionInput({
-              config: resolved,
+              config: assistConfig,
               issueBrief: body.issueBrief ?? body.issue,
               sessionId: body.sessionId,
               traceId: body.traceId,
@@ -420,12 +493,15 @@ export function localDataPlugin({ store, stores, config, liveStores } = {}) {
               criteriaText: body.criteriaText,
               materials: body.materials,
               executionBreakdown: body.executionBreakdown,
-              referenceMode: resolved.assist?.referenceMode,
+              referenceMode: assistConfig.assist?.referenceMode,
               requestId: body.requestId,
               sourceContext: { ...body.sourceContext, source: body.source, project: body.project },
               system: body.promptOverride?.system,
               userTemplate: body.promptOverride?.userTemplate,
             });
+            if(assistSettings.getSnapshot().revision!==snapshot.revision){
+              res.statusCode=409;res.end(JSON.stringify({ok:false,code:'config_changed',error:'配置在核对期间已重新加载，本次结果未采纳。',configRevision:assistSettings.getSnapshot().revision}));return;
+            }
             if (!result.ok) {
               res.statusCode = result.code === 'disabled' ? 503
                 : result.code === 'bad_request' ? 400
@@ -454,8 +530,11 @@ export function localDataPlugin({ store, stores, config, liveStores } = {}) {
           }
           if (route === 'judge-history' && req.method === 'POST') {
             const body = await readRequestBody(req);
+            if(body.configRevision && body.configRevision!==snapshot.revision){
+              res.statusCode=409;res.end(JSON.stringify({ok:false,code:'config_changed',error:'配置已重新加载，请重新开始本次核对。',configRevision:snapshot.revision}));return;
+            }
             const result = await judgeHistoryInput({
-              config: resolved,
+              config: assistConfig,
               issueBrief: body.issueBrief ?? body.issue,
               sessionId: body.sessionId,
               traceId: body.traceId,
@@ -469,12 +548,15 @@ export function localDataPlugin({ store, stores, config, liveStores } = {}) {
               criteriaText: body.criteriaText,
               materials: body.materials,
               historyBreakdown: body.historyBreakdown,
-              referenceMode: resolved.assist?.referenceMode,
+              referenceMode: assistConfig.assist?.referenceMode,
               requestId: body.requestId,
               sourceContext: { ...body.sourceContext, source: body.source, project: body.project },
               system: body.promptOverride?.system,
               userTemplate: body.promptOverride?.userTemplate,
             });
+            if(assistSettings.getSnapshot().revision!==snapshot.revision){
+              res.statusCode=409;res.end(JSON.stringify({ok:false,code:'config_changed',error:'配置在核对期间已重新加载，本次结果未采纳。',configRevision:assistSettings.getSnapshot().revision}));return;
+            }
             if (!result.ok) {
               res.statusCode = result.code === 'disabled' ? 503
                 : result.code === 'bad_request' ? 400
@@ -503,8 +585,11 @@ export function localDataPlugin({ store, stores, config, liveStores } = {}) {
           }
           if (route === 'judge-environment' && req.method === 'POST') {
             const body = await readRequestBody(req);
+            if(body.configRevision && body.configRevision!==snapshot.revision){
+              res.statusCode=409;res.end(JSON.stringify({ok:false,code:'config_changed',error:'配置已重新加载，请重新开始本次核对。',configRevision:snapshot.revision}));return;
+            }
             const result = await judgeEnvironmentInput({
-              config: resolved,
+              config: assistConfig,
               issueBrief: body.issueBrief ?? body.issue,
               sessionId: body.sessionId,
               traceId: body.traceId,
@@ -518,12 +603,15 @@ export function localDataPlugin({ store, stores, config, liveStores } = {}) {
               criteriaText: body.criteriaText,
               materials: body.materials,
               environmentRecords: body.environmentRecords,
-              referenceMode: resolved.assist?.referenceMode,
+              referenceMode: assistConfig.assist?.referenceMode,
               requestId: body.requestId,
               sourceContext: { ...body.sourceContext, source: body.source, project: body.project },
               system: body.promptOverride?.system,
               userTemplate: body.promptOverride?.userTemplate,
             });
+            if(assistSettings.getSnapshot().revision!==snapshot.revision){
+              res.statusCode=409;res.end(JSON.stringify({ok:false,code:'config_changed',error:'配置在核对期间已重新加载，本次结果未采纳。',configRevision:assistSettings.getSnapshot().revision}));return;
+            }
             if (!result.ok) {
               res.statusCode = result.code === 'disabled' ? 503
                 : result.code === 'bad_request' ? 400

@@ -51,6 +51,7 @@ export type GateMaterialsSummary = {
     entries: Array<{ label: string; text: string }>;
   }>;
   tools: Array<{
+    schema?: unknown;
     kind: "tool" | "skill";
     label: string;
     text: string;

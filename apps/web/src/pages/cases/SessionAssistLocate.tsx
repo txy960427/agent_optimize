@@ -1,3 +1,5 @@
+import {useAssistPreviewContext,useAssistRuntime} from "../../api/assistSettings";
+import {AssistConfigNotice} from "../../components/AssistConfigNotice";
 import type { LocateResult } from "@agent-optimize/shared/assist-locate-trace.mjs";
 import {
   canApplyCitations,
@@ -12,7 +14,6 @@ import { useEffect, useRef, useState } from "react";
 import { Pencil, Sparkles } from "lucide-react";
 import {
   normalizeLocateIssue,
-  readLocatePromptConfig,
   requireLocateIssue,
   resolveLocateFocus,
 } from "@agent-optimize/shared/assist-locate-trace.mjs";
@@ -43,13 +44,16 @@ type Props = {
   sessionId: string;
   traces: TraceSummary[];
   onRecommendTrace: (pick: AssistRecommend) => void;
+  onIssueChange?: (issue: string) => void;
 };
 
 export function SessionAssistLocate({
   sessionId,
   traces,
   onRecommendTrace,
+  onIssueChange,
 }: Props) {
+  const runtime=useAssistRuntime();
   const [status, setStatus] = useState<AssistStatus | null>(null);
   const [issueOpen, setIssueOpen] = useState(false);
   const [issueIntent, setIssueIntent] = useState<"start" | "edit">("edit");
@@ -74,21 +78,25 @@ export function SessionAssistLocate({
   }, []);
 
   useEffect(() => {
-    setIssue(readAssistIssue(window.localStorage, sessionId));
-  }, [sessionId]);
+    const saved = readAssistIssue(window.localStorage, sessionId);
+    setIssue(saved);
+    onIssueChange?.(saved);
+  }, [sessionId, onIssueChange]);
 
   function commitIssue(value: string) {
     const text = normalizeLocateIssue(value);
     setIssue(text);
     if (text) writeAssistIssue(window.localStorage, { sessionId, issue: text });
+    onIssueChange?.(text);
     return text;
   }
 
   // 只用稳定身份做失效范围，避免 traces 对象引用抖动把进行中的定位 abort 掉
+  useAssistPreviewContext("locate-trace",{issue:normalizeLocateIssue(issue),sessionId,traces});
   const scope = JSON.stringify([
     normalizeLocateIssue(issue),
     sessionId,
-    traces.map((row) => row.id),
+    traces.map((row) => [row.id,row.input,row.output]),
   ]);
   const requestScope = useAssistRequestScope(scope);
   const persistence = usePersistedLocateResult({
@@ -244,7 +252,7 @@ export function SessionAssistLocate({
     );
   }
 
-  const configured = !!status?.configured;
+  const configured = runtime.loaded?runtime.configured:!!status?.configured;
   const disabledReason = configured
     ? ""
     : "LLM辅助定位尚未配置。请在服务端打开辅助模型后重启 API。密钥只留在服务端。";
@@ -267,15 +275,10 @@ export function SessionAssistLocate({
     const issueText = normalizeLocateIssue(nextIssue);
     writeAssistIssue(window.localStorage, { sessionId, issue: issueText });
     try {
-      const prompt = readLocatePromptConfig(window.localStorage);
       const response = await locateSessionTrace({
         sessionId,
         signal: ticket.signal,
         issue: issueText,
-        promptOverride:
-          prompt.source === "local"
-            ? { system: prompt.system, userTemplate: prompt.userTemplate }
-            : undefined,
       });
       if (!requestScope.isCurrent(ticket)) return;
       if (!response.ok) {
@@ -380,6 +383,7 @@ export function SessionAssistLocate({
 
   return (
     <div className="pt-assist">
+      <AssistConfigNotice stale={persistence.hydrate.status==="stale"?persistence.hydrate.value:undefined}/>
       <div className="pt-assist-actions">
         <Button
           type="button"

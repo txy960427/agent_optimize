@@ -94,6 +94,7 @@ export function normalizeLocateIssue(value: unknown): string;
 export function requireLocateIssue(value: unknown): string;
 
 export function buildLocatePrompt(input?: {
+  summaryLimit?:number;
   issue?: string;
   symptom?: string;
   expected?: string;

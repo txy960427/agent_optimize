@@ -1,8 +1,11 @@
+import {useAssistRuntime} from "../api/assistSettings";
 import { useEffect, useRef } from "react";
 import { sourceQuery } from "../api/realData";
 
 /** Ignore an old result after input/project changes, retries, or unmount. */
 export function useAssistRequestScope(scope: string) {
+  const runtime=useAssistRuntime();
+  scope=JSON.stringify([scope,runtime.revision]);
   const active = useRef({ scope, revision: 0, controller: null as AbortController | null });
   if (active.current.scope !== scope) {
     active.current.controller?.abort();

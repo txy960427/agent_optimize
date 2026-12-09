@@ -1,5 +1,5 @@
 ﻿import { sourceOrigin, callFieldOrigins } from "./assist-sources.mjs";
-import { normalizeAssistPreviewText } from "./assist-preview-text.mjs";
+import { normalizeAssistEvidenceText as normalizeAssistPreviewText } from "./assist-preview-text.mjs";
 import {
   normalizeLocateIssue,
   requireLocateIssue,
@@ -114,7 +114,7 @@ export const DEFAULT_SELECTION_USER_TEMPLATE = `## 问题与预期
 ### 同 Session
 {{sessionNeighborsJson}}
 
-## 上游已判定（只读；级联时才有）
+## 前序核对记录（上游已判定，只读）
 {{cascadePriorJson}}
 
 ## 本步背景（通用只读）
@@ -170,6 +170,7 @@ export function summarizeSelectionMaterials(selectionBreakdown = {}) {
             text: normalizeAssistPreviewText(item.text),
             ...sourceOrigin(item),
             paramsNote: paramNote(item.parameters),
+            ...(item.schema ? { schema: item.schema } : {}),
             usedInStep: !!item.usedInStep,
             usedInRound: !!item.usedInRound,
           };
@@ -240,7 +241,7 @@ export function buildSelectionPrompt({
   });
   const selectionJson = JSON.stringify(summary.selection ?? {}, null, 2);
   const toolsCatalogJson = JSON.stringify(summary.tools ?? [], null, 2);
-  const user = fillTemplate(userTemplate, {
+  const variables = {
     ...context,
     issueBrief: normalizeLocateIssue(issueBrief) || "（未填写）",
     stepBackgroundJson: formatStepBackgroundJson(background),
@@ -254,10 +255,12 @@ export function buildSelectionPrompt({
     stepUsedToolsCsv: (summary.stepUsedTools || []).join("、") || "（无）",
     toolsCatalogJson,
     toolsCatalogSummaryJson: toolsCatalogJson,
-  });
+  };
+  const user = fillTemplate(userTemplate, variables);
   return {
-    system: asString(system).trim() || DEFAULT_SELECTION_SYSTEM,
+    system: fillTemplate(asString(system).trim() || DEFAULT_SELECTION_SYSTEM, variables),
     user,
+    variables,
   };
 }
 

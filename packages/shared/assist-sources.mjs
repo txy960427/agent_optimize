@@ -123,12 +123,17 @@ export function prepareSourceBundle({ nodeId = "", materials = {}, issueBrief = 
   return bundle;
 }
 
-export function bindSourcePrompt(prompt, bundle) {
-  if (bundle.mode === "off") return prompt;
-  const visibleIds = new Set(Array.from(prompt.user.matchAll(/(?:"|\[)(R[a-zA-Z0-9_]{4,})(?:"|\])/g), match => match[1]));
-  bundle.sources = bundle.sources.filter(source => visibleIds.has(source.sourceId));
-  const contract = `\n\n# 来源引用说明\n材料正文前的 [R…_0001] 是本次材料编号（不是 Trace/步骤 id）。${bundle.nodeId.startsWith("locate") ? "每个 candidate" : "结果对象"}增加 references 数组，每项形如 {"sourceId":"材料编号","quote":"逐字原文或 null"}。只引用本次 user 里实际带编号的材料，默认 1～3 条关键依据。${bundle.mode === "source_only" ? "本次为 source_only 模式：只选编号，quote 一律为 null。" : "quote 建议 60～150 字，逐字摘录完整判据句（含关键约束/名称，勿截到半句）；引用整份材料时用 null。"}证据不足可以 references=[]，并用 unknown 或 askUser 说明已检查的范围。定位节点输出 version=2；判断节点 version=3。保留本节点原有输出字段。`;
-  return { ...prompt, system: prompt.system + contract };
+export const DEFAULT_SOURCE_REFERENCE_RULES = '只引用本次 User 中实际提供并带编号的材料，通常选择 1～3 条关键依据。引用原文时逐字摘录完整判据句，建议 60～150 字；引用整份材料可用 null。证据不足时不补造引用。';
+export function sourceReferenceInstructions(nodeId,mode,{includeGuidance=true}={}) {
+  if(mode==="off")return "";
+  return `# ${includeGuidance?"来源引用说明":"来源引用协议（只读）"}\n材料正文前的 [R…_0001] 是本次材料编号，不是 Trace 或步骤 id。${nodeId.startsWith("locate")?"每个 candidate":"结果对象"}增加 references 数组，每项形如 {"sourceId":"材料编号","quote":"逐字原文或 null"}。${includeGuidance?DEFAULT_SOURCE_REFERENCE_RULES:""}${mode==="source_only"?"本次只选材料编号，quote 一律为 null。":"quote 必须为逐字原文或 null。"}证据不足可以 references=[]。定位节点输出 version=2；判断节点输出 version=3，保留本节点原有输出字段。`;
+}
+export function bindSourcePrompt(prompt,bundle,{instructionsIncluded=false}={}) {
+  if(bundle.mode==="off")return prompt;
+  const visibleIds=new Set(Array.from(prompt.user.matchAll(/(?:"|\[)(R[a-zA-Z0-9_]{4,})(?:"|\])/g),match=>match[1]));
+  bundle.sources=bundle.sources.filter(source=>visibleIds.has(source.sourceId));
+  if(instructionsIncluded)return prompt;
+  return {...prompt,system:prompt.system+"\n\n"+sourceReferenceInstructions(bundle.nodeId,bundle.mode)};
 }
 
 export function parseSourceReferences(value) {

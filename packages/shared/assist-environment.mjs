@@ -1,5 +1,5 @@
 ﻿import { sourceOrigin, callFieldOrigins } from "./assist-sources.mjs";
-import { normalizeAssistPreviewText } from "./assist-preview-text.mjs";
+import { normalizeAssistEvidenceText as normalizeAssistPreviewText } from "./assist-preview-text.mjs";
 import {
   normalizeLocateIssue,
   requireLocateIssue,
@@ -110,7 +110,7 @@ export const DEFAULT_ENVIRONMENT_USER_TEMPLATE = `## 问题与预期
 ### 同 Session
 {{sessionNeighborsJson}}
 
-## 上游已判定（只读；级联时才有）
+## 前序核对记录（上游已判定，只读）
 {{cascadePriorJson}}
 
 ## 本步背景（通用只读）
@@ -135,6 +135,9 @@ export function summarizeEnvironmentMaterials(records = []) {
           text: normalizeAssistPreviewText(item.text),
             ...sourceOrigin(item),
           id: asString(item.id).trim(),
+          scope: asString(item.scope),
+          kind: asString(item.kind),
+          level: asString(item.level),
         }))
     : [];
   return {
@@ -184,16 +187,18 @@ export function buildEnvironmentPrompt({
     criteriaText: asString(criteriaText).trim() || DEFAULT_ENVIRONMENT_CRITERIA_TEXT,
   });
   const environmentJson = JSON.stringify(summary.items ?? [], null, 2);
-  const user = fillTemplate(userTemplate, {
+  const variables = {
     ...context,
     issueBrief: normalizeLocateIssue(issueBrief) || "（未填写）",
     stepBackgroundJson: formatStepBackgroundJson(background),
     environmentJson,
     environmentSummaryJson: environmentJson,
-  });
+  };
+  const user = fillTemplate(userTemplate, variables);
   return {
-    system: asString(system).trim() || DEFAULT_ENVIRONMENT_SYSTEM,
+    system: fillTemplate(asString(system).trim() || DEFAULT_ENVIRONMENT_SYSTEM, variables),
     user,
+    variables,
   };
 }
 

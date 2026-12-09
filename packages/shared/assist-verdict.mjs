@@ -1,3 +1,4 @@
+import {fillAssistTemplate} from "./assist-template.mjs";
 import { parseSourceReferences } from "./assist-sources.mjs";
 import { extractJsonObject } from "./assist-locate-trace.mjs";
 
@@ -32,6 +33,9 @@ export function parseAssistVerdict(raw, options = {}) {
     return { ok: false, error: "模型返回无法解析为 JSON 对象。" };
   }
 
+  if (data.version != null && (![1, 2, 3].includes(Number(data.version)) || !Number.isInteger(Number(data.version)))) return {ok:false,error:"模型返回的 version 不受支持。"};
+  if (data.reason != null && typeof data.reason !== "string") return {ok:false,error:"reason 必须是文字。"};
+  if (data.askUser != null && typeof data.askUser !== "string") return {ok:false,error:"askUser 必须是文字或 null。"};
   const decision = asString(
     data.decision ?? data.gate ?? data.assembly ?? data.history,
   ).trim();
@@ -243,18 +247,16 @@ export function buildContextVars({
     stepIndex: asString(stepIndex).trim() || "—",
     stepCount: asString(stepCount).trim() || "—",
     observationName: asString(observationName).trim() || "（未记录）",
+    tracePositionText: formatTraceStepsBrief(traceStepsJson, stepIndex, stepCount),
     traceStepsJson: formatTraceStepsBrief(traceStepsJson, stepIndex, stepCount),
+    sessionNeighborsText: formatSessionNeighborsBrief(sessionNeighborsJson),
     sessionNeighborsJson: formatSessionNeighborsBrief(sessionNeighborsJson),
     cascadePriorJson: prior || "[]",
     criteriaText: asString(criteriaText).trim(),
   };
 }
 
-export function fillTemplate(template, vars) {
-  return String(template).replace(/\{\{(\w+)\}\}/g, (_, key) =>
-    vars[key] == null ? "" : String(vars[key]),
-  );
-}
+export const fillTemplate = fillAssistTemplate;
 
 /** localStorage 提示词：version < expected 则回退默认。 */
 export function readVersionedPromptConfig(

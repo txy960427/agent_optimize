@@ -1,7 +1,10 @@
+import {useAssistRuntime} from "../api/assistSettings";
+import {assistValueFingerprint} from "@agent-optimize/shared/assist-settings.mjs";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CitationContext } from "@agent-optimize/shared/assist-sources.mjs";
 import {
   readAssistNodeResult,
+  assistResultFreshness,
   resolveAssistStepKey,
   writeAssistNodeResult,
   type AssistNodeId,
@@ -12,6 +15,7 @@ import {
 type HydrateState =
   | { status: "pending" }
   | { status: "empty" }
+  | { status: "stale"; value: PersistedAssistNodeResult }
   | { status: "ready"; value: PersistedAssistNodeResult };
 
 /**
@@ -34,15 +38,12 @@ export function usePersistedAssistPanel(input: {
     [input.stepKey, input.stepIndex],
   );
   const [hydrate, setHydrate] = useState<HydrateState>({ status: "pending" });
-  const skipNextScopeClear = useRef(false);
+  const runtime=useAssistRuntime();
 
   useEffect(() => {
+    if(!runtime.loaded){setHydrate({status:"pending"});return;}
     if (!input.traceId || !stepKey) {
       setHydrate({ status: "empty" });
-      return;
-    }
-    if (skipNextScopeClear.current) {
-      skipNextScopeClear.current = false;
       return;
     }
     const saved = readAssistNodeResult({
@@ -50,8 +51,8 @@ export function usePersistedAssistPanel(input: {
       stepKey,
       nodeId: input.nodeId,
     });
-    setHydrate(saved ? { status: "ready", value: saved } : { status: "empty" });
-  }, [input.scope, input.traceId, stepKey, input.nodeId]);
+    setHydrate(saved ? {status:assistResultFreshness(saved,{revision:runtime.revision,scope:input.scope})==="current"?"ready":"stale",value:saved} : {status:"empty"});
+  }, [input.scope, input.traceId, stepKey, input.nodeId,runtime.loaded,runtime.revision]);
 
   function persist(payload: {
     result: unknown;
@@ -63,6 +64,7 @@ export function usePersistedAssistPanel(input: {
   }) {
     if (!input.traceId || !stepKey) return;
     const saved = writeAssistNodeResult({
+      scopeFingerprint:assistValueFingerprint(input.scope),
       traceId: input.traceId,
       stepKey,
       nodeId: input.nodeId,
@@ -75,8 +77,7 @@ export function usePersistedAssistPanel(input: {
       source: "assist",
     });
     if (saved) {
-      skipNextScopeClear.current = true;
-      setHydrate({ status: "ready", value: saved });
+      setHydrate({status:assistResultFreshness(saved,{revision:runtime.revision,scope:input.scope})==="current"?"ready":"stale",value:saved});
     }
   }
 

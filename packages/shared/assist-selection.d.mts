@@ -32,6 +32,7 @@ export type SelectionMaterialsSummary = {
     empty: boolean;
   };
   tools: Array<{
+    schema?: unknown;
     kind: "tool" | "skill";
     label: string;
     text: string;

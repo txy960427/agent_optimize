@@ -1,4 +1,4 @@
-import { normalizeAssistPreviewText } from "./assist-preview-text.mjs";
+import { normalizeAssistEvidenceText as normalizeAssistPreviewText } from "./assist-preview-text.mjs";
 import {
   normalizeLocateIssue,
   requireLocateIssue,
@@ -111,7 +111,7 @@ export const DEFAULT_HISTORY_USER_TEMPLATE = `## 问题与预期
 ### 同 Session
 {{sessionNeighborsJson}}
 
-## 上游已判定（只读；级联时才有）
+## 前序核对记录（上游已判定，只读）
 {{cascadePriorJson}}
 
 ## 本步背景（通用只读）
@@ -199,7 +199,7 @@ export function buildHistoryPrompt({
   const historyJson = JSON.stringify(summary.history ?? [], null, 2);
   const knowledgeJson = JSON.stringify(summary.knowledge ?? [], null, 2);
   const taskStateJson = JSON.stringify(summary.taskState ?? [], null, 2);
-  const user = fillTemplate(userTemplate, {
+  const variables = {
     ...context,
     issueBrief: normalizeLocateIssue(issueBrief) || "（未填写）",
     stepBackgroundJson: formatStepBackgroundJson(background),
@@ -209,10 +209,12 @@ export function buildHistoryPrompt({
     historySummaryJson: historyJson,
     knowledgeSummaryJson: knowledgeJson,
     taskStateSummaryJson: taskStateJson,
-  });
+  };
+  const user = fillTemplate(userTemplate, variables);
   return {
-    system: asString(system).trim() || DEFAULT_HISTORY_SYSTEM,
+    system: fillTemplate(asString(system).trim() || DEFAULT_HISTORY_SYSTEM, variables),
     user,
+    variables,
   };
 }
 

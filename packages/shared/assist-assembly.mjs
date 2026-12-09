@@ -1,5 +1,5 @@
 ﻿import { sourceOrigin, callFieldOrigins } from "./assist-sources.mjs";
-import { normalizeAssistPreviewText } from "./assist-preview-text.mjs";
+import { normalizeAssistEvidenceText as normalizeAssistPreviewText } from "./assist-preview-text.mjs";
 import {
   normalizeLocateIssue,
   requireLocateIssue,
@@ -112,7 +112,7 @@ export const DEFAULT_ASSEMBLY_USER_TEMPLATE = `## 问题与预期
 ### 同 Session
 {{sessionNeighborsJson}}
 
-## 上游已判定（只读；级联时才有）
+## 前序核对记录（上游已判定，只读）
 {{cascadePriorJson}}
 
 ## 本步背景（通用只读）
@@ -176,6 +176,7 @@ export function summarizeAssemblyMaterials(breakdown = {}, { structure = null } 
         },
       ];
   const assembly = {
+    actualMessages: structure?.actualMessages ?? breakdown.actualMessages ?? [],
     summary: asString(structure?.summary).trim() || slots.map((slot) => slot.short).join(" → "),
     slots,
     specPending: structure?.specPending !== false,
@@ -230,6 +231,7 @@ export function summarizeAssemblyMaterials(breakdown = {}, { structure = null } 
           kind: item.kind === "skill" ? "skill" : "tool",
           label: asString(item.label).trim(),
           text: normalizeAssistPreviewText(item.text),
+          ...(item.schema ? {schema:item.schema}:{}),
             ...sourceOrigin(item),
           usedInRound: !!item.usedInRound,
         }))
@@ -295,7 +297,7 @@ export function buildAssemblyPrompt({
   const historyRelatedJson = JSON.stringify(summary.historyRelated ?? [], null, 2);
   const taskFeedbackJson = JSON.stringify(summary.taskFeedback ?? {}, null, 2);
   const toolsCatalogJson = JSON.stringify(summary.tools ?? [], null, 2);
-  const user = fillTemplate(userTemplate, {
+  const variables = {
     ...context,
     issueBrief: normalizeLocateIssue(issueBrief) || "（未填写）",
     stepBackgroundJson: formatStepBackgroundJson(background),
@@ -311,10 +313,12 @@ export function buildAssemblyPrompt({
     taskFeedbackSummaryJson: taskFeedbackJson,
     toolsCatalogJson,
     toolsCatalogSummaryJson: toolsCatalogJson,
-  });
+  };
+  const user = fillTemplate(userTemplate, variables);
   return {
-    system: asString(system).trim() || DEFAULT_ASSEMBLY_SYSTEM,
+    system: fillTemplate(asString(system).trim() || DEFAULT_ASSEMBLY_SYSTEM, variables),
     user,
+    variables,
   };
 }
 

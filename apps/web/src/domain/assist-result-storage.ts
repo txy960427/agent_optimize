@@ -1,15 +1,22 @@
 import type { CitationContext } from "@agent-optimize/shared/assist-sources.mjs";
 import { sourceQuery } from "../api/realData";
 import type { CascadeRun } from "./cascade-run";
+import {assistValueFingerprint} from "@agent-optimize/shared/assist-settings.mjs";
 
 export type AssistNodeId = "D1" | "H1" | "H2" | "H3" | "H4" | "D2" | "E1";
 
 export type AssistPromptSnapshot = {
   system: string;
   user: string;
+  configRevision?: string | null;
+  model?: string | null;
+  materialFingerprint?: string;
+  contextFingerprint?: string;
+  variables?: Record<string, unknown>;
 };
 
 export type PersistedAssistNodeResult = {
+  scopeFingerprint?: string;
   result: unknown;
   askUser?: string;
   applied: boolean;
@@ -33,6 +40,13 @@ export type PersistedStepAssistBundle = {
 export const ASSIST_RESULT_STORAGE_KEY = "agent-tuning-assist-results-v1";
 
 const NODE_IDS = new Set<string>(["D1", "H1", "H2", "H3", "H4", "D2", "E1"]);
+
+export function assistResultFreshness(entry: Partial<PersistedAssistNodeResult>, current: {revision:string|null;scope:string}) {
+  if(!entry.prompt?.configRevision || !entry.scopeFingerprint) return "legacy";
+  if(!current.revision || entry.prompt.configRevision!==current.revision) return "config_changed";
+  if(entry.scopeFingerprint!==assistValueFingerprint(current.scope)) return "materials_changed";
+  return "current";
+}
 
 export function isAssistNodeId(value: string): value is AssistNodeId {
   return NODE_IDS.has(value);
@@ -88,6 +102,7 @@ function normalizeBundle(
     for (const [nodeId, entry] of Object.entries(data.nodes)) {
       if (!isAssistNodeId(nodeId) || !entry || typeof entry !== "object") continue;
       nodes[nodeId] = {
+        scopeFingerprint: typeof entry.scopeFingerprint === "string" ? entry.scopeFingerprint : undefined,
         result: entry.result,
         askUser: typeof entry.askUser === "string" ? entry.askUser : undefined,
         applied: entry.applied === true,
@@ -96,7 +111,7 @@ function normalizeBundle(
           entry.prompt &&
           typeof entry.prompt.system === "string" &&
           typeof entry.prompt.user === "string"
-            ? { system: entry.prompt.system, user: entry.prompt.user }
+            ? { ...entry.prompt, system: entry.prompt.system, user: entry.prompt.user }
             : undefined,
         raw: typeof entry.raw === "string" ? entry.raw : undefined,
         source: entry.source === "cascade" ? "cascade" : "assist",
@@ -184,6 +199,7 @@ function upsertBundle(
 
 export function writeAssistNodeResult(
   input: {
+    scopeFingerprint?: string;
     traceId: string;
     stepKey: string;
     nodeId: AssistNodeId;
@@ -204,6 +220,7 @@ export function writeAssistNodeResult(
     input.dataScope ?? (typeof window !== "undefined" ? sourceQuery() : "");
   const savedAt = new Date().toISOString();
   const entry: PersistedAssistNodeResult = {
+    scopeFingerprint: input.scopeFingerprint,
     result: input.result,
     askUser: input.askUser,
     applied: input.applied === true,

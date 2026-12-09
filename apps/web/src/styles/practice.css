@@ -1379,6 +1379,31 @@
   max-height: min(72vh, 680px);
   overflow: auto;
 }
+.pt-locate-evidence-issue {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid #e8edf4;
+  border-radius: 8px;
+  background: #fbfcfe;
+}
+.pt-locate-evidence-issue > strong {
+  font-size: 11px;
+  font-weight: 650;
+  color: #5a6d86;
+  letter-spacing: 0.02em;
+}
+.pt-locate-evidence-issue > p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: #253043;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.pt-locate-evidence-issue > p.is-empty {
+  color: #8a97ab;
+}
 .pt-locate-evidence-summary {
   display: grid;
   gap: 6px;

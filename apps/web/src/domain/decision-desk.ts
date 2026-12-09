@@ -60,6 +60,7 @@ export type DeskEnvironmentClue = {
   text: string;
   level?: string;
   sourcePath?: string;
+  scope?: "step" | "trace";
 };
 
 export type DeskEnvironmentBreakdown = {
@@ -120,6 +121,7 @@ export function deskEnvironmentBreakdown(source: {
       text: status || "未记录 statusMessage",
       level,
       sourcePath: observation.id ? `observation:${observation.id}` : undefined,
+      scope: scope === "本步" ? "step" : "trace",
     });
   };
 
@@ -139,6 +141,7 @@ export function deskEnvironmentBreakdown(source: {
       name: `本步执行失败线索 · ${name}`,
       text: clipEnvText(body),
       sourcePath: observation.id ? `observation:${observation.id}.output` : undefined,
+      scope: "step",
     });
   };
 
@@ -191,6 +194,10 @@ export function deskEnvironmentBreakdown(source: {
     id: clue.id,
     name: clue.name,
     text: clue.text,
+    sourcePath: clue.sourcePath,
+    scope: clue.scope,
+    kind: clue.kind,
+    level: clue.level,
   }));
   const summaryParts = [
     `异常 ${alerts.length} 条`,
@@ -261,9 +268,10 @@ export type DeskEvidenceItem = {
   data?: unknown;
   blocks?: DeskBlock[];
   parameters?: DeskParameter[];
+  schema?: unknown;
 };
 
-export type DeskRecord = { id: string; name: string; text: string };
+export type DeskRecord = { id: string; name: string; text: string; sourcePath?: string; scope?: string; kind?: string; level?: string };
 
 const groupLabels = Object.fromEntries(contextGroups.map((group) => [group.id, group.label]));
 
@@ -312,7 +320,7 @@ function readDecisions(message: Record<string, unknown>): MessageDecision[] {
   });
 }
 
-type ToolSpec = { name: string; description: string; parameters: DeskParameter[] };
+type ToolSpec = { name: string; description: string; parameters: DeskParameter[]; schema?: unknown };
 
 type MessageDecision = { name: string; args: unknown; argsText: string };
 
@@ -355,6 +363,7 @@ function toolSpec(content: unknown): ToolSpec | null {
     name,
     description,
     parameters: parameterList(fn.parameters ?? fn.input_schema ?? node.parameters ?? node.input_schema),
+    schema: fn.parameters ?? fn.input_schema ?? node.parameters ?? node.input_schema,
   };
 }
 
@@ -725,6 +734,7 @@ export type DeskAssemblySlot = {
 };
 
 export type DeskAssemblyStructure = {
+  actualMessages?: { role: string; group: string; sourcePath: string; text: string }[];
   slots: DeskAssemblySlot[];
   summary: string;
   specPending: boolean;
@@ -756,6 +766,7 @@ export function deskAssemblyStructure(breakdown: DeskInputBreakdown): DeskAssemb
   }));
   return {
     slots,
+    actualMessages: breakdown.actualMessages ?? [],
     summary: slots.map((slot) => slot.short).join(" → "),
     specPending: true,
     specText: EMPTY_ASSEMBLY_SPEC,
@@ -944,11 +955,11 @@ function takeMatchingResult(
     ? unused.findIndex((item) => item.callId && item.callId === decision.id)
     : -1;
   if (byId >= 0) return unused.splice(byId, 1)[0]?.evidence ?? null;
-  const byName = unused.findIndex(
-    (item) => item.name === decision.name || item.evidence.label === `工具结果 · ${decision.name}`,
+  // 显式 id 冲突不得用名称兜底。无 id 时也必须唯一同名，不按剩余条数猜测。
+  const byName = unused.map((item, index) => ({item, index})).filter(({item}) =>
+    !(decision.id && item.callId) && item.name === decision.name,
   );
-  if (byName >= 0) return unused.splice(byName, 1)[0]?.evidence ?? null;
-  if (unused.length === 1) return unused.splice(0, 1)[0]?.evidence ?? null;
+  if (byName.length === 1) return unused.splice(byName[0].index, 1)[0]?.evidence ?? null;
   return null;
 }
 
@@ -1201,6 +1212,7 @@ export type DeskEarlierTurn = {
 };
 
 export type DeskInputBreakdown = {
+  actualMessages?: { role: string; group: string; sourcePath: string; text: string }[];
   task: DeskEvidenceItem | null;
   priorSteps: DeskPriorStep[];
   earlierTurns: DeskEarlierTurn[];
@@ -1369,6 +1381,7 @@ export function deskInputBreakdown(input: unknown, inputPrefix = "input"): DeskI
           empty: false,
           sourcePath: message.sourcePath,
           ...(message.spec.parameters.length ? { parameters: message.spec.parameters } : {}),
+          schema: message.spec.schema,
         });
       } else {
         tools.push({
@@ -1385,6 +1398,15 @@ export function deskInputBreakdown(input: unknown, inputPrefix = "input"): DeskI
     }
   }
 
+  const externalTools = asRecord(input)?.tools;
+  if (Array.isArray(externalTools)) {
+    externalTools.forEach((raw, index) => {
+      const spec = toolSpec(raw);
+      if (!spec || tools.some(item => item.kind === "tool" && item.label === spec.name)) return;
+      tools.push({key:`external-tool:${index}`,part:"tools",kind:"tool",label:spec.name,text:spec.description,
+        empty:false,sourcePath:`${inputPrefix}.tools[${index}]`,parameters:spec.parameters,schema:spec.schema});
+    });
+  }
   const conversational = messages.filter(isConversationMessage);
   let lastUserPos = -1;
   for (let i = conversational.length - 1; i >= 0; i -= 1) {
@@ -1459,6 +1481,7 @@ export function deskInputBreakdown(input: unknown, inputPrefix = "input"): DeskI
 
   return {
     task,
+    actualMessages: messages.map(({role, group, sourcePath, text}) => ({role, group, sourcePath, text})),
     priorSteps,
     earlierTurns,
     rules: rules.length

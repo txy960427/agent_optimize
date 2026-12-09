@@ -1,5 +1,5 @@
 ﻿import { sourceOrigin, callFieldOrigins } from "./assist-sources.mjs";
-import { normalizeAssistPreviewText } from "./assist-preview-text.mjs";
+import { normalizeAssistEvidenceText as normalizeAssistPreviewText } from "./assist-preview-text.mjs";
 import {
   normalizeLocateIssue,
   requireLocateIssue,
@@ -111,7 +111,7 @@ export const DEFAULT_EXECUTION_USER_TEMPLATE = `## 问题与预期
 ### 同 Session
 {{sessionNeighborsJson}}
 
-## 上游已判定（只读；级联时才有）
+## 前序核对记录（上游已判定，只读）
 {{cascadePriorJson}}
 
 ## 本步背景（通用只读）
@@ -141,6 +141,7 @@ export function summarizeExecutionMaterials(executionBreakdown = {}) {
         fieldOrigins: callFieldOrigins(call),
         argsText: asString(call.argsText),
         catalogText: normalizeAssistPreviewText(call.catalog?.text),
+        ...(call.catalog?.schema ? {catalogSchema:call.catalog.schema}:{}),
         resultText: normalizeAssistPreviewText(call.result?.text),
         status:
           call.status === "returned" || call.status === "empty" || call.status === "missing"
@@ -208,17 +209,19 @@ export function buildExecutionPrompt({
     cascadePriorJson,
     criteriaText: asString(criteriaText).trim() || DEFAULT_EXECUTION_CRITERIA_TEXT,
   });
-  const user = fillTemplate(userTemplate, {
+  const variables = {
     ...context,
     issueBrief: normalizeLocateIssue(issueBrief) || "（未填写）",
     stepBackgroundJson: formatStepBackgroundJson(background),
     executionSummary: summary.summary || "（无）",
     executionCallsJson: JSON.stringify(summary.calls ?? [], null, 2),
     orphanResultsJson: JSON.stringify(summary.orphanResults ?? [], null, 2),
-  });
+  };
+  const user = fillTemplate(userTemplate, variables);
   return {
-    system: asString(system).trim() || DEFAULT_EXECUTION_SYSTEM,
+    system: fillTemplate(asString(system).trim() || DEFAULT_EXECUTION_SYSTEM, variables),
     user,
+    variables,
   };
 }
 

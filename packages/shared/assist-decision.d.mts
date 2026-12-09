@@ -39,6 +39,7 @@ export type DecisionMaterialsSummary = {
     empty: boolean;
   };
   tools: Array<{
+    schema?: unknown;
     kind: "tool" | "skill";
     label: string;
     text: string;

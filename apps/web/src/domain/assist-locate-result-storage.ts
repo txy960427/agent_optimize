@@ -74,7 +74,7 @@ function normalizeEntry(
       data.prompt &&
       typeof data.prompt.system === "string" &&
       typeof data.prompt.user === "string"
-        ? { system: data.prompt.system, user: data.prompt.user }
+        ? { ...data.prompt, system: data.prompt.system, user: data.prompt.user }
         : undefined,
     raw: typeof data.raw === "string" ? data.raw : undefined,
     applied: data.applied === true,
@@ -93,6 +93,7 @@ export function readAssistLocateResult(
     kind: AssistLocateKind;
     ownerId: string;
     scopeKey: string;
+    allowStale?:boolean;
     dataScope?: string;
   },
   storage: StorageLike | null | undefined =
@@ -104,7 +105,7 @@ export function readAssistLocateResult(
   const key = assistLocateStorageKey(input.kind, input.ownerId, dataScope);
   const saved = normalizeEntry(readAll(storage)[key]);
   if (!saved) return null;
-  if (saved.scopeKey !== input.scopeKey) return null;
+  if (!input.allowStale && saved.scopeKey !== input.scopeKey) return null;
   return saved;
 }
 

@@ -34,6 +34,8 @@ type Props = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   detail: LocateEvidenceDetail | null;
+  /** 当前排查的问题与预期，展示在证据摘要上方 */
+  issueBrief?: string;
   switching?: boolean;
   onSwitchCandidate?: (index: number) => void;
 };
@@ -44,6 +46,18 @@ function evidenceCount(context: CitationContext | undefined, candidateIndex: num
   if (!context || context.mode === "off") return 0;
   return context.resolutions.filter((ref) => ref.candidateIndex === candidateIndex)
     .length;
+}
+
+function IssueBriefBanner({ issueBrief }: { issueBrief?: string }) {
+  const text = issueBrief?.trim() || "";
+  return (
+    <section className="pt-locate-evidence-issue" aria-label="问题与预期">
+      <strong>问题与预期</strong>
+      <p className={text ? undefined : "is-empty"}>
+        {text || "尚未填写问题与预期。"}
+      </p>
+    </section>
+  );
 }
 
 function EvidenceList({
@@ -71,6 +85,7 @@ export function LocateEvidenceModal({
   open,
   onOpenChange,
   detail,
+  issueBrief = "",
   switching = false,
   onSwitchCandidate,
 }: Props) {
@@ -89,6 +104,7 @@ export function LocateEvidenceModal({
         onOpenChange={onOpenChange}
       >
         <div className="pt-locate-evidence dialog-body">
+          <IssueBriefBanner issueBrief={issueBrief} />
           <p className="pt-assist-note">暂无定位结果。</p>
         </div>
       </Modal>
@@ -112,6 +128,7 @@ export function LocateEvidenceModal({
       onOpenChange={onOpenChange}
     >
       <div className="pt-locate-evidence dialog-body">
+        <IssueBriefBanner issueBrief={issueBrief} />
         {current && (
           <header className="pt-locate-evidence-summary">
             <div className="pt-locate-evidence-summary-meta">

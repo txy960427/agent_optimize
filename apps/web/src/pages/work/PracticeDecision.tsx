@@ -1598,7 +1598,7 @@ export function PracticeDecision({
       ].sort((a, b) => String(a.time).localeCompare(String(b.time))),
       trace.id,
     ),
-    cascadePriorJson: [],
+    cascadePriorJson: surface.trail.filter(item=>item.answer&&item.id!==surface.nodeId).map(item=>({nodeId:item.id,label:item.title,decision:item.answer,reason:item.id==="D1"?(inv.practice?.gateNote??""):(inv.decisionNotes[item.id]??"")})),
   };
   const titleText = isRoot
     ? "本步模型输入是否齐全、精准、一致？"

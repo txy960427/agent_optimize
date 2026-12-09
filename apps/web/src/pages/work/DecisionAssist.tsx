@@ -1,3 +1,5 @@
+import {useAssistPreviewContext,useAssistRuntime} from "../../api/assistSettings";
+import {AssistConfigNotice} from "../../components/AssistConfigNotice";
 import type { AssistContextProps } from "@agent-optimize/shared/assist-verdict.mjs";
 import { type CitationContext } from "@agent-optimize/shared/assist-sources.mjs";
 import { AssistReferences } from "../../components/AssistReferences";
@@ -7,15 +9,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Sparkles } from "lucide-react";
 import {
   DEFAULT_DECISION_CRITERIA_TEXT,
-  DEFAULT_DECISION_SYSTEM,
-  DEFAULT_DECISION_USER_TEMPLATE,
   applyDecisionAssistToForm,
   normalizeLocateIssue,
-  readDecisionPromptConfig,
   requireLocateIssue,
-  restoreDecisionPromptConfig,
   summarizeDecisionMaterials,
-  writeDecisionPromptConfig,
   type DecisionAssistResult,
 } from "@agent-optimize/shared/assist-decision.mjs";
 import {
@@ -33,7 +30,7 @@ import {
   type AssistPromptPayload,
   type AssistStatus,
 } from "../../api/assistLocate";
-import { Button, Modal } from "../../components/ui";
+import { Button } from "../../components/ui";
 
 const decisionLabels: Record<string, string> = {
   yes: "是",
@@ -84,9 +81,9 @@ export function DecisionAssist({
   autoStart = false,
   onApply,
 }: Props) {
+  const runtime=useAssistRuntime();
   const [status, setStatus] = useState<AssistStatus | null>(null);
   const [open, setOpen] = useState(!!autoStart);
-  const [configOpen, setConfigOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [askUser, setAskUser] = useState("");
@@ -95,9 +92,6 @@ export function DecisionAssist({
   const [promptPayload, setPromptPayload] = useState<AssistPromptPayload>();
   const [rawPayload, setRawPayload] = useState("");
   const [assist, setAssist] = useState<DecisionAssistResult | null>(null);
-  const [system, setSystem] = useState(DEFAULT_DECISION_SYSTEM);
-  const [userTemplate, setUserTemplate] = useState(DEFAULT_DECISION_USER_TEMPLATE);
-  const [promptSource, setPromptSource] = useState<"default" | "local">("default");
   const autoStarted = useRef(false);
   const materials = useMemo(
     () =>
@@ -116,19 +110,14 @@ export function DecisionAssist({
     return () => controller.abort();
   }, []);
 
-  useEffect(() => {
-    const config = readDecisionPromptConfig(window.localStorage);
-    setSystem(config.system);
-    setUserTemplate(config.userTemplate);
-    setPromptSource(config.source);
-  }, [configOpen]);
 
-  const configured = !!status?.configured;
+  const configured = runtime.loaded?runtime.configured:!!status?.configured;
   const disabledReason = configured
     ? ""
-    : "LLM辅助判断尚未配置。请在服务端打开辅助模型后重启 API。密钥只留在服务端。";
+    : "LLM辅助判断尚未配置。请在统一 AI 配置中设置模型，保存并重新加载。";
 
-  const scope = JSON.stringify([issueBrief, traceId, sessionId, stepIndex, stepLabel, sourceContext, materials]);
+  useAssistPreviewContext("D2",{issueBrief,sessionId,traceId,stepLabel,stepIndex,stepCount,observationName,sourceContext,traceStepsJson,sessionNeighborsJson,cascadePriorJson,materials});
+  const scope = JSON.stringify({issueBrief,traceId,sessionId,stepIndex,stepLabel,stepCount,observationName,sourceContext,traceStepsJson,sessionNeighborsJson,cascadePriorJson,materials});
   const requestScope = useAssistRequestScope(scope);
   const persistence = usePersistedAssistPanel({
     nodeId: "D2",
@@ -217,7 +206,6 @@ export function DecisionAssist({
     setAskUser("");
     setAssist(null);
     try {
-      const prompt = readDecisionPromptConfig(window.localStorage);
       const response = await judgeDecisionInput({
         issueBrief: normalizeLocateIssue(issueBrief),
         sessionId,
@@ -233,10 +221,6 @@ export function DecisionAssist({
         cascadePriorJson,
         criteriaText: DEFAULT_DECISION_CRITERIA_TEXT,
         materials,
-        promptOverride:
-          prompt.source === "local"
-            ? { system: prompt.system, userTemplate: prompt.userTemplate }
-            : undefined,
       });
       if (!requestScope.isCurrent(ticket)) return;
       if (!response.ok) {
@@ -287,19 +271,6 @@ export function DecisionAssist({
     void runJudge();
   }, [autoStart, configured, enabled, issueBrief, persistence.hydrate.status]);
 
-  function savePrompt() {
-    writeDecisionPromptConfig(window.localStorage, { system, userTemplate });
-    setPromptSource("local");
-    setConfigOpen(false);
-  }
-
-  function restorePrompt() {
-    const next = restoreDecisionPromptConfig(window.localStorage);
-    setSystem(next.system);
-    setUserTemplate(next.userTemplate);
-    setPromptSource(next.source);
-  }
-
   function onMainClick() {
     if (!configured || !enabled || loading) return;
     setOpen(true);
@@ -313,6 +284,7 @@ export function DecisionAssist({
 
   return (
     <div className="pt-assist pt-gate-assist">
+      <AssistConfigNotice stale={persistence.hydrate.status==="stale"?persistence.hydrate.value:undefined}/>
       <div className="pt-assist-actions">
         <Button
           type="button"
@@ -386,43 +358,6 @@ export function DecisionAssist({
         </section>
       )}
 
-      <Modal
-        title="配置决策判断提示词"
-        description="仅保存在本机浏览器。输出必须仍是约定 JSON。"
-        open={configOpen}
-        onOpenChange={setConfigOpen}
-      >
-        <div className="pt-assist-prompt dialog-body">
-          <p className="pt-assist-note">
-            当前：{promptSource === "local" ? "本机自定义" : "仓库默认稿"}。占位符：
-            {"{{issueBrief}} {{sessionId}} {{traceId}} {{stepLabel}} {{decisionSummaryJson}} {{stepUsedToolsCsv}} {{toolsCatalogSummaryJson}}"}
-          </p>
-          <label>
-            System
-            <textarea
-              rows={10}
-              value={system}
-              onChange={(event) => setSystem(event.target.value)}
-            />
-          </label>
-          <label>
-            User 模板
-            <textarea
-              rows={8}
-              value={userTemplate}
-              onChange={(event) => setUserTemplate(event.target.value)}
-            />
-          </label>
-          <div className="pt-assist-run">
-            <Button type="button" onClick={savePrompt}>
-              保存到本机
-            </Button>
-            <Button type="button" variant="secondary" onClick={restorePrompt}>
-              恢复默认
-            </Button>
-          </div>
-        </div>
-      </Modal>
     </div>
   );
 }
