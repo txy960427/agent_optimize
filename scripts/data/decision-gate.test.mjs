@@ -27,7 +27,7 @@ test("总问直接传 gate：能进模型支路，不能进历史相关，不足
   assert.deepEqual(pending.path.map((item) => item.id), ["D1"]);
 });
 
-test("H3 否：默认 Skill；selectionFault.tool → 工具", () => {
+test("H3 否固定落 Skill；selectionFault 不再改路由", () => {
   const base = { H1: "yes", H2: "yes", H3: "no" };
   assert.equal(
     deriveDecision({}, base, "D1", { gate: "no" }).candidate,
@@ -35,16 +35,18 @@ test("H3 否：默认 Skill；selectionFault.tool → 工具", () => {
   );
   assert.equal(
     deriveDecision({}, base, "D1", { gate: "no", selectionFault: { H3: "tool" } }).candidate,
-    "tool",
+    "skill",
   );
 });
 
 test("节点标题对齐口径用词", () => {
   const byId = Object.fromEntries(decisionNodes.map((node) => [node.id, node.title]));
   assert.match(byId.H1, /历史相关信息/);
+  assert.match(byId.H1A, /已发起历史取回/);
   assert.match(byId.H2, /Prompt 装配|装配/);
   assert.match(byId.H3, /选用|能力/);
   assert.match(byId.H4, /执行/);
+  assert.match(byId.H4E, /运行条件是否支撑/);
   assert.match(byId.D2, /模型/);
   assert.match(byId.E1, /运行条件|环境/);
 });
@@ -57,22 +59,12 @@ const deskServer = await (await import("../../apps/web/node_modules/vite/dist/no
 });
 try {
   const { deskSubmitError } = await deskServer.ssrLoadModule("/src/domain/decision-desk.ts");
-  test("总问提交：未选会拦截；依据不必填；H3 否须选 fault", () => {
+  test("总问提交：未选会拦截；依据不必填；H3 否不再强制 fault", () => {
     assert.match(deskSubmitError({ kind: "gate", gate: "" }) ?? "", /先回答/);
     assert.equal(deskSubmitError({ kind: "gate", gate: "no", note: "" }), null);
     assert.equal(deskSubmitError({ kind: "gate", gate: "yes" }), null);
-    assert.match(
-      deskSubmitError({ kind: "node", answer: "no", nodeId: "H3", note: "" }) ?? "",
-      /Skill|直连|选用/,
-    );
     assert.equal(
-      deskSubmitError({
-        kind: "node",
-        answer: "no",
-        nodeId: "H3",
-        note: "",
-        selectionFault: "tool",
-      }),
+      deskSubmitError({ kind: "node", answer: "no", nodeId: "H3", note: "" }),
       null,
     );
   });

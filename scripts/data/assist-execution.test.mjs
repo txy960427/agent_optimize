@@ -33,9 +33,9 @@ test("执行材料摘要含配对调用", () => {
   assert.equal(summary.empty, false);
 });
 
-test("提示词含执行边界与 H3 区分", () => {
-  assert.match(DEFAULT_EXECUTION_SYSTEM, /该不该选另查|该不该选/);
-  assert.match(DEFAULT_EXECUTION_SYSTEM, /选用另查|选错能力/);
+test("提示词含执行边界与选用题区分", () => {
+  assert.match(DEFAULT_EXECUTION_SYSTEM, /Skill.*另查|模型决策另查/);
+  assert.match(DEFAULT_EXECUTION_SYSTEM, /直连工具选用|直连选用/);
   assert.match(DEFAULT_EXECUTION_SYSTEM, /# 输出格式/);
   const prompt = buildExecutionPrompt({
     issueBrief: "应成功返回影像",
@@ -48,7 +48,7 @@ test("提示词含执行边界与 H3 区分", () => {
 
 test("提示词含能力缺口口径与业务确认兜底", () => {
   assert.match(DEFAULT_EXECUTION_SYSTEM, /能力缺口/);
-  assert.match(DEFAULT_EXECUTION_SYSTEM, /该会的不会/);
+  assert.match(DEFAULT_EXECUTION_SYSTEM, /该会的会不会/);
   assert.match(DEFAULT_EXECUTION_SYSTEM, /业务预期未写明/);
   assert.match(DEFAULT_EXECUTION_SYSTEM, /需业务确认/);
   assert.match(DEFAULT_EXECUTION_SYSTEM, /修好这一个工具解决不了/);
@@ -95,5 +95,5 @@ test("本机提示词读写与恢复", () => {
   assert.equal(local.system, "sys");
   const restored = restoreExecutionPromptConfig(storage);
   assert.equal(restored.source, "default");
-  assert.match(restored.system, /工具是否按约定/);
+  assert.match(restored.system, /直连工具选用、顺序与执行/);
 });

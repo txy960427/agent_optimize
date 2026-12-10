@@ -81,8 +81,7 @@ export function parseAssistVerdict(raw, options = {}) {
     version: Number(data.version) || schemaVersion,
     decision,
     reason,
-    selectionFault:
-      requireSelectionFault || nodeId === "H3" ? selectionFault : null,
+    selectionFault: requireSelectionFault ? selectionFault : null,
     askUser,
     ...(data.references === undefined ? {} : { references: parseSourceReferences(data.references) }),
   };

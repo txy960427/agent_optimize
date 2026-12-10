@@ -3,7 +3,7 @@ import { sourceQuery } from "../api/realData";
 import type { CascadeRun } from "./cascade-run";
 import {assistValueFingerprint} from "@agent-optimize/shared/assist-settings.mjs";
 
-export type AssistNodeId = "D1" | "H1" | "H2" | "H3" | "H4" | "D2" | "E1";
+export type AssistNodeId = "D1" | "H1" | "H1A" | "H2" | "H3" | "H4" | "H4E" | "D2" | "E1";
 
 export type AssistPromptSnapshot = {
   system: string;
@@ -39,7 +39,7 @@ export type PersistedStepAssistBundle = {
 
 export const ASSIST_RESULT_STORAGE_KEY = "agent-tuning-assist-results-v1";
 
-const NODE_IDS = new Set<string>(["D1", "H1", "H2", "H3", "H4", "D2", "E1"]);
+const NODE_IDS = new Set<string>(["D1", "H1", "H1A", "H2", "H3", "H4", "H4E", "D2", "E1"]);
 
 export function assistResultFreshness(entry: Partial<PersistedAssistNodeResult>, current: {revision:string|null;scope:string}) {
   if(!entry.prompt?.configRevision || !entry.scopeFingerprint) return "legacy";

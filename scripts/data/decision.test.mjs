@@ -28,17 +28,20 @@ test('任一不满足可核对Harness，同时保留未决项', () => {
   assert.equal(result.candidate, null);
 });
 
-test('八条终点路线遵循同一份分支规则', () => {
+test('终点路线遵循同一份分支规则（含 H1A/H4E）', () => {
   const cases = [
-    [incomplete, { H1: 'no' }, 'memory'],
+    [incomplete, { H1: 'no', H1A: 'yes' }, 'memory'],
     [incomplete, { H1: 'yes', H2: 'no' }, 'prompt'],
     [incomplete, { H1: 'yes', H2: 'yes', H3: 'no' }, 'skill'],
-    [incomplete, { H1: 'yes', H2: 'yes', H3: 'yes', H4: 'no' }, 'tool'],
+    [incomplete, { H1: 'yes', H2: 'yes', H3: 'yes', H4: 'no', H4E: 'yes' }, 'tool'],
+    [incomplete, { H1: 'yes', H2: 'yes', H3: 'yes', H4: 'no', H4E: 'no' }, 'environment'],
     [incomplete, { H1: 'yes', H2: 'yes', H3: 'yes', H4: 'yes' }, 'architecture'],
     [complete, { E1: 'yes', D2: 'no' }, 'model'],
     [complete, { E1: 'no' }, 'environment'],
     // D2 是 → 回核工具执行（H4）；H4 是 → 架构
     [complete, { E1: 'yes', D2: 'yes', H4: 'yes' }, 'architecture'],
+    // 历史否且未见取回 → 模型判断
+    [incomplete, { H1: 'no', H1A: 'no', D2: 'no' }, 'model'],
   ];
   for (const [input, answers, candidate] of cases) {
     const result = deriveDecision(input, answers);
@@ -49,7 +52,8 @@ test('八条终点路线遵循同一份分支规则', () => {
       assert.equal(decisionTarget(item.id, item.answer), expected);
     }
   }
-  assert.equal(decisionBranches.length * 2, 14);
+  // D1 + 8 decisionNodes；每节点 yes/no 各一条
+  assert.equal(decisionBranches.length * 2, 18);
 });
 
 test('证据不足停止，旧分支答案不改变当前路线', () => {
@@ -61,7 +65,13 @@ test('证据不足停止，旧分支答案不改变当前路线', () => {
 
 test('不适用只对声明过该条件的机制生效', () => {
   assert.equal(
-    deriveDecision(incomplete, { H1: 'yes', H2: 'yes', H3: 'na', H4: 'no' }).candidate,
+    deriveDecision(incomplete, {
+      H1: 'yes',
+      H2: 'yes',
+      H3: 'na',
+      H4: 'no',
+      H4E: 'yes',
+    }).candidate,
     'tool',
   );
   const invalidH1 = deriveDecision(incomplete, { H1: 'na' });

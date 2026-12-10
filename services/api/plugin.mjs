@@ -11,8 +11,10 @@ import {
   judgeEnvironmentInput,
   judgeExecutionInput,
   judgeGateInput,
+  judgeHistoryActionInput,
   judgeHistoryInput,
   judgeSelectionInput,
+  judgeToolRuntimeInput,
   locateSessionTrace,
   locateTraceStep,
   readRequestBody,
@@ -126,7 +128,7 @@ export function localDataPlugin({ store, stores, config, liveStores, settingsSto
           }
           if(route==='config/preview' && req.method==='POST'){
             const body=await readRequestBody(req);
-            const methods={'locate-trace':locateSessionTrace,'locate-step':locateTraceStep,D1:judgeGateInput,H1:judgeHistoryInput,H2:judgeAssemblyInput,H3:judgeSelectionInput,H4:judgeExecutionInput,E1:judgeEnvironmentInput,D2:judgeDecisionInput};
+            const methods={'locate-trace':locateSessionTrace,'locate-step':locateTraceStep,D1:judgeGateInput,H1:judgeHistoryInput,H1A:judgeHistoryActionInput,H2:judgeAssemblyInput,H3:judgeSelectionInput,H4:judgeExecutionInput,H4E:judgeToolRuntimeInput,E1:judgeEnvironmentInput,D2:judgeDecisionInput};
             if(!Object.hasOwn(methods,body.nodeId)){res.statusCode=400;res.end(JSON.stringify({error:'请选择有效的核对节点'}));return;}
             let settings;
             try{settings=body.settings?validateAssistSettings(body.settings):snapshot.settings;}catch(error){error.statusCode=400;throw error;}
@@ -548,6 +550,116 @@ export function localDataPlugin({ store, stores, config, liveStores, settingsSto
               criteriaText: body.criteriaText,
               materials: body.materials,
               historyBreakdown: body.historyBreakdown,
+              referenceMode: assistConfig.assist?.referenceMode,
+              requestId: body.requestId,
+              sourceContext: { ...body.sourceContext, source: body.source, project: body.project },
+              system: body.promptOverride?.system,
+              userTemplate: body.promptOverride?.userTemplate,
+            });
+            if(assistSettings.getSnapshot().revision!==snapshot.revision){
+              res.statusCode=409;res.end(JSON.stringify({ok:false,code:'config_changed',error:'配置在核对期间已重新加载，本次结果未采纳。',configRevision:assistSettings.getSnapshot().revision}));return;
+            }
+            if (!result.ok) {
+              res.statusCode = result.code === 'disabled' ? 503
+                : result.code === 'bad_request' ? 400
+                  : result.code === 'not_found' ? 404
+                    : 422;
+              res.end(JSON.stringify({
+                ok: false,
+                code: result.code,
+                error: result.error,
+                ...(result.raw ? { raw: result.raw } : {}),
+              }));
+              return;
+            }
+            res.end(JSON.stringify({
+              ok: true,
+              mode: result.mode,
+              model: result.model,
+              result: result.value,
+              raw: result.raw,
+              prompt: result.prompt,
+              citationContext: result.citationContext,
+              timings: result.timings,
+              usage: result.usage,
+            }));
+            return;
+          }
+          if (route === 'judge-history-action' && req.method === 'POST') {
+            const body = await readRequestBody(req);
+            if(body.configRevision && body.configRevision!==snapshot.revision){
+              res.statusCode=409;res.end(JSON.stringify({ok:false,code:'config_changed',error:'配置已重新加载，请重新开始本次核对。',configRevision:snapshot.revision}));return;
+            }
+            const result = await judgeHistoryActionInput({
+              config: assistConfig,
+              issueBrief: body.issueBrief ?? body.issue,
+              sessionId: body.sessionId,
+              traceId: body.traceId,
+              stepLabel: body.stepLabel,
+              stepIndex: body.stepIndex,
+              stepCount: body.stepCount,
+              observationName: body.observationName,
+              traceStepsJson: body.traceStepsJson,
+              sessionNeighborsJson: body.sessionNeighborsJson,
+              cascadePriorJson: body.cascadePriorJson,
+              criteriaText: body.criteriaText,
+              materials: body.materials,
+              historyActionBreakdown: body.historyActionBreakdown,
+              referenceMode: assistConfig.assist?.referenceMode,
+              requestId: body.requestId,
+              sourceContext: { ...body.sourceContext, source: body.source, project: body.project },
+              system: body.promptOverride?.system,
+              userTemplate: body.promptOverride?.userTemplate,
+            });
+            if(assistSettings.getSnapshot().revision!==snapshot.revision){
+              res.statusCode=409;res.end(JSON.stringify({ok:false,code:'config_changed',error:'配置在核对期间已重新加载，本次结果未采纳。',configRevision:assistSettings.getSnapshot().revision}));return;
+            }
+            if (!result.ok) {
+              res.statusCode = result.code === 'disabled' ? 503
+                : result.code === 'bad_request' ? 400
+                  : result.code === 'not_found' ? 404
+                    : 422;
+              res.end(JSON.stringify({
+                ok: false,
+                code: result.code,
+                error: result.error,
+                ...(result.raw ? { raw: result.raw } : {}),
+              }));
+              return;
+            }
+            res.end(JSON.stringify({
+              ok: true,
+              mode: result.mode,
+              model: result.model,
+              result: result.value,
+              raw: result.raw,
+              prompt: result.prompt,
+              citationContext: result.citationContext,
+              timings: result.timings,
+              usage: result.usage,
+            }));
+            return;
+          }
+          if (route === 'judge-tool-runtime' && req.method === 'POST') {
+            const body = await readRequestBody(req);
+            if(body.configRevision && body.configRevision!==snapshot.revision){
+              res.statusCode=409;res.end(JSON.stringify({ok:false,code:'config_changed',error:'配置已重新加载，请重新开始本次核对。',configRevision:snapshot.revision}));return;
+            }
+            const result = await judgeToolRuntimeInput({
+              config: assistConfig,
+              issueBrief: body.issueBrief ?? body.issue,
+              sessionId: body.sessionId,
+              traceId: body.traceId,
+              stepLabel: body.stepLabel,
+              stepIndex: body.stepIndex,
+              stepCount: body.stepCount,
+              observationName: body.observationName,
+              traceStepsJson: body.traceStepsJson,
+              sessionNeighborsJson: body.sessionNeighborsJson,
+              cascadePriorJson: body.cascadePriorJson,
+              criteriaText: body.criteriaText,
+              materials: body.materials,
+              toolRuntimeBreakdown: body.toolRuntimeBreakdown,
               referenceMode: assistConfig.assist?.referenceMode,
               requestId: body.requestId,
               sourceContext: { ...body.sourceContext, source: body.source, project: body.project },

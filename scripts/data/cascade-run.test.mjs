@@ -56,10 +56,9 @@ try {
       nodeId: "H3",
       decision: "no",
       reason: "选错 Skill",
-      selectionFault: "skill",
     });
     assert.equal(run.findings[0].objectId, "skill");
-    assert.equal(run.selectionFault, "skill");
+    assert.equal(run.selectionFault, "");
     assert.equal(run.threads.some((t) => t.id === "main-cont"), false);
     assert.equal(run.status, "done");
     assert.deepEqual(
@@ -75,11 +74,22 @@ try {
       nodeId: "H3",
       decision: "no",
       reason: "选错",
-      selectionFault: "tool",
     });
     assert.ok(
       run.threads.some((t) => t.id === "main-cont" && t.currentNodeId === "H4"),
     );
+  });
+
+  test("H4 否落 tool", () => {
+    let run = createCascadeRun();
+    run = applyCascadeVerdict(run, {
+      threadId: "main",
+      nodeId: "H4",
+      decision: "no",
+      reason: "直连选错或执行不符",
+    });
+    assert.equal(run.findings[0].objectId, "tool");
+    assert.equal(run.status, "done");
   });
 
   test("D1 是后先进 E1；E1 否落 environment，显式继续扫时可开次要到 D2", () => {
@@ -110,7 +120,7 @@ try {
       run.threads.some((t) => t.id === "main-cont" && t.currentNodeId === "D2"),
     );
   });
-  test("七节点 askUser 优先于 yes/no：暂停且不灌入答案、不产出候选", () => {
+  test("各判断节点 askUser 优先于 yes/no：暂停且不灌入答案、不产出候选", () => {
     for (const nodeId of ["D1", "H1", "H2", "H3", "H4", "D2", "E1"]) {
       for (const decision of ["yes", "no"]) {
         const original = createCascadeRun({ entry: nodeId, continueAfterFinding: true });

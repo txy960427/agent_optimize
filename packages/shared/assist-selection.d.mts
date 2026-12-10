@@ -28,7 +28,7 @@ export type SelectionMaterialsSummary = {
   selection: {
     scene: string;
     hasSkill: boolean;
-    calls: Array<{ index: number; name: string; argsText: string }>;
+    calls: Array<{ index: number; name: string; argsText: string; lane?: string }>;
     empty: boolean;
   };
   tools: Array<{

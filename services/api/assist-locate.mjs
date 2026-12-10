@@ -33,6 +33,11 @@ import {
   summarizeSelectionMaterials,
 } from '@agent-optimize/shared/assist-selection.mjs';
 import {
+  buildToolSelectionPrompt,
+  parseToolSelectionResult,
+  summarizeToolSelectionMaterials,
+} from '@agent-optimize/shared/assist-tool-selection.mjs';
+import {
   buildExecutionPrompt,
   parseExecutionResult,
   summarizeExecutionMaterials,
@@ -42,6 +47,18 @@ import {
   parseHistoryResult,
   summarizeHistoryMaterials,
 } from '@agent-optimize/shared/assist-history.mjs';
+import {
+  buildHistoryActionPrompt,
+  mockHistoryActionCompletion,
+  parseHistoryActionResult,
+  summarizeHistoryActionMaterials,
+} from '@agent-optimize/shared/assist-history-action.mjs';
+import {
+  buildToolRuntimePrompt,
+  mockToolRuntimeCompletion,
+  parseToolRuntimeResult,
+  summarizeToolRuntimeMaterials,
+} from '@agent-optimize/shared/assist-tool-runtime.mjs';
 import {
   buildEnvironmentPrompt,
   parseEnvironmentResult,
@@ -765,8 +782,17 @@ export function mockSelectionCompletion({ issueBrief = '', materials = null } = 
     return JSON.stringify({
       version: 2,
       decision: 'no',
-      reason: 'mock：出现未在目录中的工具或选用顺序可疑，建议选「否」。',
-      selectionFault: 'tool',
+      reason: 'mock：Skill 侧选用或点名工具链可疑，建议选「否」。',
+      selectionFault: null,
+      askUser: null,
+    });
+  }
+  if (materials?.selection && materials.selection.hasSkill === false) {
+    return JSON.stringify({
+      version: 2,
+      decision: 'na',
+      reason: 'mock：未见 Skill 说明，本题不适用。',
+      selectionFault: null,
       askUser: null,
     });
   }
@@ -850,6 +876,133 @@ export async function judgeSelectionInput({
       : completion.text;
   if (completion.mock && bundle.mode !== "off") raw = JSON.stringify(mockSourceReferences(JSON.parse(raw), bundle));
   const parsed = parseSelectionResult(raw);
+  if (!parsed.ok) {
+    return { ok: false, code: 'parse_error', error: parsed.error, raw, prompt: boundPrompt };
+  }
+  const validationStarted = performance.now();
+  const citationContext = resolveSourceReferences(parsed.value, bundle);
+  const validationMs = performance.now() - validationStarted;
+  return {
+    ok: true,
+    mode: config.assist.mode,
+    model: config.assist.model,
+    value: parsed.value,
+    citationContext,
+    timings: { prepareMs: modelStarted - sourceStarted, modelMs, validationMs, totalMs: performance.now() - sourceStarted },
+    usage: completion.usage || null,
+    raw,
+    prompt: boundPrompt,
+  };
+}
+
+export function mockToolSelectionCompletion({ issueBrief = '', materials = null } = {}) {
+  const used = materials?.stepUsedTools ?? [];
+  const empty = !!materials?.selection?.empty;
+  if (empty || !used.length) {
+    return JSON.stringify({
+      version: 2,
+      decision: 'na',
+      reason: 'mock：本步无直连工具调用，本题不适用。',
+      selectionFault: null,
+      askUser: null,
+    });
+  }
+  const catalog = (materials?.tools ?? []).map((item) => item.label).filter(Boolean);
+  const unknown = used.filter((name) => catalog.length && !catalog.includes(name));
+  if (unknown.length || /前台|打开/.test(String(issueBrief))) {
+    return JSON.stringify({
+      version: 2,
+      decision: 'no',
+      reason: 'mock：直连工具选用或顺序可疑，建议选「否」。',
+      selectionFault: null,
+      askUser: null,
+    });
+  }
+  return JSON.stringify({
+    version: 2,
+    decision: 'yes',
+    reason: 'mock：直连工具选用可见且与目录自洽，建议选「是」。',
+    selectionFault: null,
+    askUser: null,
+  });
+}
+
+export async function judgeToolSelectionInput({
+  config,
+  issueBrief,
+  sessionId,
+  traceId,
+  stepLabel,
+  stepIndex,
+  stepCount,
+  observationName,
+  traceStepsJson = [],
+  sessionNeighborsJson = [],
+  cascadePriorJson = [],
+  criteriaText,
+  materials,
+  selectionBreakdown,
+  system,
+  userTemplate,
+  referenceMode,
+  requestId,
+  sourceContext = {},
+  chat = readChatCompletion,
+}) {
+  if (config?.assist?.settings) {
+    const node = config.assist.settings.nodes["HT"];
+    criteriaText =
+      node?.sections?.find((s) => s.title === "怎么判断")?.text ??
+      node?.sections?.find((s) => s.title === "排查步骤")?.text ??
+      "";
+  }
+  if (!config?.assist?.configured) {
+    return {
+      ok: false,
+      code: 'disabled',
+      error: 'LLM辅助判断尚未配置。请在仓库根 .env 设置 ASSIST_LLM_MODE=mock，或配置 ASSIST_LLM_BASE_URL / ASSIST_LLM_API_KEY / ASSIST_LLM_MODEL。',
+    };
+  }
+  const text = normalizeLocateIssue(issueBrief);
+  const issueError = requireLocateIssue(text);
+  if (issueError) {
+    return { ok: false, code: 'bad_request', error: issueError };
+  }
+  if (!traceId) {
+    return { ok: false, code: 'bad_request', error: '缺少 traceId。' };
+  }
+  const summary = materials || summarizeToolSelectionMaterials(selectionBreakdown || {});
+  const sourceStarted = performance.now();
+  const bundle = prepareSourceBundle({
+    nodeId: "HT", materials: summary, issueBrief: text, criteriaText,
+    context: { ...sourceContext, sessionId, traceId, stepIndex, observationName },
+    requestId, mode: referenceMode || config.assist?.referenceMode,
+  });
+  const prompt = buildToolSelectionPrompt({
+    issueBrief: bundle.issueBrief,
+    sessionId,
+    traceId,
+    stepLabel,
+    stepIndex,
+    stepCount,
+    observationName,
+    traceStepsJson,
+    sessionNeighborsJson,
+    cascadePriorJson,
+    criteriaText: bundle.criteriaText,
+    materials: bundle.materials,
+    ...configuredNodePrompt(config, "HT", {system,userTemplate}),
+  });
+  const boundPrompt = promptSnapshot(bindSourcePrompt(prompt, bundle,{instructionsIncluded:!!config.assist?.settings}),config,bundle.materials);
+  const modelStarted = performance.now();
+  const completion = await chat(config, boundPrompt);
+  const modelMs = performance.now() - modelStarted;
+  let raw =
+    completion.mock
+      ? mockToolSelectionCompletion({ issueBrief: text, materials: summary })
+      : completion.text;
+  if (completion.mock && bundle.mode !== "off") raw = JSON.stringify(mockSourceReferences(JSON.parse(raw), bundle));
+  const parsed = parseToolSelectionResult(raw);
   if (!parsed.ok) {
     return { ok: false, code: 'parse_error', error: parsed.error, raw, prompt: boundPrompt };
   }
@@ -1163,6 +1316,242 @@ export async function judgeEnvironmentInput({
     value: parsed.value,
     citationContext,
     timings: { prepareMs: modelStarted - sourceStarted, modelMs, validationMs, totalMs: performance.now() - sourceStarted },
+    usage: completion.usage || null,
+    raw,
+    prompt: boundPrompt,
+  };
+}
+
+export async function judgeHistoryActionInput({
+  config,
+  issueBrief,
+  sessionId,
+  traceId,
+  stepLabel,
+  stepIndex,
+  stepCount,
+  observationName,
+  traceStepsJson = [],
+  sessionNeighborsJson = [],
+  cascadePriorJson = [],
+  criteriaText,
+  materials,
+  historyActionBreakdown,
+  system,
+  userTemplate,
+  referenceMode,
+  requestId,
+  sourceContext = {},
+  chat = readChatCompletion,
+}) {
+  if (config?.assist?.settings) {
+    const node = config.assist.settings.nodes["H1A"];
+    criteriaText =
+      node.sections.find((s) => s.title === "怎么判断")?.text ??
+      node.sections.find((s) => s.title === "排查步骤")?.text ??
+      "";
+  }
+  if (!config?.assist?.configured) {
+    return {
+      ok: false,
+      code: "disabled",
+      error:
+        "LLM辅助判断尚未配置。请在仓库根 .env 设置 ASSIST_LLM_MODE=mock，或配置 ASSIST_LLM_BASE_URL / ASSIST_LLM_API_KEY / ASSIST_LLM_MODEL。",
+    };
+  }
+  const text = normalizeLocateIssue(issueBrief);
+  const issueError = requireLocateIssue(text);
+  if (issueError) {
+    return { ok: false, code: "bad_request", error: issueError };
+  }
+  if (!traceId) {
+    return { ok: false, code: "bad_request", error: "缺少 traceId。" };
+  }
+  const summary =
+    materials || summarizeHistoryActionMaterials(historyActionBreakdown || {});
+  const sourceStarted = performance.now();
+  const bundle = prepareSourceBundle({
+    nodeId: "H1A",
+    materials: summary,
+    issueBrief: text,
+    criteriaText,
+    context: { ...sourceContext, sessionId, traceId, stepIndex, observationName },
+    requestId,
+    mode: referenceMode || config.assist?.referenceMode,
+  });
+  const prompt = buildHistoryActionPrompt({
+    issueBrief: bundle.issueBrief,
+    sessionId,
+    traceId,
+    stepLabel,
+    stepIndex,
+    stepCount,
+    observationName,
+    traceStepsJson,
+    sessionNeighborsJson,
+    cascadePriorJson,
+    criteriaText: bundle.criteriaText,
+    materials: bundle.materials,
+    ...configuredNodePrompt(config, "H1A", { system, userTemplate }),
+  });
+  const boundPrompt = promptSnapshot(
+    bindSourcePrompt(prompt, bundle, {
+      instructionsIncluded: !!config.assist?.settings,
+    }),
+    config,
+    bundle.materials,
+  );
+  const modelStarted = performance.now();
+  const completion = await chat(config, boundPrompt);
+  const modelMs = performance.now() - modelStarted;
+  let raw = completion.mock
+    ? mockHistoryActionCompletion({ materials: summary })
+    : completion.text;
+  if (completion.mock && bundle.mode !== "off")
+    raw = JSON.stringify(mockSourceReferences(JSON.parse(raw), bundle));
+  const parsed = parseHistoryActionResult(raw);
+  if (!parsed.ok) {
+    return {
+      ok: false,
+      code: "parse_error",
+      error: parsed.error,
+      raw,
+      prompt: boundPrompt,
+    };
+  }
+  const validationStarted = performance.now();
+  const citationContext = resolveSourceReferences(parsed.value, bundle);
+  const validationMs = performance.now() - validationStarted;
+  return {
+    ok: true,
+    mode: config.assist.mode,
+    model: config.assist.model,
+    value: parsed.value,
+    citationContext,
+    timings: {
+      prepareMs: modelStarted - sourceStarted,
+      modelMs,
+      validationMs,
+      totalMs: performance.now() - sourceStarted,
+    },
+    usage: completion.usage || null,
+    raw,
+    prompt: boundPrompt,
+  };
+}
+
+export async function judgeToolRuntimeInput({
+  config,
+  issueBrief,
+  sessionId,
+  traceId,
+  stepLabel,
+  stepIndex,
+  stepCount,
+  observationName,
+  traceStepsJson = [],
+  sessionNeighborsJson = [],
+  cascadePriorJson = [],
+  criteriaText,
+  materials,
+  toolRuntimeBreakdown,
+  system,
+  userTemplate,
+  referenceMode,
+  requestId,
+  sourceContext = {},
+  chat = readChatCompletion,
+}) {
+  if (config?.assist?.settings) {
+    const node = config.assist.settings.nodes["H4E"];
+    criteriaText =
+      node.sections.find((s) => s.title === "怎么判断")?.text ??
+      node.sections.find((s) => s.title === "排查步骤")?.text ??
+      "";
+  }
+  if (!config?.assist?.configured) {
+    return {
+      ok: false,
+      code: "disabled",
+      error:
+        "LLM辅助判断尚未配置。请在仓库根 .env 设置 ASSIST_LLM_MODE=mock，或配置 ASSIST_LLM_BASE_URL / ASSIST_LLM_API_KEY / ASSIST_LLM_MODEL。",
+    };
+  }
+  const text = normalizeLocateIssue(issueBrief);
+  const issueError = requireLocateIssue(text);
+  if (issueError) {
+    return { ok: false, code: "bad_request", error: issueError };
+  }
+  if (!traceId) {
+    return { ok: false, code: "bad_request", error: "缺少 traceId。" };
+  }
+  const summary =
+    materials || summarizeToolRuntimeMaterials(toolRuntimeBreakdown || {});
+  const sourceStarted = performance.now();
+  const bundle = prepareSourceBundle({
+    nodeId: "H4E",
+    materials: summary,
+    issueBrief: text,
+    criteriaText,
+    context: { ...sourceContext, sessionId, traceId, stepIndex, observationName },
+    requestId,
+    mode: referenceMode || config.assist?.referenceMode,
+  });
+  const prompt = buildToolRuntimePrompt({
+    issueBrief: bundle.issueBrief,
+    sessionId,
+    traceId,
+    stepLabel,
+    stepIndex,
+    stepCount,
+    observationName,
+    traceStepsJson,
+    sessionNeighborsJson,
+    cascadePriorJson,
+    criteriaText: bundle.criteriaText,
+    materials: bundle.materials,
+    ...configuredNodePrompt(config, "H4E", { system, userTemplate }),
+  });
+  const boundPrompt = promptSnapshot(
+    bindSourcePrompt(prompt, bundle, {
+      instructionsIncluded: !!config.assist?.settings,
+    }),
+    config,
+    bundle.materials,
+  );
+  const modelStarted = performance.now();
+  const completion = await chat(config, boundPrompt);
+  const modelMs = performance.now() - modelStarted;
+  let raw = completion.mock
+    ? mockToolRuntimeCompletion({ materials: summary })
+    : completion.text;
+  if (completion.mock && bundle.mode !== "off")
+    raw = JSON.stringify(mockSourceReferences(JSON.parse(raw), bundle));
+  const parsed = parseToolRuntimeResult(raw);
+  if (!parsed.ok) {
+    return {
+      ok: false,
+      code: "parse_error",
+      error: parsed.error,
+      raw,
+      prompt: boundPrompt,
+    };
+  }
+  const validationStarted = performance.now();
+  const citationContext = resolveSourceReferences(parsed.value, bundle);
+  const validationMs = performance.now() - validationStarted;
+  return {
+    ok: true,
+    mode: config.assist.mode,
+    model: config.assist.model,
+    value: parsed.value,
+    citationContext,
+    timings: {
+      prepareMs: modelStarted - sourceStarted,
+      modelMs,
+      validationMs,
+      totalMs: performance.now() - sourceStarted,
+    },
     usage: completion.usage || null,
     raw,
     prompt: boundPrompt,

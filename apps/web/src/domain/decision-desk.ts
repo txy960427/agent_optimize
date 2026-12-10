@@ -7,6 +7,7 @@ import {
   roleOf,
 } from "../api/realData";
 import { promptSections } from '@agent-optimize/shared/step-reading.mjs';
+import { looksLikeRetrievalCall } from "@agent-optimize/shared/assist-history-action.mjs";
 import {
   decisionNodes,
   deriveDecision,
@@ -473,11 +474,11 @@ export function deskEvidence(nodeId: string, source: DeskSource): DeskEvidenceIt
     return [];
   }
   if (nodeId === "H3") {
-    // H3 左栏改走 deskSelectionBreakdown + Tab；保留空列表兼容旧调用方。
+    // H3 左栏改走选用 Tab；保留空列表兼容旧调用方。
     return [];
   }
-  if (nodeId === "H4") {
-    // H4 左栏改走 deskExecutionBreakdown；保留空列表兼容旧调用方。
+  if (nodeId === "H4" || nodeId === "H1A" || nodeId === "H4E") {
+    // H4 / H1A / H4E 左栏改走专用 breakdown；保留空列表兼容旧调用方。
     return [];
   }
   if (nodeId === "D2") {
@@ -600,12 +601,12 @@ export function deskContrast(nodeId: string, source: DeskSource): DeskContrast |
   if (nodeId === "H1") return null;
   // H2 与 D1 一致：左栏用装配结构条 + 同口径 Tab，不再单独做对照条。
   if (nodeId === "H2") return null;
-  // H3 与 D1 一致：左栏用「本步选用 / 工具目录」Tab，不再单独做对照条。
+  // H3 与 D1 一致：左栏用选用 Tab，不再单独做对照条。
   if (nodeId === "H3") return null;
   // D2 与 D1 一致：左栏摊本步决策原文，右上角「问题与预期」作判据。
   if (nodeId === "D2") return null;
-  // H4 与 H3 一致：左栏按调用摊入参/说明/返回，不再单独做意图vs执行对照条。
-  if (nodeId === "H4") return null;
+  // H4 与选用题一致：左栏按调用摊入参/说明/返回，不再单独做意图vs执行对照条。
+  if (nodeId === "H4" || nodeId === "H1A" || nodeId === "H4E") return null;
   // E1 左栏改走 EnvironmentMaterials（间接线索分区），不再单独做对照条。
   if (nodeId === "E1") return null;
   return null;
@@ -794,13 +795,20 @@ export const decisionMaterialParts: [string, string][] = [
 ];
 
 /**
- * H3 左侧呈现（问题与预期在右栏）：
- * 本步选用（场景 + 调用顺序）| 工具目录 | 技能目录
+ * H3（Skill 选用）左侧：本步 Skill 相关选用 | 技能目录 | Skill 点名工具说明
  */
 export const selectionMaterialParts: [string, string][] = [
   ["selection", "本步选用"],
-  ["tools", "工具目录"],
   ["skills", "技能目录"],
+  ["tools", "Skill 点名工具"],
+];
+
+/**
+ * HT（直连工具选用）左侧：直连选用 | 工具目录
+ */
+export const toolSelectionMaterialParts: [string, string][] = [
+  ["selection", "直连选用"],
+  ["tools", "工具目录"],
 ];
 
 export type DeskSelectionCall = {
@@ -808,6 +816,8 @@ export type DeskSelectionCall = {
   name: string;
   argsText: string;
   sourcePath?: string;
+  /** skill = Skill 本身；skill_tool = Skill 点名工具；direct = 直连工具 */
+  lane?: "skill" | "skill_tool" | "direct";
 };
 
 export type DeskSelectionBreakdown = {
@@ -817,47 +827,159 @@ export type DeskSelectionBreakdown = {
   tools: DeskEvidenceItem[];
 };
 
-/** 按「本步选用 / 工具目录 / 技能目录」切分，供 H3 Tab 使用。 */
+export type PartitionedSelection = {
+  hasSkill: boolean;
+  skillNamedToolLabels: Set<string>;
+  skillCalls: DeskSelectionCall[];
+  directCalls: DeskSelectionCall[];
+  skillCatalog: DeskEvidenceItem[];
+  skillNamedToolCatalog: DeskEvidenceItem[];
+  directToolCatalog: DeskEvidenceItem[];
+};
+
+function emptyCatalogItem(part: string, label: string): DeskEvidenceItem {
+  return {
+    key: `${part}:empty`,
+    part,
+    label,
+    text: EMPTY_INPUT,
+    empty: true,
+  };
+}
+
+/** 从 Skill 正文中匹配目录里的工具名，作为「Skill 点名工具」。 */
+export function skillNamedToolLabels(
+  skills: DeskEvidenceItem[],
+  toolLabels: string[],
+): Set<string> {
+  const named = new Set<string>();
+  if (!skills.length || !toolLabels.length) return named;
+  const corpus = skills.map((item) => `${item.label}\n${item.text}`).join("\n");
+  for (const label of toolLabels) {
+    const name = label.trim();
+    if (name.length < 2) continue;
+    if (corpus.includes(name)) named.add(name);
+  }
+  return named;
+}
+
+/**
+ * 将本步调用与目录拆成 Skill 侧 / 直连侧，供 H3、HT 台子与提示词共用。
+ * 无 Skill 时全部工具调用归直连；有 Skill 时：目录 kind=skill、或名称出现在 Skill 正文中的工具 → Skill 侧。
+ */
+export function partitionSelectionCalls(source: {
+  input: unknown;
+  output: unknown;
+  inputPrefix?: string;
+  outputPrefix?: string;
+}): PartitionedSelection {
+  const inputBreakdown = deskInputBreakdown(source.input, source.inputPrefix ?? "input");
+  const details = callDetails(source.output);
+  const used = new Set(details.map((item) => item.name).filter(Boolean));
+  const catalog = inputBreakdown.tools
+    .filter((item) => !item.empty)
+    .map((item) => ({
+      ...item,
+      usedInStep: used.has(item.label) || !!item.usedInStep,
+    }));
+  const skillCatalog = catalog.filter((item) => item.kind === "skill");
+  const toolCatalog = catalog.filter((item) => item.kind !== "skill");
+  const hasSkill = skillCatalog.length > 0;
+  const named = hasSkill
+    ? skillNamedToolLabels(
+        skillCatalog,
+        toolCatalog.map((item) => item.label),
+      )
+    : new Set<string>();
+  const skillLabelSet = new Set(skillCatalog.map((item) => item.label));
+
+  const skillCalls: DeskSelectionCall[] = [];
+  const directCalls: DeskSelectionCall[] = [];
+  details.forEach((item, index) => {
+    const call: DeskSelectionCall = {
+      key: `call:${index}:${item.name}`,
+      name: item.name,
+      argsText: item.argsText,
+    };
+    if (!hasSkill) {
+      directCalls.push({ ...call, lane: "direct" });
+      return;
+    }
+    if (skillLabelSet.has(item.name)) {
+      skillCalls.push({ ...call, lane: "skill" });
+      return;
+    }
+    if (named.has(item.name)) {
+      skillCalls.push({ ...call, lane: "skill_tool" });
+      return;
+    }
+    directCalls.push({ ...call, lane: "direct" });
+  });
+
+  return {
+    hasSkill,
+    skillNamedToolLabels: named,
+    skillCalls,
+    directCalls,
+    skillCatalog,
+    skillNamedToolCatalog: toolCatalog.filter((item) => named.has(item.label)),
+    directToolCatalog: hasSkill
+      ? toolCatalog.filter((item) => !named.has(item.label))
+      : toolCatalog,
+  };
+}
+
+/** H3：Skill 选用及顺序（含 Skill 点名工具链）。 */
+export function deskSkillSelectionBreakdown(source: {
+  input: unknown;
+  output: unknown;
+  inputPrefix?: string;
+  outputPrefix?: string;
+}): DeskSelectionBreakdown {
+  const part = partitionSelectionCalls(source);
+  const tools = [
+    ...part.skillCatalog,
+    ...part.skillNamedToolCatalog,
+  ];
+  return {
+    scene: part.hasSkill
+      ? "存在 Skill 说明：只核 Skill 选用及其点名工具链"
+      : "未见 Skill 说明：本题不适用，直连工具改到下一题",
+    hasSkill: part.hasSkill,
+    calls: part.skillCalls,
+    tools: tools.length ? tools : [emptyCatalogItem("skills", "技能目录")],
+  };
+}
+
+/** HT：直连工具选用及顺序。 */
+export function deskDirectToolSelectionBreakdown(source: {
+  input: unknown;
+  output: unknown;
+  inputPrefix?: string;
+  outputPrefix?: string;
+}): DeskSelectionBreakdown {
+  const part = partitionSelectionCalls(source);
+  const tools = part.directToolCatalog;
+  return {
+    scene: part.hasSkill
+      ? part.directCalls.length
+        ? "本步另有直连工具调用：只核直连选用与顺序"
+        : "本步无直连工具调用：本题不适用"
+      : "未见 Skill 说明：本步工具选用均按直连核对",
+    hasSkill: part.hasSkill,
+    calls: part.directCalls,
+    tools: tools.length ? tools : [emptyCatalogItem("tools", "工具目录")],
+  };
+}
+
+/** @deprecated 兼容旧调用方；等价于 deskSkillSelectionBreakdown（H3 收窄后）。 */
 export function deskSelectionBreakdown(source: {
   input: unknown;
   output: unknown;
   inputPrefix?: string;
   outputPrefix?: string;
 }): DeskSelectionBreakdown {
-  const inputBreakdown = deskInputBreakdown(source.input, source.inputPrefix ?? "input");
-  const details = callDetails(source.output);
-  const used = new Set(details.map((item) => item.name).filter(Boolean));
-  const skills = inputBreakdown.tools.filter((item) => !item.empty && item.kind === "skill");
-  const hasSkill = skills.length > 0;
-  const tools = inputBreakdown.tools
-    .filter((item) => !item.empty)
-    .map((item) => ({
-      ...item,
-      usedInStep: used.has(item.label) || !!item.usedInStep,
-    }));
-  const toolItems: DeskEvidenceItem[] = tools.length
-    ? tools
-    : [
-        {
-          key: "tools:empty",
-          part: "tools",
-          label: "工具目录",
-          text: EMPTY_INPUT,
-          empty: true,
-        },
-      ];
-  return {
-    scene: hasSkill
-      ? "存在 Skill 说明，优先按 Skill 约束选用核对"
-      : "未见 Skill 说明，按直连工具选用核对",
-    hasSkill,
-    calls: details.map((item, index) => ({
-      key: `call:${index}:${item.name}`,
-      name: item.name,
-      argsText: item.argsText,
-    })),
-    tools: toolItems,
-  };
+  return deskSkillSelectionBreakdown(source);
 }
 
 export type DeskDecisionCallDetail = {
@@ -1176,6 +1298,114 @@ export function deskHistoryBreakdown(
     history: historyGroupItems(messages, "history", "会话历史"),
     knowledge: historyGroupItems(messages, "knowledge", "记忆与外部知识"),
     taskState,
+  };
+}
+
+export type DeskHistoryActionCall = {
+  key: string;
+  name: string;
+  argsText: string;
+  result: DeskEvidenceItem | null;
+  status: DeskExecutionCall["status"];
+  retrievalLike: boolean;
+};
+
+export type DeskHistoryActionBreakdown = {
+  summary: string;
+  calls: DeskHistoryActionCall[];
+  results: DeskEvidenceItem[];
+  historyEmpty: boolean;
+  historySide: DeskHistoryBreakdown;
+};
+
+function historyActionSummary(
+  calls: DeskHistoryActionCall[],
+  historyEmpty: boolean,
+): string {
+  const retrieval = calls.filter((call) => call.retrievalLike);
+  if (!calls.length) return "本步未见可核对的调用列表";
+  if (retrieval.length) {
+    return `${calls.length} 次调用 · 其中 ${retrieval.length} 次像取回/检索`;
+  }
+  return `${calls.length} 次调用 · 未见取回类名称`;
+}
+
+/** H1A：取回类调用 + 历史三块是否仍空的旁证。 */
+export function deskHistoryActionBreakdown(source: {
+  input: unknown;
+  output: unknown;
+  inputPrefix?: string;
+  outputPrefix?: string;
+  stepResults?: { id: string; name: string; text: string }[];
+}): DeskHistoryActionBreakdown {
+  const execution = deskExecutionBreakdown(source);
+  const historySide = deskHistoryBreakdown(source.input, source.inputPrefix ?? "input");
+  const historyEmpty = [...historySide.history, ...historySide.knowledge, ...historySide.taskState].every(
+    (item) => item.empty,
+  );
+  const calls: DeskHistoryActionCall[] = execution.calls.map((call) => ({
+    key: call.key,
+    name: call.name,
+    argsText: call.argsText,
+    result: call.result,
+    status: call.status,
+    retrievalLike: looksLikeRetrievalCall(call.name),
+  }));
+  return {
+    summary: historyActionSummary(calls, historyEmpty),
+    calls,
+    results: execution.orphanResults,
+    historyEmpty,
+    historySide,
+  };
+}
+
+export type DeskToolRuntimeBreakdown = {
+  summary: string;
+  priorReason: string;
+  calls: DeskExecutionCall[];
+  environmentClues: DeskEnvironmentClue[];
+};
+
+function toolRuntimeSummary(
+  calls: DeskExecutionCall[],
+  clues: DeskEnvironmentClue[],
+  priorReason: string,
+): string {
+  const parts: string[] = [];
+  if (priorReason) parts.push("已带上游工具侧理由");
+  if (calls.length) parts.push(`${calls.length} 条未成功返回的配对调用`);
+  else parts.push("未见配对失败调用");
+  if (clues.length) parts.push(`${clues.length} 条运行/错误线索`);
+  return parts.join(" · ");
+}
+
+/** H4E：工具侧否后的失败配对 + 环境线索子集 + 上游 H4 理由。 */
+export function deskToolRuntimeBreakdown(
+  source: {
+    input: unknown;
+    output: unknown;
+    inputPrefix?: string;
+    outputPrefix?: string;
+    stepResults?: { id: string; name: string; text: string }[];
+    stepObservations?: EnvObservation[];
+    traceObservations?: EnvObservation[];
+  },
+  priorReason = "",
+): DeskToolRuntimeBreakdown {
+  const execution = deskExecutionBreakdown(source);
+  const failedCalls = execution.calls.filter((call) => call.status !== "returned");
+  const env = deskEnvironmentBreakdown({
+    stepObservations: source.stepObservations,
+    traceObservations: source.traceObservations,
+  });
+  const environmentClues = [...env.alerts, ...env.failureHints];
+  const reason = priorReason.trim();
+  return {
+    summary: toolRuntimeSummary(failedCalls, environmentClues, reason),
+    priorReason: reason,
+    calls: failedCalls.length ? failedCalls : execution.calls,
+    environmentClues,
   };
 }
 
@@ -1624,9 +1854,6 @@ export function deskSubmitError(input: {
     return null;
   }
   if (!input.answer) return "先选择判断结果。";
-  if (input.nodeId === "H3" && input.answer === "no" && !input.selectionFault) {
-    return "请选择：Skill 约束选用问题，还是直连工具源内容问题。";
-  }
   return null;
 }
 

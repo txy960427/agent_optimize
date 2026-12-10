@@ -112,20 +112,20 @@ for (const [nodeId, name] of nodes) {
   });
 }
 
-test("H3 有明确来源才允许 no；说明正确仍选错用 unknown + askUser 暂停", async () => {
-  for (const [decision, fault, askUser] of [
-    ["no", "skill", null], ["no", "tool", null],
-    ["unknown", null, "说明正确，请回查输入与模型决策。"],
+test("H3 否归 Skill；selectionFault 恒为 null；说明正确仍选错用 unknown + askUser 暂停", async () => {
+  for (const [decision, askUser] of [
+    ["no", null],
+    ["unknown", "说明正确，请回查输入与模型决策。"],
   ]) {
     const judged = await service.judgeSelectionInput({
       config, ...context, materials: {},
       chat: async () => ({ mock: false, text: JSON.stringify({
-        decision, selectionFault: fault, askUser, reason: "区分来源说明与模型选用",
+        decision, selectionFault: "skill", askUser, reason: "区分来源说明与模型选用",
       }) }),
     });
     assert.equal(judged.ok, true);
     assert.equal(judged.value.decision, decision);
-    assert.equal(judged.value.selectionFault, fault);
+    assert.equal(judged.value.selectionFault, null);
     assert.equal(judged.value.askUser, askUser);
   }
 });

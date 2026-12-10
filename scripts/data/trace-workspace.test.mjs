@@ -111,15 +111,22 @@ try {
     const before = deriveDecision(inv.verdicts, {}, "H4");
     assert.deepEqual(before.path, []);
     assert.equal(before.current, "H4");
-    const after = deriveDecision(inv.verdicts, { H4: "no" }, "H4");
+    const after = deriveDecision(
+      inv.verdicts,
+      { H4: "no", H4E: "yes" },
+      "H4",
+    );
     assert.equal(after.candidate, "tool");
-    assert.deepEqual(after.path, [{ id: "H4", answer: "no" }]);
+    assert.deepEqual(after.path, [
+      { id: "H4", answer: "no" },
+      { id: "H4E", answer: "yes" },
+    ]);
     assert(
       stepToolEvidence(trace, inv).every((record) =>
         step.ids.includes(record.id),
       ),
     );
-    inv.answers = { H4: "no" };
+    inv.answers = { H4: "no", H4E: "yes" };
     assert.deepEqual(keepAnswersBefore(inv, "H4").answers, {});
   });
 } finally {

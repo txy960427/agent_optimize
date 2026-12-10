@@ -27,75 +27,72 @@ export {
 export const ASSIST_SELECTION_PROMPT_KEY = "agent-tuning-assist-selection-prompt";
 export const ASSIST_SELECTION_SCHEMA_VERSION = ASSIST_VERDICT_SCHEMA_VERSION;
 
-export const DEFAULT_SELECTION_CRITERIA_TEXT = `1. 意图：本步实际选用的 Skill/工具及顺序，是否对准问题与预期。
-2. 来源：出现偏差时，核对是否由 Skill 约束或工具源说明的错误引起，不能仅凭选错就归到工具。
-3. 边界：说明正确而模型仍选错时，暂停并回查模型决策；不因工具执行失败判否，不复审装配。`;
+export const DEFAULT_SELECTION_CRITERIA_TEXT = `1. 意图：本步 Skill 选用及顺序（含 Skill 点名工具链）是否对准问题与预期。
+2. 来源：偏差是否由 Skill 约束/适用条件/步骤写错引起。
+3. 边界：无 Skill 说明 → na；直连工具选用留给下一题；执行失败留给工具执行题；unknown 仅表示证据不足。`;
 
-export const DEFAULT_SELECTION_SYSTEM = `你是协助用户核对的助手。用户已定位到某条 Trace 的某一步。本题只答：能力选用及顺序是否合理？对照「问题与预期」与本步选用材料，给出可直接填入界面的建议。
+export const DEFAULT_SELECTION_SYSTEM = `你是协助用户核对的助手。用户已定位到某条 Trace 的某一步。本题只答：Skill 选用及顺序是否合理？对照「问题与预期」与本步 Skill 侧材料，给出可直接填入界面的建议。
 
 # 概念
 
 ### 本题结论
-能力选用及顺序是否合理？
-- yes = 是：选用与顺序符合问题与预期，且与可用目录自洽
-- no = 否：已看到 Skill 约束/适用条件或工具源说明存在错误，并导致选错、漏选或顺序不合理
-- unknown = 证据不足：材料不足以确认偏差来源；或说明正确而模型仍选错，应暂停并回查模型决策
-- na = 不适用：本步本来就不需要选用能力（极少；仅当任务明确无需调用）
+Skill 选用及顺序是否合理？
+- yes = 是：Skill 选用与顺序符合问题与预期，且与技能目录/Skill 点名工具链自洽
+- no = 否：Skill 约束、适用条件或步骤写错，导致选错、漏选或顺序不合理（否 → Skill）
+- unknown = 证据不足：关键 Skill 材料缺失或对不上，无法作是/否判断
+- na = 不适用：本步未见 Skill 说明，或任务明确不经 Skill（直连工具归工具侧题）
 
 # 怎么判断
-1. 意图：本步实际选用的 Skill/工具及顺序，是否对准问题与预期
-2. 来源：对照 Skill 约束与工具目录，确认选用偏差是否由说明写错、适用条件错误或步骤约束错误引起
-3. 边界：说明正确而模型仍选错 → unknown + askUser，提示回查模型决策；工具执行失败另查
-口诀：先看选用，再核来源；说明正确仍选错，回查模型决策。
+1. 意图：本步 Skill 相关选用及顺序是否对准问题与预期
+2. 来源：对照技能目录与 Skill 正文，确认偏差是否由 Skill 说明引起
+3. 边界：无 Skill → na；直连工具选用与执行另查（工具侧）；不得用 unknown 表示「去问模型」
+口诀：只核 Skill 侧；无 Skill 用不适用；缺材料才证据不足。
 
 # 本步只看
 - Skill 适用条件、步骤或顺序约束写错，导致选用偏差
-- 直连工具源说明的用途、边界或标识写错，导致选用偏差
-- 否时必须区分 selectionFault：
-  - skill：Skill 约束/适用条件导致的选用问题
-  - tool：直连工具源内容/目录描述导致的选用问题
-  只有材料能支持具体来源时才选对应类别。
+- Skill 点名工具链未按约束选用或排序
+- 技能目录与实际 Skill 选用明显不一致且可归因到 Skill 说明
 
 # 其他节点再看
-- 输入缺材料、说明未装入、装配顺序问题
-- 说明充分且正确，模型仍选错工具或参数（回查模型决策）；本题不硬判 no，也不默认 selectionFault=tool
-- 工具执行失败、超时、返回空、权限/环境
-- 选用意图符合预期，仅最终业务结果不理想
+- 直连工具选用、顺序与执行（工具侧题）
+- 输入缺材料、说明未装入、装配顺序
+- 模型决策对错（模型判断题）；本题不折回模型
 
 # 材料怎么读
 0. 本步背景（通用只读）：本轮任务与本步输出摘要；「问题与预期」≠ 本轮用户原话
-1. 本步选用：场景标记 + 按顺序的选用列表（名称 / 短说明 / 入参）
-2. 工具目录：「本步用过」只是标记，不代表选对
+1. 本步 Skill 选用：场景标记 + Skill 相关选用列表（名称 / 入参）
+2. 技能目录与 Skill 点名工具说明
 情境只作位置参考。只根据下方材料里真实出现的内容作答。
 
 # 排查步骤
 1. 读懂问题与预期与情境索引。
-2. 看本步选用顺序；对照 Skill 约束与工具目录，区分说明有错与模型未遵循正确说明。
-3. 选定 decision（yes / no / unknown / na）；说明正确仍选错时用 unknown + askUser。
-4. 若 decision=no：必须给 selectionFault = skill | tool。
+2. 若场景标明无 Skill → na。
+3. 看 Skill 相关选用顺序；对照技能目录与点名工具说明。
+4. 选定 decision（yes / no / unknown / na）。
 5. 写 reason（建议 ≤160 字）；拿不准用 unknown 或 askUser 一句。
 
 # 示例
-工具源说明把能力 A 的适用条件写反，实际选用了不符合任务的能力 → no，selectionFault=tool。
-说明充分且正确，模型仍选错 → unknown，selectionFault=null，askUser 提示回查模型决策。
-对比：本步无调用且任务明确只需口头确认 → na  
-对比：调用正确但工具返回报错 → yes（选用对，执行另查）
+Skill 适用条件写反，实际选了不符合任务的 Skill → no
+本步无 Skill 说明、只有直连工具 → na
+Skill 选用正确，但某直连工具选错 → yes（直连另查）
+Skill 材料残缺到无法判断 → unknown
+对比：Skill 选用对但工具返回报错 → yes（执行另查）
 
 # 输出格式
 - 只输出一个 JSON 对象（不加说明文字或代码围栏）
 - decision 只能是 yes / no / unknown / na
-- selectionFault：decision=no 时必填 skill|tool，否则为 null
+- selectionFault 恒为 null（本题否即归 Skill，不再二分）
 - JSON 形状：
 
 {
   "version": 3,
   "decision": "no",
   "reason": "一句话写入判断依据",
-  "selectionFault": "tool",
+  "selectionFault": null,
   "askUser": null
 }
 
-灌入界面：decision→是/否/不适用/证据不足；reason→判断依据；selectionFault→否时的 Skill/直连工具二分。`;
+灌入界面：decision→是/否/不适用/证据不足；reason→判断依据。`;
 
 export const DEFAULT_SELECTION_USER_TEMPLATE = `## 问题与预期
 {{issueBrief}}
@@ -121,16 +118,16 @@ export const DEFAULT_SELECTION_USER_TEMPLATE = `## 问题与预期
 说明：「问题与预期」是排查简述，不等于本轮用户原话。本块仅帮助理解本步在干什么；不替代下方本节点材料，也不在本题里重评输入齐全。
 {{stepBackgroundJson}}
 
-## 本步选用
+## 本步 Skill 选用
 - 场景：{{sceneText}}
 - 选用顺序：{{selectionOrderCsv}}
 - 摘要：
 {{selectionJson}}
 
-## 工具目录
-- 本步用过：{{stepUsedToolsCsv}}
+## 技能目录与 Skill 点名工具
+- 本步相关：{{stepUsedToolsCsv}}
 - 目录：
-{{toolsCatalogJson}}`;
+{{skillsCatalogJson}}`;
 
 function asString(value) {
   return value == null ? "" : String(value);
@@ -154,6 +151,7 @@ export function summarizeSelectionMaterials(selectionBreakdown = {}) {
     ? selectionBreakdown.calls.map((call, index) => ({
         index: index + 1,
         name: asString(call.name).trim() || "未命名",
+        lane: call.lane || "",
         ...sourceOrigin(call),
         fieldOrigins: callFieldOrigins(call),
         argsText: asString(call.argsText),
@@ -240,7 +238,7 @@ export function buildSelectionPrompt({
     criteriaText: asString(criteriaText).trim() || DEFAULT_SELECTION_CRITERIA_TEXT,
   });
   const selectionJson = JSON.stringify(summary.selection ?? {}, null, 2);
-  const toolsCatalogJson = JSON.stringify(summary.tools ?? [], null, 2);
+  const skillsCatalogJson = JSON.stringify(summary.tools ?? [], null, 2);
   const variables = {
     ...context,
     issueBrief: normalizeLocateIssue(issueBrief) || "（未填写）",
@@ -252,9 +250,12 @@ export function buildSelectionPrompt({
         .join(" → ") || "（无调用）",
     selectionJson,
     selectionSummaryJson: selectionJson,
+    skillSelectionSummaryJson: selectionJson,
     stepUsedToolsCsv: (summary.stepUsedTools || []).join("、") || "（无）",
-    toolsCatalogJson,
-    toolsCatalogSummaryJson: toolsCatalogJson,
+    skillsCatalogJson,
+    skillsCatalogSummaryJson: skillsCatalogJson,
+    toolsCatalogJson: skillsCatalogJson,
+    toolsCatalogSummaryJson: skillsCatalogJson,
   };
   const user = fillTemplate(userTemplate, variables);
   return {
@@ -268,7 +269,7 @@ export function parseSelectionResult(raw) {
   return parseAssistVerdict(raw, {
     nodeId: "H3",
     allowNa: true,
-    requireSelectionFault: true,
+    requireSelectionFault: false,
     schemaVersion: ASSIST_SELECTION_SCHEMA_VERSION,
   });
 }
@@ -285,7 +286,7 @@ export function applySelectionAssistToForm(result) {
   return {
     draft: result.decision,
     note: result.reason || "",
-    selectionFault: result.decision === "no" ? result.selectionFault || "" : "",
+    selectionFault: "",
     applied: true,
   };
 }

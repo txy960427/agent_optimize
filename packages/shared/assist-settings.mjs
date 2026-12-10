@@ -2,9 +2,11 @@ import * as locate from "./assist-locate-trace.mjs";
 import * as step from "./assist-locate-step.mjs";
 import * as gate from "./assist-gate.mjs";
 import * as history from "./assist-history.mjs";
+import * as historyAction from "./assist-history-action.mjs";
 import * as assembly from "./assist-assembly.mjs";
 import * as selection from "./assist-selection.mjs";
 import * as execution from "./assist-execution.mjs";
+import * as toolRuntime from "./assist-tool-runtime.mjs";
 import * as decision from "./assist-decision.mjs";
 import * as environment from "./assist-environment.mjs";
 import { assistTemplateVariables } from "./assist-template.mjs";
@@ -44,14 +46,21 @@ const aliases = {
     "toolsCatalogSummaryJson",
   ],
   H1: ["historySummaryJson", "knowledgeSummaryJson", "taskStateSummaryJson"],
+  H1A: ["retrievalCallsJson", "historySideJson", "historyEmpty"],
   H2: [
     "taskFeedbackSummaryJson",
     "rulesSummary",
     "historyRelatedSummaryJson",
     "toolsCatalogSummaryJson",
   ],
-  H3: ["selectionSummaryJson", "toolsCatalogSummaryJson"],
+  H3: [
+    "selectionSummaryJson",
+    "skillSelectionSummaryJson",
+    "skillsCatalogSummaryJson",
+    "toolsCatalogSummaryJson",
+  ],
   H4: [],
+  H4E: ["priorReason", "failureCluesJson", "environmentCluesJson"],
   D2: ["decisionSummaryJson", "toolsCatalogSummaryJson"],
   E1: ["environmentSummaryJson"],
   "locate-trace": ["symptom", "expected"],
@@ -62,9 +71,11 @@ const entries = [
   ["locate-step", "Trace → 关键步骤", step, "LOCATE_STEP"],
   ["D1", "模型输入", gate, "GATE"],
   ["H1", "历史信息取回", history, "HISTORY"],
+  ["H1A", "历史取回发起", historyAction, "HISTORY_ACTION"],
   ["H2", "Prompt 装配", assembly, "ASSEMBLY"],
-  ["H3", "能力选用", selection, "SELECTION"],
-  ["H4", "工具执行", execution, "EXECUTION"],
+  ["H3", "Skill 选用", selection, "SELECTION"],
+  ["H4", "工具侧", execution, "EXECUTION"],
+  ["H4E", "工具运行条件", toolRuntime, "TOOL_RUNTIME"],
   ["E1", "运行条件", environment, "ENVIRONMENT"],
   ["D2", "模型判断", decision, "DECISION"],
 ];
@@ -176,6 +187,19 @@ export function defaultAssistSettings(base = {}) {
 }
 export function migrateAssistSettings(value) {
   let input = structuredClone(value);
+  // 补齐新增能力节点、去掉已下线节点（如短暂存在的 HT）。
+  if (input?.nodes && typeof input.nodes === "object") {
+    const defaults = defaultAssistSettings(input.global ?? {});
+    const allowed = new Set(ASSIST_CAPABILITIES.map((c) => c.id));
+    for (const id of Object.keys(input.nodes)) {
+      if (!allowed.has(id)) delete input.nodes[id];
+    }
+    for (const c of ASSIST_CAPABILITIES) {
+      if (!input.nodes[c.id]) {
+        input.nodes[c.id] = structuredClone(defaults.nodes[c.id]);
+      }
+    }
+  }
   if (input?.version === 1) {
     const next = defaultAssistSettings(input.global);
     next.version = 2;
@@ -289,7 +313,7 @@ export function validateAssistSettings(settings) {
       .sort()
       .join()
   )
-    invalid("nodes", "需要完整的 9 项能力");
+    invalid("nodes", `需要完整的 ${ASSIST_CAPABILITIES.length} 项能力`);
   for (const c of ASSIST_CAPABILITIES) {
     const n = settings.nodes[c.id],
       defaults = d.nodes[c.id];
@@ -364,13 +388,23 @@ export function assistVariableDescription(name) {
     assemblyStructureJson:
       "装配节点：实际消息顺序、角色和来源，材料分类及可用装配规范",
     specStatus: "装配节点：从材料或本节点配置读取的装配规范状态",
-    sceneText: "能力选用节点：根据本步实际输入有无 Skill 说明生成的场景说明",
-    selectionOrderCsv: "能力选用节点：本步模型调用记录中的能力名称及顺序",
-    selectionJson: "能力选用节点：本步实际选用名称、顺序和调用参数",
+    sceneText: "Skill 选用节点：根据本步实际输入生成的场景说明",
+    selectionOrderCsv: "Skill 选用节点：本步相关调用名称及顺序",
+    selectionJson: "Skill 选用节点：本步相关选用名称、顺序和调用参数",
+    skillsCatalogJson: "Skill 选用节点：技能目录与 Skill 点名工具说明",
+    skillsCatalogSummaryJson: "旧别名：与 skillsCatalogJson 相同",
+    skillSelectionSummaryJson: "Skill 选用节点：与 selectionJson 相同",
     executionSummary: "执行节点：已配对调用及未配对返回的数量和状态摘要",
     executionCallsJson:
       "执行节点：每个调用的参数、能力说明、完整约束、已配对返回与状态",
     orphanResultsJson: "执行节点：无法确认属于哪个调用的返回记录及其来源",
+    retrievalCallsJson:
+      "历史取回发起节点：本步及同轮相关调用名称、入参摘要与相关返回",
+    historySideJson: "历史取回发起节点：历史三块是否仍空等结果旁证",
+    historyEmpty: "历史取回发起节点：历史材料是否仍空（旁证，不能单凭判否）",
+    priorReason: "工具运行条件节点：上游工具侧判定理由",
+    failureCluesJson: "工具运行条件节点：配对调用的返回/报错线索",
+    environmentCluesJson: "工具运行条件节点：同 Trace 运行/错误线索子集",
     environmentJson:
       "运行条件节点：本步／同 Trace 的异常及失败线索，保留范围、级别与来源",
     decisionJson:
@@ -387,7 +421,7 @@ export function assistVariableDescription(name) {
     knowledgeSummaryJson:
       "旧别名：与 knowledgeJson 相同，来自实际记忆／检索内容",
     taskStateSummaryJson: "旧别名：与 taskStateJson 相同，来自实际任务状态",
-    selectionSummaryJson: "旧别名：与 selectionJson 相同，来自本步能力选用记录",
+    selectionSummaryJson: "旧别名：与 selectionJson 相同，来自本步选用记录",
     environmentSummaryJson:
       "旧别名：与 environmentJson 相同，来自实际运行条件线索",
     decisionSummaryJson: "旧别名：与 decisionJson 相同，来自本步模型决策材料",

@@ -313,6 +313,15 @@ export function AssistNodeEditor({
             );
           })}
         </nav>
+        {nodeId === "H3" &&
+        /回查模型|selectionFault\s*=\s*tool|否时必须区分 selectionFault/.test(
+          `${node.intro}\n${node.sections.map((s) => s.text).join("\n")}`,
+        ) ? (
+          <p className="ai-node-migrate-hint" role="status">
+            本题只管 Skill 选用；直连工具选用与执行在 H4。自定义文案仍含旧「回查模型
+            / selectionFault」规则时请更新，或恢复默认后再改。
+          </p>
+        ) : null}
         <div className="ai-common-meta">
           <span>
             <b>{file.message}</b>

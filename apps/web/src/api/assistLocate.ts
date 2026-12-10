@@ -32,6 +32,14 @@ import type {
   HistoryMaterialsSummary,
 } from "@agent-optimize/shared/assist-history.mjs";
 import type {
+  HistoryActionAssistResult,
+  HistoryActionMaterialsSummary,
+} from "@agent-optimize/shared/assist-history-action.mjs";
+import type {
+  ToolRuntimeAssistResult,
+  ToolRuntimeMaterialsSummary,
+} from "@agent-optimize/shared/assist-tool-runtime.mjs";
+import type {
   EnvironmentAssistResult,
   EnvironmentMaterialsSummary,
 } from "@agent-optimize/shared/assist-environment.mjs";
@@ -656,6 +664,180 @@ export async function judgeHistoryInput(input: {
   };
 }
 
+export type JudgeHistoryActionResponse =
+  | {
+      ok: true;
+      mode: string;
+      model: string;
+      result: HistoryActionAssistResult;
+      raw: string;
+      prompt?: AssistPromptPayload;
+      citationContext?: CitationContext;
+    }
+  | { ok: false; code?: string; error: string; raw?: string };
+
+export async function judgeHistoryActionInput(input: {
+  issueBrief: string;
+  sessionId?: string;
+  traceId: string;
+  stepLabel?: string;
+  stepIndex?: string | number;
+  stepCount?: string | number;
+  observationName?: string;
+  traceStepsJson?: unknown;
+  sessionNeighborsJson?: unknown;
+  cascadePriorJson?: unknown;
+  criteriaText?: string;
+  materials: HistoryActionMaterialsSummary;
+  historyActionBreakdown?: Record<string, unknown>;
+  sourceContext?: Record<string, unknown>;
+  promptOverride?: { system: string; userTemplate: string };
+  configRevision?: string;
+  signal?: AbortSignal;
+}): Promise<JudgeHistoryActionResponse> {
+  const requestId =
+    globalThis.crypto?.randomUUID?.() ??
+    `assist-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const response = await assistRequestFetch(
+    apiUrl("/api/assist/judge-history-action?" + sourceQuery()),
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        requestId,
+        configRevision: input.configRevision,
+        issueBrief: input.issueBrief,
+        sessionId: input.sessionId,
+        traceId: input.traceId,
+        stepLabel: input.stepLabel,
+        stepIndex: input.stepIndex,
+        stepCount: input.stepCount,
+        observationName: input.observationName,
+        traceStepsJson: input.traceStepsJson,
+        sessionNeighborsJson: input.sessionNeighborsJson,
+        cascadePriorJson: input.cascadePriorJson,
+        criteriaText: input.criteriaText,
+        materials: input.materials,
+        historyActionBreakdown: input.historyActionBreakdown,
+        sourceContext: input.sourceContext,
+        promptOverride: input.promptOverride,
+        ...Object.fromEntries(new URLSearchParams(sourceQuery())),
+      }),
+      signal: input.signal,
+    },
+  );
+  const data = await response.json().catch(() => ({}));
+  if (data.citationContext && data.citationContext.requestId !== requestId)
+    return { ok: false, error: "引用结果与本次请求不一致，请重新判断。" };
+  if (!response.ok || data.ok === false) {
+    return {
+      ok: false,
+      code: data.code,
+      error: String(data.error ?? "辅助判断失败"),
+      ...(typeof data.raw === "string" ? { raw: data.raw } : {}),
+    };
+  }
+  return {
+    ok: true,
+    mode: String(data.mode ?? ""),
+    model: String(data.model ?? ""),
+    citationContext: data.citationContext as CitationContext | undefined,
+    result: data.result as HistoryActionAssistResult,
+    prompt: readAssistPrompt(data),
+    raw:
+      typeof data.raw === "string"
+        ? data.raw
+        : JSON.stringify(data.result ?? {}, null, 2),
+  };
+}
+
+export type JudgeToolRuntimeResponse =
+  | {
+      ok: true;
+      mode: string;
+      model: string;
+      result: ToolRuntimeAssistResult;
+      raw: string;
+      prompt?: AssistPromptPayload;
+      citationContext?: CitationContext;
+    }
+  | { ok: false; code?: string; error: string; raw?: string };
+
+export async function judgeToolRuntimeInput(input: {
+  issueBrief: string;
+  sessionId?: string;
+  traceId: string;
+  stepLabel?: string;
+  stepIndex?: string | number;
+  stepCount?: string | number;
+  observationName?: string;
+  traceStepsJson?: unknown;
+  sessionNeighborsJson?: unknown;
+  cascadePriorJson?: unknown;
+  criteriaText?: string;
+  materials: ToolRuntimeMaterialsSummary;
+  toolRuntimeBreakdown?: Record<string, unknown>;
+  sourceContext?: Record<string, unknown>;
+  promptOverride?: { system: string; userTemplate: string };
+  configRevision?: string;
+  signal?: AbortSignal;
+}): Promise<JudgeToolRuntimeResponse> {
+  const requestId =
+    globalThis.crypto?.randomUUID?.() ??
+    `assist-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const response = await assistRequestFetch(
+    apiUrl("/api/assist/judge-tool-runtime?" + sourceQuery()),
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        requestId,
+        configRevision: input.configRevision,
+        issueBrief: input.issueBrief,
+        sessionId: input.sessionId,
+        traceId: input.traceId,
+        stepLabel: input.stepLabel,
+        stepIndex: input.stepIndex,
+        stepCount: input.stepCount,
+        observationName: input.observationName,
+        traceStepsJson: input.traceStepsJson,
+        sessionNeighborsJson: input.sessionNeighborsJson,
+        cascadePriorJson: input.cascadePriorJson,
+        criteriaText: input.criteriaText,
+        materials: input.materials,
+        toolRuntimeBreakdown: input.toolRuntimeBreakdown,
+        sourceContext: input.sourceContext,
+        promptOverride: input.promptOverride,
+        ...Object.fromEntries(new URLSearchParams(sourceQuery())),
+      }),
+      signal: input.signal,
+    },
+  );
+  const data = await response.json().catch(() => ({}));
+  if (data.citationContext && data.citationContext.requestId !== requestId)
+    return { ok: false, error: "引用结果与本次请求不一致，请重新判断。" };
+  if (!response.ok || data.ok === false) {
+    return {
+      ok: false,
+      code: data.code,
+      error: String(data.error ?? "辅助判断失败"),
+      ...(typeof data.raw === "string" ? { raw: data.raw } : {}),
+    };
+  }
+  return {
+    ok: true,
+    mode: String(data.mode ?? ""),
+    model: String(data.model ?? ""),
+    citationContext: data.citationContext as CitationContext | undefined,
+    result: data.result as ToolRuntimeAssistResult,
+    prompt: readAssistPrompt(data),
+    raw:
+      typeof data.raw === "string"
+        ? data.raw
+        : JSON.stringify(data.result ?? {}, null, 2),
+  };
+}
+
 export type JudgeEnvironmentResponse =
   | {
       ok: true;
@@ -749,6 +931,10 @@ export type {
   ExecutionMaterialsSummary,
   HistoryAssistResult,
   HistoryMaterialsSummary,
+  HistoryActionAssistResult,
+  HistoryActionMaterialsSummary,
+  ToolRuntimeAssistResult,
+  ToolRuntimeMaterialsSummary,
   EnvironmentAssistResult,
   EnvironmentMaterialsSummary,
 };

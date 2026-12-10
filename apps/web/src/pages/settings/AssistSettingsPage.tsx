@@ -32,9 +32,11 @@ const legacyKeys: Record<string, string> = {
   "locate-step": "agent-tuning-assist-locate-step-prompt",
   D1: "agent-tuning-assist-gate-prompt",
   H1: "agent-tuning-assist-history-prompt",
+  H1A: "agent-tuning-assist-history-action-prompt",
   H2: "agent-tuning-assist-assembly-prompt",
   H3: "agent-tuning-assist-selection-prompt",
   H4: "agent-tuning-assist-execution-prompt",
+  H4E: "agent-tuning-assist-tool-runtime-prompt",
   E1: "agent-tuning-assist-environment-prompt",
   D2: "agent-tuning-assist-decision-prompt",
 };

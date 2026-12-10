@@ -118,9 +118,11 @@ const routeNodes: Record<string, string> = {
   "locate-step": "locate-step",
   "judge-gate": "D1",
   "judge-history": "H1",
+  "judge-history-action": "H1A",
   "judge-assembly": "H2",
   "judge-selection": "H3",
   "judge-execution": "H4",
+  "judge-tool-runtime": "H4E",
   "judge-environment": "E1",
   "judge-decision": "D2",
 };

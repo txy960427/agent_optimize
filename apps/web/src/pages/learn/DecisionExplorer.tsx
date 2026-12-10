@@ -29,6 +29,7 @@ import {
   Pause,
   Play,
   RotateCcw,
+  Search,
   ShieldCheck,
   Wrench,
 } from "lucide-react";
@@ -49,9 +50,11 @@ import { usePlaybackVisibility, useReducedMotionPreference } from "../../compone
 const questionIcons: Record<string, typeof BrainCircuit> = {
   D1: FileText,
   H1: Database,
+  H1A: Search,
   H2: FileText,
   H3: Layers3,
   H4: Wrench,
+  H4E: ShieldCheck,
   D2: BrainCircuit,
   E1: ShieldCheck,
 };
@@ -68,71 +71,123 @@ const positions: Record<
   string,
   { x: number; y: number; w: number; h: number }
 > = {
-  D1: { x: 250, y: 8, w: 250, h: 78 },
-  H1: { x: 12, y: 148, w: 236, h: 72 },
-  H2: { x: 12, y: 272, w: 236, h: 72 },
-  H3: { x: 12, y: 396, w: 236, h: 72 },
-  H4: { x: 12, y: 520, w: 236, h: 72 },
-  // 候选对象统一相对判断题偏下偏左，与 environment / model 同口径
-  memory: { x: 320, y: 198, w: 148, h: 52 },
-  prompt: { x: 320, y: 322, w: 148, h: 52 },
-  skill: { x: 320, y: 446, w: 148, h: 52 },
-  tool: { x: 320, y: 570, w: 148, h: 52 },
-  E1: { x: 560, y: 148, w: 220, h: 72 },
-  D2: { x: 560, y: 272, w: 220, h: 72 },
-  model: { x: 550, y: 430, w: 200, h: 58 },
-  // E1「否」落右侧偏下；两行短标题后收窄并左移
-  environment: { x: 810, y: 230, w: 148, h: 64 },
-  architecture: { x: 490, y: 668, w: 240, h: 58 },
+  // 严格按参考图：左 Harness 一组（主链|分流|候选），大空隙，右环境/模型一组
+  // 左候选右缘约 620，右栏从 820 起，中间只走跨栏回边
+  D1: { x: 380, y: 0, w: 240, h: 70 },
+
+  H1: { x: 24, y: 130, w: 200, h: 62 },
+  H1A: { x: 310, y: 130, w: 200, h: 62 },
+  memory: { x: 600, y: 136, w: 118, h: 48 },
+  E1: { x: 780, y: 130, w: 180, h: 62 },
+  // 下移，便于 7→环境自然上行；标题三行（含副标题）
+  environment: { x: 1000, y: 210, w: 128, h: 72 },
+
+  H2: { x: 24, y: 270, w: 200, h: 62 },
+  prompt: { x: 300, y: 276, w: 118, h: 48 },
+  D2: { x: 780, y: 270, w: 210, h: 62 },
+  // 模型挂在 9 正下方，拉长 9→模型
+  model: { x: 820, y: 420, w: 130, h: 48 },
+
+  H3: { x: 24, y: 410, w: 200, h: 62 },
+  skill: { x: 300, y: 416, w: 110, h: 48 },
+
+  H4: { x: 24, y: 550, w: 200, h: 62 },
+  H4E: { x: 300, y: 550, w: 200, h: 62 },
+  tool: { x: 580, y: 556, w: 140, h: 48 },
+
+  architecture: { x: 24, y: 680, w: 200, h: 48 },
+};
+/** 跨栏专用竖轨（互不共用，左右错开） */
+const RAIL = {
+  toD2: 700, // 3→9 横穿后的落点（进 9 顶）
+  // 参考图：9→6 走左右栏间隔，在 5 与 6 之间折向 6
+  verify: 680,
+  toEnv: 980, // 7→环境
 };
 // Conditions come from the same domain rules as the real workbench.
 // Only connection ports belong to this diagram's presentation.
-// H3 否有双出口：Skill（decisionBranches.no）与工具（selectionFault=tool）。
-const pairs: [string, string, string, string, string][] = [
+const pairs: [string, string, string, string, string, string?][] = [
   ...decisionBranches.flatMap((node) =>
     (["yes", "no"] as const).map((answer) => {
       const target = node[answer].replace(/^@/, "");
-      const harnessResult = node.id.startsWith("H") && answer === "no";
-      const environmentNo = node.id === "E1" && answer === "no";
       const toolVerifyYes = node.id === "D2" && answer === "yes";
-      const sourceHandle =
-        node.id === "D1"
-          ? answer
-          : environmentNo
-            ? "r"
-            : answer === "yes" && node.id === "E1"
-              ? "b"
-              : toolVerifyYes
-                ? "l"
-                : harnessResult
-                  ? "r"
-                  : "b";
-      const targetHandle =
-        harnessResult ||
-        environmentNo ||
-        (node.id === "H4" && answer === "yes")
-          ? "l"
-          : toolVerifyYes
-            ? "rt"
-            : "t";
-      const label =
-        node.id === "H3" && answer === "no"
-          ? "否·Skill"
-          : toolVerifyYes
-            ? "是，涉及工具调用时，核对执行"
-            : answer === "yes"
-              ? "是"
-              : "否";
-      return [node.id, target, label, sourceHandle, targetHandle] as [
+      const h1aToD2 = node.id === "H1A" && answer === "no";
+      const h4eToEnv = node.id === "H4E" && answer === "no";
+      let sourceHandle = answer === "yes" ? "b" : "r";
+      let targetHandle = answer === "yes" ? "t" : "l";
+      let edgeType = "smoothstep";
+      if (node.id === "D1") {
+        sourceHandle = answer;
+        targetHandle = "t";
+        edgeType = "gate";
+      } else if (toolVerifyYes) {
+        // 参考图：9 左出 → 间隔下行 → 在 5 与 6 之间横折 → 落入 6 顶
+        sourceHandle = "sl";
+        targetHandle = "t";
+        edgeType = "toolVerify";
+      } else if (node.id === "H1" && answer === "no") {
+        sourceHandle = "r";
+        targetHandle = "l";
+      } else if (node.id === "H1A" && answer === "yes") {
+        sourceHandle = "r";
+        targetHandle = "l";
+      } else if (h1aToD2) {
+        // 3→9：横穿后从顶部落入 9，避免与 9→6 抢左侧
+        sourceHandle = "b";
+        targetHandle = "t";
+        edgeType = "toD2";
+      } else if (node.id === "H2" && answer === "no") {
+        sourceHandle = "r";
+        targetHandle = "l";
+        edgeType = "stub";
+      } else if (node.id === "H3" && answer === "no") {
+        sourceHandle = "r";
+        targetHandle = "l";
+        edgeType = "stub";
+      } else if (node.id === "H4" && answer === "yes") {
+        sourceHandle = "b";
+        targetHandle = "t";
+      } else if (node.id === "H4" && answer === "no") {
+        sourceHandle = "r";
+        targetHandle = "l";
+      } else if (node.id === "H4E" && answer === "yes") {
+        sourceHandle = "r";
+        targetHandle = "l";
+        edgeType = "stub";
+      } else if (h4eToEnv) {
+        // 7→环境：底出 → 环境左侧竖轨上行 → 左口进入
+        sourceHandle = "b";
+        targetHandle = "l";
+        edgeType = "toEnv";
+      } else if (node.id === "E1" && answer === "yes") {
+        sourceHandle = "b";
+        targetHandle = "t";
+      } else if (node.id === "E1" && answer === "no") {
+        // 环境已下移：右出后下折再进
+        sourceHandle = "r";
+        targetHandle = "t";
+        edgeType = "smoothstep";
+      } else if (node.id === "D2" && answer === "no") {
+        // 模型在 9 正下方
+        sourceHandle = "b";
+        targetHandle = "t";
+        edgeType = "smoothstep";
+      }
+      const label = toolVerifyYes
+        ? "是，涉及工具调用时，核对执行"
+        : answer === "yes"
+          ? "是"
+          : "否";
+      return [node.id, target, label, sourceHandle, targetHandle, edgeType] as [
         string,
         string,
         string,
         string,
         string,
+        string?,
       ];
     }),
   ),
-  ["H3", "tool", "否·工具", "br", "tr"],
 ];
 const evidence: Record<string, string[]> = {
   D1: [
@@ -143,17 +198,25 @@ const evidence: Record<string, string[]> = {
     "该步骤需要跨轮次使用哪些历史信息？",
     "核对记忆取回请求、返回原文与实际输入；已取回后丢失，继续查组装与状态传递。",
   ],
+  H1A: [
+    "上游已判定历史结果不对；本题只核有没有发起取回类调用。",
+    "对照 tool_calls / 检索类 SPAN；返回空也算已发起。历史三块仍空仅作旁证。",
+  ],
   H2: [
     "核对任务要求、规则、Skill说明原文和适用版本。",
     "说明是否清楚、完整并进入本次输入，不能只看配置页或摘要。",
   ],
   H3: [
-    "对照Skill的适用条件、步骤与实际调用记录。",
-    "检查选择、顺序与覆盖范围；没有调用不自动等于调用错误。",
+    "对照 Skill 适用条件、步骤与实际 Skill 相关调用。",
+    "只核 Skill 选用及其点名工具链；无 Skill 用不适用。",
   ],
   H4: [
-    "核对工具请求参数、执行过程、返回结果和异常反馈。",
-    "检查约定是否清楚，以及反馈是否正确进入后续处理。",
+    "对照直连工具目录与实际直连调用顺序；核对选用与顺序。",
+    "核对工具请求参数、执行过程、返回与能力缺口；不复审 Skill 选用。",
+  ],
+  H4E: [
+    "上游工具侧已否；本题只区分运行类失败与工具约定内失败。",
+    "对照权限/超时/沙箱线索与本次配对返回；是仍归工具，否转环境。",
   ],
   E1: [
     "列执行所需权限、服务、配置与资源；对照请求、返回与报错。",
@@ -196,11 +259,33 @@ function DiagramNodeView({ id, data }: NodeProps<DiagramNode>) {
     <div
       className={`decision-card ${data.outcome ? "decision-outcome" : "decision-question"} decision-tone-${data.tone} ${data.current ? "is-current" : ""} ${data.visited ? "is-visited" : ""} ${data.inspected ? "is-inspected" : ""} ${data.running ? "is-running" : ""} ${data.finding ? "is-finding" : ""}`}
     >
-      <Icon size={17} />
+      <Icon size={data.outcome ? 15 : 17} />
       <div>
-        <strong>{data.label}</strong>
-        {data.outcome && (
-          <span>{data.finding ? "待优化对象" : "候选 · 待验证"}</span>
+        {data.outcome ? (
+          <>
+            <strong>
+              {data.label.split("\n").map((line, i) => (
+                <span
+                  key={`${i}-${line}`}
+                  style={{ display: "block", whiteSpace: "nowrap" }}
+                >
+                  {line}
+                </span>
+              ))}
+            </strong>
+            <span>{data.finding ? "待优化对象" : "候选 · 待验证"}</span>
+          </>
+        ) : (
+          <strong>
+            {data.label.split("\n").map((line, i) => (
+              <span
+                key={`${i}-${line}`}
+                style={{ display: "block", whiteSpace: "nowrap" }}
+              >
+                {line}
+              </span>
+            ))}
+          </strong>
         )}
       </div>
       {data.visited && !data.outcome && (
@@ -209,14 +294,17 @@ function DiagramNodeView({ id, data }: NodeProps<DiagramNode>) {
       {data.finding ? <em className="decision-finding-badge">1</em> : null}
       <Handle type="target" position={Position.Top} id="t" />
       <Handle type="target" position={Position.Top} id="tr" style={{ left: "78%" }} />
+      <Handle type="target" position={Position.Bottom} id="tb" />
       <Handle type="target" position={Position.Left} id="l" />
       <Handle type="target" position={Position.Right} id="rt" />
       {!data.outcome && (
         <>
+          <Handle type="source" position={Position.Top} id="st" />
           <Handle type="source" position={Position.Bottom} id="b" />
           <Handle type="source" position={Position.Right} id="r" />
           <Handle type="source" position={Position.Bottom} id="br" style={{ left: "100%" }} />
-          <Handle type="source" position={Position.Left} id="l" />
+          {/* 与 target「l」分 id，避免 9→6 被当成反方向 */}
+          <Handle type="source" position={Position.Left} id="sl" />
           <Handle
             type="source"
             position={Position.Bottom}
@@ -235,37 +323,14 @@ function DiagramNodeView({ id, data }: NodeProps<DiagramNode>) {
   );
 }
 const nodeTypes = { decision: DiagramNodeView };
-/** H3「否·工具」从判断框右下角出发，走 Skill 下方的空档，再从工具右上进入。不与「否·Skill」或 H4「否」共线。 */
-function SelectionToolEdge(props: EdgeProps) {
-  const laneY = props.sourceY + 18;
-  const path = `M ${props.sourceX} ${props.sourceY} V ${laneY} H ${props.targetX} V ${props.targetY}`;
-  const labelX = (props.sourceX + props.targetX) / 2;
-  return (
-    <>
-      <BaseEdge
-        id={props.id}
-        path={path}
-        style={props.style}
-        markerEnd={props.markerEnd}
-      />
-      <EdgeLabelRenderer>
-        <span
-          className="decision-return-label"
-          style={{
-            transform: `translate(-50%,-100%) translate(${labelX}px,${laneY - 2}px)`,
-          }}
-        >
-          {props.label}
-        </span>
-      </EdgeLabelRenderer>
-    </>
-  );
-}
-/** D2「是」回核 H4：从模型决策左侧拐到工具执行右侧，虚线标注「涉及工具调用时，核对执行」。 */
-function ToolVerifyEdge(props: EdgeProps) {
-  const midX = props.sourceX - 48;
-  const midY = (props.sourceY + props.targetY) / 2;
-  const path = `M ${props.sourceX} ${props.sourceY} H ${midX} V ${props.targetY} H ${props.targetX}`;
+
+function labeledPathEdge(
+  props: EdgeProps,
+  path: string,
+  labelX: number,
+  labelY: number,
+  dashed = false,
+) {
   return (
     <>
       <BaseEdge
@@ -273,7 +338,7 @@ function ToolVerifyEdge(props: EdgeProps) {
         path={path}
         style={{
           ...props.style,
-          strokeDasharray: "6 4",
+          ...(dashed ? { strokeDasharray: "6 4" } : {}),
         }}
         markerEnd={props.markerEnd}
       />
@@ -281,11 +346,14 @@ function ToolVerifyEdge(props: EdgeProps) {
         <span
           className="decision-return-label"
           style={{
-            transform: `translate(-50%,-50%) translate(${midX - 8}px,${midY}px)`,
+            transform: `translate(-50%,-50%) translate(${labelX}px,${labelY}px)`,
             maxWidth: 120,
             textAlign: "center",
             whiteSpace: "normal",
             lineHeight: 1.35,
+            background: "#fff",
+            padding: "2px 6px",
+            borderRadius: 4,
           }}
         >
           {props.label}
@@ -294,16 +362,80 @@ function ToolVerifyEdge(props: EdgeProps) {
     </>
   );
 }
+
+/** D1 是/否：先落到两栏上方走廊再分向左右。 */
+function GateEdge(props: EdgeProps) {
+  const corridorY = Math.min(props.sourceY + 28, props.targetY - 18);
+  const path = `M ${props.sourceX} ${props.sourceY} V ${corridorY} H ${props.targetX} V ${props.targetY}`;
+  const labelX =
+    props.sourceX +
+    (props.targetX - props.sourceX) * (props.targetX < props.sourceX ? 0.32 : 0.68);
+  return labeledPathEdge(props, path, labelX, corridorY - 12);
+}
+
+/** 同侧短横线（题→候选）：直线，绝不延伸出候选右侧。 */
+function StubEdge(props: EdgeProps) {
+  const path = `M ${props.sourceX} ${props.sourceY} H ${props.targetX}`;
+  const labelX = props.sourceX + (props.targetX - props.sourceX) * 0.45;
+  return labeledPathEdge(props, path, labelX, props.sourceY - 14, false);
+}
+
+/** 3→9：下折横穿间隔，从顶部落入 9（虚线，不占 9 左侧）。 */
+function ToD2Edge(props: EdgeProps) {
+  const corridorY = props.sourceY + 40;
+  const path = `M ${props.sourceX} ${props.sourceY} V ${corridorY} H ${RAIL.toD2} V ${props.targetY - 28} H ${props.targetX} V ${props.targetY}`;
+  return labeledPathEdge(
+    props,
+    path,
+    props.sourceX + (RAIL.toD2 - props.sourceX) * 0.55,
+    corridorY - 12,
+    true,
+  );
+}
+
+/**
+ * 参考图 9→6：
+ * 从 9 左侧出 → 左右栏间隔竖下行 → 在 5 与 6 之间的空隙横折 → 落入 6 顶部。
+ */
+function ToolVerifyEdge(props: EdgeProps) {
+  // targetY 是 6 顶；在其上方留出「5 与 6 之间」的横折走廊
+  const betweenY = props.targetY - 24;
+  const path = `M ${props.sourceX} ${props.sourceY} H ${RAIL.verify} V ${betweenY} H ${props.targetX} V ${props.targetY}`;
+  return labeledPathEdge(
+    props,
+    path,
+    RAIL.verify + 16,
+    (props.sourceY + betweenY) / 2,
+    true,
+  );
+}
+
+/** 7→环境：H4E 底出 → 环境左侧竖轨上行再接入（虚线）。 */
+function ToEnvEdge(props: EdgeProps) {
+  const dropY = props.sourceY + 36;
+  const path = `M ${props.sourceX} ${props.sourceY} V ${dropY} H ${RAIL.toEnv} V ${props.targetY} H ${props.targetX}`;
+  return labeledPathEdge(
+    props,
+    path,
+    (props.sourceX + RAIL.toEnv) / 2,
+    dropY + 12,
+    true,
+  );
+}
+
 const edgeTypes = {
-  selectionTool: SelectionToolEdge,
+  gate: GateEdge,
+  stub: StubEdge,
+  toD2: ToD2Edge,
   toolVerify: ToolVerifyEdge,
+  toEnv: ToEnvEdge,
 };
 type DiagramProps = {
   current?: string;
   selected?: string[];
   onPick?: (id: string) => void;
   answers?: Record<string, Answer>;
-  /** H3 否时落 Skill 或工具；影响图上双否边点亮 */
+  /** @deprecated 拆分 Skill/工具侧后不再影响边；保留 props 兼容调用方 */
   selectionFault?: "skill" | "tool" | "";
   candidate?: string | null;
   /** 已发现的待优化对象 id（叶子角标） */
@@ -378,11 +510,18 @@ export function DecisionDiagram({
   const nodes: DiagramNode[] = useMemo(
     () =>
       Object.entries(positions).map(([id, s]) => {
-        const index =
-          compact && !outcomeIds.includes(id) ? decisionQuestionIndex(id) : null;
+        const index = !outcomeIds.includes(id)
+          ? decisionQuestionIndex(id)
+          : null;
         const baseLabel = decisionQuestionLabelWrapped(id);
+        // 序号贴在第一行，整段只保留数据里的一个 \n（恰好两行）
         const label =
-          index != null ? `${index}. ${baseLabel}` : baseLabel;
+          index != null
+            ? (() => {
+                const [first = "", ...rest] = baseLabel.split("\n");
+                return [`${index}. ${first}`, ...rest].join("\n");
+              })()
+            : baseLabel;
         return {
           id,
           type: "decision",
@@ -412,28 +551,16 @@ export function DecisionDiagram({
   );
   const edges: Edge[] = useMemo(
     () =>
-      pairs.map(([source, target, label, sourceHandle, targetHandle]) => {
+      pairs.map(([source, target, label, sourceHandle, targetHandle, edgeType]) => {
         const answer = answers[source];
-        let next =
-          source === "H3" && answer === "no"
-            ? selectionFault === "tool"
-              ? "@tool"
-              : "@skill"
-            : decisionTarget(source, answer);
+        const next = decisionTarget(source, answer);
         const active =
           next === target ||
           next === "@" + target ||
           (!answer &&
             selected.includes(source) &&
             (selected.includes(target) || candidate === target));
-        // 未作答时不要同时点亮 H3→skill 与 H3→tool
-        const twinIdle =
-          source === "H3" &&
-          target === "tool" &&
-          !answer &&
-          candidate !== "tool" &&
-          !findingSet.has("tool");
-        const edgeActive = twinIdle ? false : active;
+        const edgeActive = active;
         return {
           id: `${source}-${target}-${label}`,
           source,
@@ -441,12 +568,7 @@ export function DecisionDiagram({
           sourceHandle,
           targetHandle,
           label: answer === "na" && edgeActive ? "不适用" : label,
-          type:
-            source === "D2" && target === "H4"
-              ? "toolVerify"
-              : source === "H3" && target === "tool"
-                ? "selectionTool"
-                : "smoothstep",
+          type: edgeType || "smoothstep",
           animated: edgeActive && animate && !reduced,
           markerEnd: {
             type: MarkerType.ArrowClosed,
@@ -462,22 +584,21 @@ export function DecisionDiagram({
           labelStyle: {
             fontSize: 13,
             fill: edgeActive ? "#324f9c" : "#556982",
-            fontWeight: edgeActive ? 600 : 400,
+            fontWeight: edgeActive ? 600 : 500,
           },
-          labelBgStyle: { fill: edgeActive ? "#eaf0ff" : "#f7f9fd" },
-          labelBgPadding: [5, 3],
-          labelBgBorderRadius: 3,
-          pathOptions: { borderRadius: 8, offset: 18 },
+          labelBgStyle: { fill: edgeActive ? "#eaf0ff" : "#ffffff" },
+          labelBgPadding: [6, 4],
+          labelBgBorderRadius: 4,
+          labelShowBg: true,
+          pathOptions: { borderRadius: 10, offset: 28 },
         };
       }),
     [
       answers,
       selected.join("|"),
       candidate,
-      selectionFault,
       reduced,
       animate,
-      findingSet,
     ],
   );
   return (

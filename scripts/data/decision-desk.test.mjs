@@ -30,6 +30,7 @@ try {
     deskExecutionBreakdown,
     deskEnvironmentBreakdown,
     deskSelectionBreakdown,
+    deskSkillSelectionBreakdown,
     selectionMaterialParts,
     normalizeStepResults,
     EMPTY_GROUP,
@@ -136,12 +137,23 @@ try {
     );
   });
 
-  test("八条终点只保留已答节点，并给出对应候选", () => {
+  test("终点只保留已答节点，并给出对应候选（含 H1A/H4E）", () => {
     const cases = [
-      [no, { H1: "no" }, "memory", ["D1", "H1"]],
+      [no, { H1: "no", H1A: "yes" }, "memory", ["D1", "H1", "H1A"]],
       [no, { H1: "yes", H2: "no" }, "prompt", ["D1", "H1", "H2"]],
       [no, { H1: "yes", H2: "yes", H3: "no" }, "skill", ["D1", "H1", "H2", "H3"]],
-      [no, { H1: "yes", H2: "yes", H3: "yes", H4: "no" }, "tool", ["D1", "H1", "H2", "H3", "H4"]],
+      [
+        no,
+        { H1: "yes", H2: "yes", H3: "yes", H4: "no", H4E: "yes" },
+        "tool",
+        ["D1", "H1", "H2", "H3", "H4", "H4E"],
+      ],
+      [
+        no,
+        { H1: "yes", H2: "yes", H3: "yes", H4: "no", H4E: "no" },
+        "environment",
+        ["D1", "H1", "H2", "H3", "H4", "H4E"],
+      ],
       [no, { H1: "yes", H2: "yes", H3: "yes", H4: "yes" }, "architecture", ["D1", "H1", "H2", "H3", "H4"]],
       [yes, { E1: "yes", D2: "no" }, "model", ["D1", "E1", "D2"]],
       [yes, { E1: "no" }, "environment", ["D1", "E1"]],
@@ -411,17 +423,14 @@ try {
     assert.deepEqual(deskEvidence("H2", { input, output, tools: [], environment: [] }), []);
   });
 
-  test("H3 左栏：本步选用 / 工具目录 / 技能目录；deskEvidence 空列表", () => {
-    const selected = deskSelectionBreakdown({ input, output });
-    assert.match(selected.scene, /直连工具|Skill/);
-    assert.deepEqual(
-      selected.calls.map((item) => item.name),
-      ["lookup", "open_viewer"],
-    );
-    assert.ok(selected.tools.some((item) => !item.empty || item.label === "工具目录"));
+  test("H3 左栏：Skill 选用材料；deskEvidence 空列表", () => {
+    const skill = deskSkillSelectionBreakdown({ input, output });
+    assert.match(skill.scene, /Skill|不适用|直连/);
+    assert.equal(skill.hasSkill, false);
+    assert.equal(skill.calls.length, 0);
     assert.deepEqual(
       selectionMaterialParts.map(([id]) => id),
-      ["selection", "tools", "skills"],
+      ["selection", "skills", "tools"],
     );
     assert.deepEqual(deskEvidence("H3", { input, output, tools: [], environment: [] }), []);
     const none = deskSelectionBreakdown({
@@ -673,7 +682,7 @@ try {
     const candidate = deskSettlement({
       submitted: true,
       verdicts: no,
-      answers: { H1: "no" },
+      answers: { H1: "no", H1A: "yes" },
       issueBrief: "应看见选中状态",
       pending: "",
     });

@@ -30,7 +30,7 @@ export const ASSIST_ASSEMBLY_SCHEMA_VERSION = ASSIST_VERDICT_SCHEMA_VERSION;
 export const DEFAULT_ASSEMBLY_CRITERIA_TEXT = `1. 齐全：常见装配块（系统提示词、任务、Skill/工具说明等）是否已装入；有书面规范时再按规范必选块核对。
 2. 准确：有约定源版本时核对是否装错版/被改坏；无源版本且未见篡改硬伤，不因此单独判 unknown。
 3. 结构：有书面规范时核顺序/优先级；无规范时只抓明显硬伤（整块缺失、通道装错、非法截断覆盖）。
-边界：装配≠源文写差；「选错能力/工具」归选用节点；不评历史取回、不评执行。`;
+边界：装配≠源文写差；「选错 Skill」归 Skill 选用；直连工具选用与执行归工具侧；不评历史取回。`;
 
 export const DEFAULT_ASSEMBLY_SYSTEM = `你是协助用户核对的助手。用户已定位到某条 Trace 的某一步，历史取回通常已完成。本题只答：Prompt 装配是否按规范？对照「问题与预期」与本步装配材料，给出可直接填入界面的建议。
 
@@ -185,7 +185,7 @@ export function summarizeAssemblyMaterials(breakdown = {}, { structure = null } 
       "暂无装配规范文档：未附必选块/推荐顺序说明书；仍按常见四块齐全与硬伤规则判断，勿仅因此 unknown。",
     boundary:
       asString(structure?.boundary).trim() ||
-      "装配≠源文写差：工具/Skill 源文误导但已装入时本节点记「是」；选错能力留给选用节点。",
+      "装配≠源文写差：工具/Skill 源文误导但已装入时本节点记「是」；选错 Skill 留给 Skill 选用；直连工具留给工具侧。",
   };
   const task = breakdown.task
     ? {

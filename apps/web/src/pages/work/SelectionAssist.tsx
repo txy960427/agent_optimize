@@ -39,11 +39,6 @@ const decisionLabels: Record<string, string> = {
   na: "不适用",
 };
 
-const faultLabels: Record<string, string> = {
-  skill: "Skill 约束选用",
-  tool: "直连工具源内容",
-};
-
 type Props = AssistContextProps & {
   enabled: boolean;
   issueBrief: string;
@@ -61,7 +56,6 @@ type Props = AssistContextProps & {
   onApply: (next: {
     draft: "yes" | "no" | "unknown" | "na";
     note: string;
-    selectionFault: "" | "skill" | "tool";
   }) => void;
 };
 
@@ -173,7 +167,6 @@ export function SelectionAssist({
       onApply({
         draft: form.draft,
         note: form.note,
-        selectionFault: form.selectionFault,
       });
     }
   }, [persistence.hydrate, persistence.stepKey, onApply]);
@@ -185,7 +178,6 @@ export function SelectionAssist({
         onApply({
           draft: form.draft,
           note: form.note,
-          selectionFault: form.selectionFault,
         });
         setApplied(true);
         if (manual) {
@@ -307,7 +299,7 @@ export function SelectionAssist({
             disabledReason ||
             (!enabled
               ? "当前节点不可编辑"
-              : "根据本步选用与问题与预期，建议是否合理；已填写问题与预期时直接开始")
+              : "根据本步 Skill 选用与问题与预期，建议是否合理；已填写问题与预期时直接开始")
           }
           onClick={onMainClick}
         >
@@ -322,7 +314,7 @@ export function SelectionAssist({
       </div>
 
       {showPanel && (
-        <section className="pt-assist-panel" aria-label="辅助判断能力选用">
+        <section className="pt-assist-panel" aria-label="辅助判断 Skill 选用">
           {!normalizeLocateIssue(issueBrief) ? (
             <p className="pt-assist-note">请先在右上角填写「问题与预期」，再点辅助判断。</p>
           ) : null}
@@ -339,11 +331,7 @@ export function SelectionAssist({
                   decisionLabel: assist ? (decisionLabels[assist.decision] ?? assist.decision) : askUser ? "待补充" : undefined,
                   reason: assist?.reason,
                   askUser: askUser || assist?.askUser,
-                  selectionFaultLabel:
-                    assist?.decision === "no" && assist.selectionFault
-                      ? (faultLabels[assist.selectionFault] ?? assist.selectionFault)
-                      : undefined,
-                  nodeLabel: "选用",
+                  nodeLabel: "Skill 选用",
                   prompt: promptPayload,
                   raw: rawPayload,
                 }}
@@ -354,9 +342,6 @@ export function SelectionAssist({
             <p className="pt-gate-assist-verdict" aria-live="polite">
               已写入：
               <strong>{decisionLabels[assist.decision] ?? assist.decision}</strong>
-              {assist.decision === "no" && assist.selectionFault ? (
-                <span>· {faultLabels[assist.selectionFault] ?? assist.selectionFault}</span>
-              ) : null}
               <span>{applied ? "· 理由已填入判断依据" : "· 请先核对依据"}</span>
               <AssistReferences
                 compact
@@ -367,11 +352,7 @@ export function SelectionAssist({
                   decisionLabel: assist ? (decisionLabels[assist.decision] ?? assist.decision) : askUser ? "待补充" : undefined,
                   reason: assist?.reason,
                   askUser: askUser || assist?.askUser,
-                  selectionFaultLabel:
-                    assist?.decision === "no" && assist.selectionFault
-                      ? (faultLabels[assist.selectionFault] ?? assist.selectionFault)
-                      : undefined,
-                  nodeLabel: "选用",
+                  nodeLabel: "Skill 选用",
                   prompt: promptPayload,
                   raw: rawPayload,
                 }}

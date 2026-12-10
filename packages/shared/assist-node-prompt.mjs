@@ -1,17 +1,21 @@
 import { readGatePromptConfig } from "./assist-gate.mjs";
 import { readHistoryPromptConfig } from "./assist-history.mjs";
+import { readHistoryActionPromptConfig } from "./assist-history-action.mjs";
 import { readAssemblyPromptConfig } from "./assist-assembly.mjs";
 import { readSelectionPromptConfig } from "./assist-selection.mjs";
 import { readExecutionPromptConfig } from "./assist-execution.mjs";
+import { readToolRuntimePromptConfig } from "./assist-tool-runtime.mjs";
 import { readDecisionPromptConfig } from "./assist-decision.mjs";
 import { readEnvironmentPromptConfig } from "./assist-environment.mjs";
 
 const readers = {
   D1: readGatePromptConfig,
   H1: readHistoryPromptConfig,
+  H1A: readHistoryActionPromptConfig,
   H2: readAssemblyPromptConfig,
   H3: readSelectionPromptConfig,
   H4: readExecutionPromptConfig,
+  H4E: readToolRuntimePromptConfig,
   D2: readDecisionPromptConfig,
   E1: readEnvironmentPromptConfig,
 };

@@ -46,7 +46,7 @@ function open(factory: IDBFactory | null | undefined): Promise<IDBDatabase> {
 }
 const finished=(tx:IDBTransaction)=>new Promise<void>((resolve,reject)=>{tx.oncomplete=()=>resolve();tx.onabort=tx.onerror=()=>reject(tx.error || new Error("依据存储写入失败。"));});
 const stateNames=new Set(["ready","needs_review","pending","legacy"]);
-const nodeNames=new Set(["D1","H1","H2","H3","H4","D2","E1","locate-trace","locate-step"]);
+const nodeNames=new Set(["D1","H1","H1A","H2","H3","H4","H4E","D2","E1","locate-trace","locate-step"]);
 function canonical(value:unknown):unknown {
   if(Array.isArray(value)) return value.map(canonical);
   if(value && typeof value==="object") return Object.fromEntries(Object.entries(value).sort(([a],[b])=>a.localeCompare(b)).map(([key,item])=>[key,canonical(item)]));

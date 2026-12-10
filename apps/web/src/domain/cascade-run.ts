@@ -82,9 +82,9 @@ export type CascadeVerdictInput = {
   detail?: CascadeStepDetail;
 };
 
-const QUESTION_IDS = new Set(["D1", "H1", "H2", "H3", "H4", "D2", "E1"]);
+const QUESTION_IDS = new Set(["D1", "H1", "H1A", "H2", "H3", "H4", "H4E", "D2", "E1"]);
 /** 已有专用 LLM Assist 的节点；否后继续扫只开到这些节点 */
-const NODES_WITH_LLM_ASSIST = new Set(["D1", "H1", "H2", "H3", "H4", "D2", "E1"]);
+const NODES_WITH_LLM_ASSIST = new Set(["D1", "H1", "H1A", "H2", "H3", "H4", "H4E", "D2", "E1"]);
 
 export function createCascadeRun(input?: {
   configRevision?: string;
@@ -181,13 +181,7 @@ export function cascadeVisitedIds(run: CascadeRun): string[] {
   return [...ids];
 }
 
-function resolveNoTarget(
-  nodeId: string,
-  selectionFault: "" | "skill" | "tool",
-): string | null {
-  if (nodeId === "H3") {
-    return selectionFault === "tool" ? "@tool" : "@skill";
-  }
+function resolveNoTarget(nodeId: string): string | null {
   return decisionTarget(nodeId, "no");
 }
 
@@ -262,14 +256,6 @@ export function applyCascadeVerdict(
     };
   }
 
-  const fault: "" | "skill" | "tool" =
-    input.nodeId === "H3" && input.decision === "no"
-      ? input.selectionFault === "tool"
-        ? "tool"
-        : "skill"
-      : "";
-  const faultField = fault || undefined;
-
   const steps: CascadeStepRecord[] = run.steps.map((step) => {
     if (step.threadId !== input.threadId || step.nodeId !== input.nodeId) {
       return step.status === "running" ? { ...step, status: "done" as const } : step;
@@ -279,7 +265,6 @@ export function applyCascadeVerdict(
       ...step,
       status: input.error ? ("error" as const) : ("done" as const),
       decision: input.decision,
-      selectionFault: faultField,
       reason: input.reason,
       error: input.error,
       detail: input.detail ?? step.detail,
@@ -292,7 +277,6 @@ export function applyCascadeVerdict(
       nodeId: input.nodeId,
       status: input.error ? "error" : "done",
       decision: input.decision,
-      selectionFault: faultField,
       reason: input.reason,
       error: input.error,
       detail: input.detail,
@@ -305,8 +289,7 @@ export function applyCascadeVerdict(
     answers[input.nodeId] = input.decision;
   }
 
-  let selectionFault = run.selectionFault;
-  if (isMain && fault) selectionFault = fault;
+  const selectionFault = run.selectionFault;
 
   let findings = [...run.findings];
   let threads = run.threads.map((thread) => ({ ...thread }));
@@ -342,7 +325,7 @@ export function applyCascadeVerdict(
   }
 
   if (input.decision === "no") {
-    const target = resolveNoTarget(input.nodeId, fault);
+    const target = resolveNoTarget(input.nodeId);
     const objectId = outcomeId(target);
     if (objectId) {
       if (findings.length < run.maxFindings) {

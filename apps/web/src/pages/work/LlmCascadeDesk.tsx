@@ -33,6 +33,14 @@ import {
   summarizeHistoryMaterials,
 } from '@agent-optimize/shared/assist-history.mjs';
 import {
+  DEFAULT_HISTORY_ACTION_CRITERIA_TEXT,
+  summarizeHistoryActionMaterials,
+} from "@agent-optimize/shared/assist-history-action.mjs";
+import {
+  DEFAULT_TOOL_RUNTIME_CRITERIA_TEXT,
+  summarizeToolRuntimeMaterials,
+} from "@agent-optimize/shared/assist-tool-runtime.mjs";
+import {
   DEFAULT_SELECTION_CRITERIA_TEXT,
   summarizeSelectionMaterials,
 } from '@agent-optimize/shared/assist-selection.mjs';
@@ -77,14 +85,18 @@ import {
   deskDecisionBreakdown,
   deskEnvironmentBreakdown,
   deskExecutionBreakdown,
+  deskHistoryActionBreakdown,
   deskHistoryBreakdown,
   deskInputBreakdown,
-  deskSelectionBreakdown,
+  deskToolRuntimeBreakdown,
+  deskSkillSelectionBreakdown,
   deskSettleRecord,
   deskStepOutput,
   type DeskEvidenceItem,
   type DeskExecutionBreakdown,
   type DeskHistoryBreakdown,
+  type DeskHistoryActionBreakdown,
+  type DeskToolRuntimeBreakdown,
   type DeskInputBreakdown,
   type DeskSelectionBreakdown,
   type DeskDecisionBreakdown,
@@ -100,8 +112,10 @@ import {
   judgeEnvironmentInput,
   judgeExecutionInput,
   judgeGateInput,
+  judgeHistoryActionInput,
   judgeHistoryInput,
   judgeSelectionInput,
+  judgeToolRuntimeInput,
   type AssistStatus,
 } from "../../api/assistLocate";
 import { Button, Modal } from "../../components/ui";
@@ -118,9 +132,11 @@ const decisionLabels: Record<string, string> = {
 const checkLabelsByNode: Record<string, Record<string, string>> = {
   D1: { complete: "齐全", precise: "精准", consistent: "一致" },
   H1: { relevance: "相关", retrieval: "取回", boundary: "边界" },
+  H1A: { initiation: "发起", evidence: "旁证", boundary: "边界" },
   H2: { complete: "齐全", accurate: "准确", structure: "结构" },
   H3: { intent: "意图", catalog: "目录", boundary: "边界" },
   H4: { contract: "约定", execution: "执行", usability: "可用" },
+  H4E: { runtime: "运行", failure: "失败", boundary: "边界" },
   D2: { decision: "判断", selection: "选用", boundary: "边界" },
   E1: { condition: "条件", observation: "观测", boundary: "边界" },
 };
@@ -253,9 +269,11 @@ function buildNodeMaterials(input: {
   brief: string;
   inputBreakdown: DeskInputBreakdown;
   historyBreakdown: DeskHistoryBreakdown;
+  historyActionBreakdown: DeskHistoryActionBreakdown;
   selectionBreakdown: DeskSelectionBreakdown;
   decisionBreakdown: DeskDecisionBreakdown;
   executionBreakdown: DeskExecutionBreakdown;
+  toolRuntimeBreakdown: DeskToolRuntimeBreakdown;
   stepOutput: DeskStepOutput;
   environment: { id: string; name: string; text: string }[];
 }): DetailMaterialBlock[] {
@@ -380,6 +398,42 @@ function buildNodeMaterials(input: {
     ];
   }
 
+  if (input.nodeId === "H1A") {
+    const callItems: DetailMaterialItem[] = [
+      {
+        key: "historyAction:summary",
+        label: "取回动作概览",
+        text: input.historyActionBreakdown.summary,
+      },
+      {
+        key: "historyAction:empty",
+        label: "历史三块仍空",
+        text: input.historyActionBreakdown.historyEmpty ? "是（旁证）" : "否",
+      },
+    ];
+    for (const [index, call] of input.historyActionBreakdown.calls.entries()) {
+      callItems.push({
+        key: `${call.key}:call`,
+        label: `调用 ${index + 1} · ${call.name}`,
+        text: call.argsText || "（无入参）",
+        meta: call.retrievalLike ? "像取回" : undefined,
+      });
+      if (call.result) {
+        callItems.push({
+          key: `${call.key}:result`,
+          label: `返回 · ${call.name}`,
+          text: call.result.text || "（空）",
+          empty: call.result.empty,
+        });
+      }
+    }
+    return [
+      issue,
+      stepBackgroundBlock(input.inputBreakdown, input.stepOutput),
+      { id: "historyAction", label: "取回动作", items: callItems },
+    ];
+  }
+
   if (input.nodeId === "H3") {
     const selectionItems: DetailMaterialItem[] = [
       {
@@ -395,15 +449,20 @@ function buildNodeMaterials(input: {
         text: call.argsText || "（无入参）",
       });
     }
+    const catalogLabel = "技能目录与点名工具";
     return [
       issue,
       stepBackgroundBlock(input.inputBreakdown, input.stepOutput),
-      { id: "selection", label: "本步选用", items: selectionItems },
+      {
+        id: "selection",
+        label: "Skill 选用",
+        items: selectionItems,
+      },
       {
         id: "tools",
-        label: "工具目录",
+        label: catalogLabel,
         items: input.selectionBreakdown.tools.map((item) =>
-          evidenceItemToMaterial(item, "工具目录"),
+          evidenceItemToMaterial(item, catalogLabel),
         ),
       },
     ];
@@ -445,6 +504,42 @@ function buildNodeMaterials(input: {
           evidenceItemToMaterial(item, "工具目录"),
         ),
       },
+    ];
+  }
+
+  if (input.nodeId === "H4E") {
+    const items: DetailMaterialItem[] = [
+      {
+        key: "toolRuntime:prior",
+        label: "工具侧判定理由",
+        text: input.toolRuntimeBreakdown.priorReason || "（无）",
+        empty: !input.toolRuntimeBreakdown.priorReason,
+      },
+      {
+        key: "toolRuntime:summary",
+        label: "失败线索概览",
+        text: input.toolRuntimeBreakdown.summary,
+      },
+    ];
+    for (const [index, call] of input.toolRuntimeBreakdown.calls.entries()) {
+      items.push({
+        key: `${call.key}:failure`,
+        label: `配对失败 ${index + 1} · ${call.name}`,
+        text: call.result?.text || "（未见返回）",
+        empty: !call.result || call.result.empty,
+      });
+    }
+    for (const [index, clue] of input.toolRuntimeBreakdown.environmentClues.entries()) {
+      items.push({
+        key: clue.id || `clue:${index}`,
+        label: clue.name,
+        text: clue.text,
+      });
+    }
+    return [
+      issue,
+      stepBackgroundBlock(input.inputBreakdown, input.stepOutput),
+      { id: "toolRuntime", label: "本次失败线索", items },
     ];
   }
 
@@ -869,9 +964,9 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
       }),
     [evidenceSource],
   );
-  const selectionBreakdown = useMemo(
+  const skillSelectionBreakdown = useMemo(
     () =>
-      deskSelectionBreakdown({
+      deskSkillSelectionBreakdown({
         input: evidenceSource.input,
         output: evidenceSource.output,
         inputPrefix: evidenceSource.inputPrefix,
@@ -890,6 +985,33 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
   const historyBreakdown = useMemo(
     () => deskHistoryBreakdown(evidenceSource.input, evidenceSource.inputPrefix),
     [evidenceSource],
+  );
+  const historyActionBreakdown = useMemo(
+    () =>
+      deskHistoryActionBreakdown({
+        ...evidenceSource,
+        stepResults: evidenceSource.tools,
+      }),
+    [evidenceSource],
+  );
+  const h4PriorReason = useMemo(() => {
+    const fromStep = [...run.steps]
+      .reverse()
+      .find((step) => step.nodeId === "H4" && step.status === "done" && step.reason)?.reason;
+    return fromStep || inv.decisionNotes?.H4 || "";
+  }, [run.steps, inv.decisionNotes]);
+  const toolRuntimeBreakdown = useMemo(
+    () =>
+      deskToolRuntimeBreakdown(
+        {
+          ...evidenceSource,
+          stepResults: evidenceSource.tools,
+          stepObservations: [...(model ? [model] : []), ...relatedTools],
+          traceObservations: trace.observations,
+        },
+        h4PriorReason,
+      ),
+    [evidenceSource, model, relatedTools, trace.observations, h4PriorReason],
   );
 
   useEffect(() => {
@@ -1004,6 +1126,46 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
       };
     }
 
+    if (nodeId === "H1A") {
+      const actionInput = {
+        calls: historyActionBreakdown.calls.map((call) => ({
+          name: call.name,
+          argsText: call.argsText,
+          resultText: call.result?.text,
+          status: call.status,
+        })),
+        results: historyActionBreakdown.results.map((item) => ({
+          label: item.label,
+          text: item.text,
+          empty: item.empty,
+        })),
+        historyEmpty: historyActionBreakdown.historyEmpty,
+      };
+      const materials = withStepBackground(
+        summarizeHistoryActionMaterials(actionInput),
+        summarizeStepBackground({ inputBreakdown, stepOutput }),
+      );
+      const response = await judgeHistoryActionInput({
+        ...common,
+        criteriaText: DEFAULT_HISTORY_ACTION_CRITERIA_TEXT,
+        materials,
+        historyActionBreakdown: actionInput,
+      });
+      if (!response.ok) throw new Error(response.error);
+      return {
+        decision: asAnswer(response.result.decision),
+        reason: response.result.reason || "",
+        askUser: response.result.askUser,
+        detail: {
+          source: "api",
+          parsed: response.result,
+          citationContext: response.citationContext,
+          prompt: response.prompt,
+          raw: response.raw || JSON.stringify(response.result, null, 2),
+        },
+      };
+    }
+
     if (nodeId === "H2") {
       const materials = withStepBackground(
         summarizeAssemblyMaterials(inputBreakdown, {
@@ -1033,7 +1195,7 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
 
     if (nodeId === "H3") {
       const materials = withStepBackground(
-        summarizeSelectionMaterials(selectionBreakdown),
+        summarizeSelectionMaterials(skillSelectionBreakdown),
         summarizeStepBackground({ inputBreakdown, stepOutput }),
       );
       const response = await judgeSelectionInput({
@@ -1042,12 +1204,10 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
         materials,
       });
       if (!response.ok) throw new Error(response.error);
-      const fault = response.result.selectionFault;
       return {
         decision: asAnswer(response.result.decision),
         reason: response.result.reason || "",
         askUser: response.result.askUser,
-        selectionFault: fault === "tool" || fault === "skill" ? fault : "",
         detail: {
           source: "api",
           parsed: response.result,
@@ -1092,6 +1252,45 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
         ...common,
         criteriaText: DEFAULT_EXECUTION_CRITERIA_TEXT,
         materials,
+      });
+      if (!response.ok) throw new Error(response.error);
+      return {
+        decision: asAnswer(response.result.decision),
+        reason: response.result.reason || "",
+        askUser: response.result.askUser,
+        detail: {
+          source: "api",
+          parsed: response.result,
+          citationContext: response.citationContext,
+          prompt: response.prompt,
+          raw: response.raw || JSON.stringify(response.result, null, 2),
+        },
+      };
+    }
+
+    if (nodeId === "H4E") {
+      const runtimeInput = {
+        priorReason: toolRuntimeBreakdown.priorReason,
+        calls: toolRuntimeBreakdown.calls.map((call) => ({
+          name: call.name,
+          argsText: call.argsText,
+          resultText: call.result?.text,
+          status: call.status,
+        })),
+        environmentClues: toolRuntimeBreakdown.environmentClues.map((clue) => ({
+          label: clue.name,
+          text: clue.text,
+        })),
+      };
+      const materials = withStepBackground(
+        summarizeToolRuntimeMaterials(runtimeInput),
+        summarizeStepBackground({ inputBreakdown, stepOutput }),
+      );
+      const response = await judgeToolRuntimeInput({
+        ...common,
+        criteriaText: DEFAULT_TOOL_RUNTIME_CRITERIA_TEXT,
+        materials,
+        toolRuntimeBreakdown: runtimeInput,
       });
       if (!response.ok) throw new Error(response.error);
       return {
@@ -1276,10 +1475,7 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
               ? { complete: "unknown", precise: "unknown", consistent: "unknown" }
               : inv.verdicts,
       answers,
-      selectionFault:
-        run.selectionFault === "skill" || run.selectionFault === "tool"
-          ? { H3: run.selectionFault }
-          : {},
+      selectionFault: {},
       decisionNotes: {
         ...inv.decisionNotes,
         ...notes,
@@ -1293,10 +1489,7 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
         draftNotes: {},
         gateDraft: gate || undefined,
         gateNote: notes.D1 || "",
-        selectionFaultDrafts:
-          run.selectionFault === "skill" || run.selectionFault === "tool"
-            ? { H3: run.selectionFault }
-            : {},
+        selectionFaultDrafts: {},
       },
     });
     setSettleOpen(true);
@@ -1316,10 +1509,7 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
     ) as Investigation["answers"],
     entry,
     gate: (run.answers.D1 as Verdict) || undefined,
-    selectionFault:
-      run.selectionFault === "skill" || run.selectionFault === "tool"
-        ? { H3: run.selectionFault }
-        : {},
+    selectionFault: {},
     decisionNotes: Object.fromEntries(
       run.steps
         .filter((s) => s.reason)
@@ -1569,9 +1759,11 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
               brief,
               inputBreakdown,
               historyBreakdown,
-              selectionBreakdown,
+              historyActionBreakdown,
+              selectionBreakdown: skillSelectionBreakdown,
               decisionBreakdown,
               executionBreakdown,
+              toolRuntimeBreakdown,
               stepOutput,
               environment: evidenceSource.environment,
             })}
