@@ -1,5 +1,4 @@
-import {useAssistRuntime} from "../api/assistSettings";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import type { CitationContext } from "@agent-optimize/shared/assist-sources.mjs";
 import {
   readAssistLocateResult,
@@ -12,25 +11,20 @@ import type { AssistPromptSnapshot } from "../domain/assist-result-storage";
 type HydrateState =
   | { status: "pending" }
   | { status: "empty" }
-  | { status: "stale"; value: PersistedAssistLocateResult }
   | { status: "ready"; value: PersistedAssistLocateResult };
 
 /**
- * 按 session/trace + 当前问题范围读写定位结果：打开回填，再跑覆盖。
- * scope 变化且与缓存指纹不一致时视为无缓存。
+ * 按 session/trace 读写定位结果：打开回填，再跑覆盖。
  */
 export function usePersistedLocateResult(input: {
   kind: AssistLocateKind;
   ownerId: string;
-  /** 问题与材料指纹；须与写入时一致才会回填 */
+  /** 问题与材料范围；仅作记录，不再据此判过期 */
   scope: string;
 }) {
   const [hydrate, setHydrate] = useState<HydrateState>({ status: "pending" });
-  const runtime=useAssistRuntime();
-  const isCurrent=(entry:PersistedAssistLocateResult)=>!!runtime.revision&&entry.prompt?.configRevision===runtime.revision&&entry.scopeKey===input.scope;
 
   useEffect(() => {
-    if(!runtime.loaded){setHydrate({status:"pending"});return;}
     if (!input.ownerId) {
       setHydrate({ status: "empty" });
       return;
@@ -38,11 +32,9 @@ export function usePersistedLocateResult(input: {
     const saved = readAssistLocateResult({
       kind: input.kind,
       ownerId: input.ownerId,
-      scopeKey: input.scope,
-      allowStale:true,
     });
-    setHydrate(saved ? {status:isCurrent(saved)?"ready":"stale",value:saved}:{status:"empty"});
-  }, [input.kind, input.ownerId, input.scope,runtime.loaded,runtime.revision]);
+    setHydrate(saved ? { status: "ready", value: saved } : { status: "empty" });
+  }, [input.kind, input.ownerId]);
 
   function persist(payload: {
     result: unknown;
@@ -67,7 +59,7 @@ export function usePersistedLocateResult(input: {
       raw: payload.raw,
     });
     if (saved) {
-      setHydrate({status:isCurrent(saved)?"ready":"stale",value:saved});
+      setHydrate({ status: "ready", value: saved });
     }
   }
 

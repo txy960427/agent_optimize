@@ -1,5 +1,4 @@
 import {useAssistPreviewContext,useAssistRuntime} from "../../api/assistSettings";
-import {AssistConfigNotice} from "../../components/AssistConfigNotice";
 import type { LocateStepResult } from "@agent-optimize/shared/assist-locate-step.mjs";
 import {
   canApplyCitations,
@@ -394,7 +393,6 @@ export function TraceAssistLocate({
 
   return (
     <div className="tw-assist">
-      <AssistConfigNotice stale={persistence.hydrate.status==="stale"?persistence.hydrate.value:undefined}/>
       <div className="tw-assist-actions">
         <Button
           type="button"

@@ -1,7 +1,6 @@
 import type { CitationContext } from "@agent-optimize/shared/assist-sources.mjs";
 import { sourceQuery } from "../api/realData";
 import type { CascadeRun } from "./cascade-run";
-import {assistValueFingerprint} from "@agent-optimize/shared/assist-settings.mjs";
 
 export type AssistNodeId = "D1" | "H1" | "H1A" | "H2" | "H3" | "H4" | "H4E" | "D2" | "E1";
 
@@ -40,13 +39,6 @@ export type PersistedStepAssistBundle = {
 export const ASSIST_RESULT_STORAGE_KEY = "agent-tuning-assist-results-v1";
 
 const NODE_IDS = new Set<string>(["D1", "H1", "H1A", "H2", "H3", "H4", "H4E", "D2", "E1"]);
-
-export function assistResultFreshness(entry: Partial<PersistedAssistNodeResult>, current: {revision:string|null;scope:string}) {
-  if(!entry.prompt?.configRevision || !entry.scopeFingerprint) return "legacy";
-  if(!current.revision || entry.prompt.configRevision!==current.revision) return "config_changed";
-  if(entry.scopeFingerprint!==assistValueFingerprint(current.scope)) return "materials_changed";
-  return "current";
-}
 
 export function isAssistNodeId(value: string): value is AssistNodeId {
   return NODE_IDS.has(value);

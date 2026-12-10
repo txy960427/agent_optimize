@@ -1,7 +1,5 @@
-import {getAssistRuntime,useAssistRuntime} from "../../api/assistSettings";
-import {assistValueFingerprint} from "@agent-optimize/shared/assist-settings.mjs";
-import {cascadeConfigIsCurrent} from "../../domain/cascade-run";
-﻿import { AssistSourceLocation } from "../../components/AssistSourceLocation";
+import {useAssistRuntime} from "../../api/assistSettings";
+import { AssistSourceLocation } from "../../components/AssistSourceLocation";
 import { locateCitationSource } from "../../domain/assist-source-location";
 import type { SourceEntry } from "@agent-optimize/shared/assist-sources.mjs";
 import { AssistReferences } from "../../components/AssistReferences";
@@ -879,7 +877,6 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
     stepIndex: inv.loop,
   });
   const runtime=useAssistRuntime();
-  const currentScopeFingerprint=assistValueFingerprint({brief,traceId:trace.id,source:trace.source.fingerprint,position:assistStepKey,model:inv.modelObservationId});
   const [status, setStatus] = useState<AssistStatus | null>(null);
   const [run, setRun] = useState<CascadeRun>(() => {
     const saved = readAssistStepBundle(trace.id, assistStepKey);
@@ -919,7 +916,7 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
       return;
     }
     setRun(createCascadeRun({ entry, continueAfterFinding: false }));
-  }, [trace.id, assistStepKey, entry,currentScopeFingerprint]);
+  }, [trace.id, assistStepKey, entry]);
 
   const model =
     trace.observations.find((o) => o.id === inv.modelObservationId) ??
@@ -1338,7 +1335,7 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
   async function runCascade(signal: AbortSignal) {
     stopRef.current = false;
     setError("");
-    let current = createCascadeRun({ entry, continueAfterFinding: false,configRevision:getAssistRuntime().revision??undefined,scopeFingerprint:currentScopeFingerprint });
+    let current = createCascadeRun({ entry, continueAfterFinding: false });
     commitRun(current);
 
     if (!brief.trim()) {
@@ -1348,7 +1345,6 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
     }
 
     while (!stopRef.current) {
-      if(!cascadeConfigIsCurrent(current,getAssistRuntime().revision,currentScopeFingerprint)){commitRun({...current,status:"paused"});setError("配置、问题或材料已变化，请重新开始排查。");break;}
       const work = cascadeActiveWork(current);
       if (!work) {
         current = { ...current, status: current.findings.length ? "done" : "done" };
@@ -1367,7 +1363,7 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
       commitRun(current);
 
       try {
-        const verdict = await judgeNode(work.nodeId, prior, signal,current.configRevision);
+        const verdict = await judgeNode(work.nodeId, prior, signal, runtime.revision ?? undefined);
         if (stopRef.current || signal.aborted) break;
         current = applyCascadeVerdict(current, {
           threadId: work.threadId,
@@ -1445,7 +1441,6 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
   }
 
   function applyFindingsToInvestigation() {
-    if(!cascadeConfigIsCurrent(run,getAssistRuntime().revision,currentScopeFingerprint)){notify("已有级联结果需重新核对，请重新开始排查。");return;}
     for (const step of run.steps) {
       if (step.detail?.citationContext && step.decision && step.threadId === "main") citationArchive.accept(step.nodeId, step.detail.citationContext);
     }
@@ -1526,7 +1521,6 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
 
   return (
     <section className="pt-cascade" aria-label="AI辅助核对">
-      {run.steps.length>0&&!cascadeConfigIsCurrent(run,runtime.revision,currentScopeFingerprint)?<div className="assist-config-notice"><p role="status">已有级联结果需重新核对。配置、问题或材料已变化；旧结果保留供查看，请重新开始排查。</p></div>:null}
       <header className="pt-cascade-bar">
         <div
           className={brief.trim() ? "pt-cascade-issue" : "pt-cascade-issue is-empty"}

@@ -1,5 +1,4 @@
 import {useAssistPreviewContext,useAssistRuntime} from "../../api/assistSettings";
-import {AssistConfigNotice} from "../../components/AssistConfigNotice";
 import type { AssistContextProps } from "@agent-optimize/shared/assist-verdict.mjs";
 import { type CitationContext } from "@agent-optimize/shared/assist-sources.mjs";
 import { AssistReferences } from "../../components/AssistReferences";
@@ -284,7 +283,6 @@ export function DecisionAssist({
 
   return (
     <div className="pt-assist pt-gate-assist">
-      <AssistConfigNotice stale={persistence.hydrate.status==="stale"?persistence.hydrate.value:undefined}/>
       <div className="pt-assist-actions">
         <Button
           type="button"

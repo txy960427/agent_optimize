@@ -212,10 +212,11 @@ try {
     await c.settingsRequest("/reload", "POST", {});
     await c.ensureAssistRuntime(true);
   });
+  await expect(panel.locator(".pt-gate-assist-verdict")).toBeVisible();
   await expect(
     panel.getByText("已有结果需重新核对", { exact: true }),
-  ).toBeVisible();
-  checks.push("实际辅助判断使用统一配置，重新加载后保留旧结果并标明需重核");
+  ).toHaveCount(0);
+  checks.push("实际辅助判断使用统一配置；配置变化后旧结果直接回填，无重核提示");
   await page.request.put(origin + "/api/assist/config", {
     data: { settings: config.draft },
   });

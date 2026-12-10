@@ -92,8 +92,6 @@ export function readAssistLocateResult(
   input: {
     kind: AssistLocateKind;
     ownerId: string;
-    scopeKey: string;
-    allowStale?:boolean;
     dataScope?: string;
   },
   storage: StorageLike | null | undefined =
@@ -103,10 +101,7 @@ export function readAssistLocateResult(
   const dataScope =
     input.dataScope ?? (typeof window !== "undefined" ? sourceQuery() : "");
   const key = assistLocateStorageKey(input.kind, input.ownerId, dataScope);
-  const saved = normalizeEntry(readAll(storage)[key]);
-  if (!saved) return null;
-  if (!input.allowStale && saved.scopeKey !== input.scopeKey) return null;
-  return saved;
+  return normalizeEntry(readAll(storage)[key]);
 }
 
 export function writeAssistLocateResult(

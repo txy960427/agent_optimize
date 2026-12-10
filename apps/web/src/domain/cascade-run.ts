@@ -55,8 +55,6 @@ export type CascadeThread = {
 };
 
 export type CascadeRun = {
-  configRevision?: string;
-  scopeFingerprint?: string;
   status: "idle" | "running" | "paused" | "done" | "stopped";
   entry: "D1" | "H4";
   threads: CascadeThread[];
@@ -87,8 +85,6 @@ const QUESTION_IDS = new Set(["D1", "H1", "H1A", "H2", "H3", "H4", "H4E", "D2", 
 const NODES_WITH_LLM_ASSIST = new Set(["D1", "H1", "H1A", "H2", "H3", "H4", "H4E", "D2", "E1"]);
 
 export function createCascadeRun(input?: {
-  configRevision?: string;
-  scopeFingerprint?: string;
   entry?: "D1" | "H4";
   continueAfterFinding?: boolean;
   maxFindings?: number;
@@ -96,8 +92,6 @@ export function createCascadeRun(input?: {
 }): CascadeRun {
   const entry = input?.entry === "H4" ? "H4" : "D1";
   return {
-    ...(input?.configRevision ? {configRevision:input.configRevision}:{}),
-    ...(input?.scopeFingerprint ? {scopeFingerprint:input.scopeFingerprint}:{}),
     status: "idle",
     entry,
     threads: [
@@ -118,10 +112,6 @@ export function createCascadeRun(input?: {
     maxFindings: input?.maxFindings ?? 4,
     maxSteps: input?.maxSteps ?? 16,
   };
-}
-
-export function cascadeConfigIsCurrent(run: Pick<CascadeRun,'configRevision'|'scopeFingerprint'>, revision:string|null, scopeFingerprint:string) {
-  return !!revision&&run.configRevision===revision&&run.scopeFingerprint===scopeFingerprint;
 }
 
 export type CascadePriorItem = {
