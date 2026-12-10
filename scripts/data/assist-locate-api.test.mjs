@@ -270,7 +270,7 @@ test("judgeDecisionInput mock 可灌入 no，并走通 HTTP", async () => {
   assert.equal(response.json.result.decision, "no");
 });
 
-test("judgeSelectionInput mock 可灌入 no+fault，并走通 HTTP", async () => {
+test("judgeSelectionInput mock 可灌入 no，并走通 HTTP", async () => {
   const materials = {
     selection: {
       scene: "未见 Skill 说明，按直连工具选用核对",
@@ -294,7 +294,7 @@ test("judgeSelectionInput mock 可灌入 no+fault，并走通 HTTP", async () =>
   });
   assert.equal(judged.ok, true);
   assert.equal(judged.value.decision, "no");
-  assert.equal(judged.value.selectionFault, "tool");
+  assert.equal(judged.value.selectionFault, null);
   assert.match(judged.value.reason, /mock/);
 
   const store = {
@@ -323,7 +323,7 @@ test("judgeSelectionInput mock 可灌入 no+fault，并走通 HTTP", async () =>
   assert.equal(response.status, 200);
   assert.equal(response.json.ok, true);
   assert.equal(response.json.result.decision, "no");
-  assert.equal(response.json.result.selectionFault, "tool");
+  assert.equal(response.json.result.selectionFault, null);
 });
 
 test("judgeAssemblyInput mock 可灌入 unknown，并走通 HTTP", async () => {

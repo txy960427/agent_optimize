@@ -80,7 +80,7 @@ try {
     );
   });
 
-  test("H4 否落 tool", () => {
+  test("H4 否进 H4E；H4E 是落 tool，否落 environment", () => {
     let run = createCascadeRun();
     run = applyCascadeVerdict(run, {
       threadId: "main",
@@ -88,7 +88,32 @@ try {
       decision: "no",
       reason: "直连选错或执行不符",
     });
+    assert.equal(run.findings.length, 0);
+    assert.equal(run.threads[0].currentNodeId, "H4E");
+    assert.equal(run.status, "running");
+    run = applyCascadeVerdict(run, {
+      threadId: "main",
+      nodeId: "H4E",
+      decision: "yes",
+      reason: "运行条件够，仍属工具侧",
+    });
     assert.equal(run.findings[0].objectId, "tool");
+    assert.equal(run.status, "done");
+
+    run = createCascadeRun();
+    run = applyCascadeVerdict(run, {
+      threadId: "main",
+      nodeId: "H4",
+      decision: "no",
+      reason: "直连选错或执行不符",
+    });
+    run = applyCascadeVerdict(run, {
+      threadId: "main",
+      nodeId: "H4E",
+      decision: "no",
+      reason: "运行条件不支撑本次调用",
+    });
+    assert.equal(run.findings[0].objectId, "environment");
     assert.equal(run.status, "done");
   });
 

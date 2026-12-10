@@ -58,6 +58,8 @@ const aliases = {
     "skillSelectionSummaryJson",
     "skillsCatalogSummaryJson",
     "toolsCatalogSummaryJson",
+    // 旧版 H3 模板含工具目录；H3/HT 拆分后默认模板不再用，但旧配置迁移须继续放行
+    "toolsCatalogJson",
   ],
   H4: [],
   H4E: ["priorReason", "failureCluesJson", "environmentCluesJson"],
@@ -187,17 +189,17 @@ export function defaultAssistSettings(base = {}) {
 }
 export function migrateAssistSettings(value) {
   let input = structuredClone(value);
-  // 补齐新增能力节点、去掉已下线节点（如短暂存在的 HT）。
+  // 旧配置里实际存在的节点：只有这些才需要套旧公共区；新增节点直接用新默认模板。
+  const legacyNodeIds = new Set(
+    input?.nodes && typeof input.nodes === "object"
+      ? Object.keys(input.nodes)
+      : [],
+  );
+  // 去掉已下线节点（如短暂存在的 HT）。
   if (input?.nodes && typeof input.nodes === "object") {
-    const defaults = defaultAssistSettings(input.global ?? {});
     const allowed = new Set(ASSIST_CAPABILITIES.map((c) => c.id));
     for (const id of Object.keys(input.nodes)) {
       if (!allowed.has(id)) delete input.nodes[id];
-    }
-    for (const c of ASSIST_CAPABILITIES) {
-      if (!input.nodes[c.id]) {
-        input.nodes[c.id] = structuredClone(defaults.nodes[c.id]);
-      }
     }
   }
   if (input?.version === 1) {
@@ -235,7 +237,7 @@ export function migrateAssistSettings(value) {
   if (input?.version === 2) {
     const common = { ...legacyCommonUserDefaults(), ...input.common };
     for (const c of ASSIST_CAPABILITIES)
-      if (input.nodes?.[c.id])
+      if (input.nodes?.[c.id] && legacyNodeIds.has(c.id))
         input.nodes[c.id].userTemplate = assembleLegacyNodeUser(
           common,
           input.nodes[c.id].userTemplate,
@@ -244,6 +246,15 @@ export function migrateAssistSettings(value) {
     for (const key of ["contextTemplate", "priorTemplate", "backgroundNote"])
       delete input.common[key];
     input.version = 3;
+  }
+  // 补齐新增能力节点放在最后：新节点用新默认模板，不套旧公共区，避免情境段重复。
+  if (input?.nodes && typeof input.nodes === "object") {
+    const defaults = defaultAssistSettings(input.global ?? {});
+    for (const c of ASSIST_CAPABILITIES) {
+      if (!input.nodes[c.id]) {
+        input.nodes[c.id] = structuredClone(defaults.nodes[c.id]);
+      }
+    }
   }
   return input;
 }

@@ -67,8 +67,9 @@ test("公共材料：顶层工具定义与完整 JSON Schema 到达三个判断�
   assert.deepEqual(summarizeGateMaterials(b).tools[0].schema, schema);
   assert.deepEqual(summarizeAssemblyMaterials(b).tools[0].schema, schema);
   assert.deepEqual(
-    summarizeSelectionMaterials(desk.deskSelectionBreakdown({ input, output }))
-      .tools[0].schema,
+    summarizeSelectionMaterials(
+      desk.deskDirectToolSelectionBreakdown({ input, output }),
+    ).tools[0].schema,
     schema,
   );
   assert.deepEqual(

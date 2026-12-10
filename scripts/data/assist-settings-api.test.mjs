@@ -48,7 +48,7 @@ test("配置API：保存、手动重载、状态、真实预览；不调用外�
   try {
     const initial = await call("config");
     assert.equal(initial.status, 200);
-    assert.equal(initial.json.capabilities.length, 9);
+    assert.equal(initial.json.capabilities.length, 11);
     assert.ok(!JSON.stringify(initial).includes("SECRET_API_KEY"));
     const draft = initial.json.draft;
     draft.global.model = "api-changed";
