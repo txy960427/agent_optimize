@@ -55,6 +55,13 @@ export function loadConfig(env = readEnvFile()) {
       cacheTtlMs: positiveInt(env, 'LANGFUSE_CACHE_TTL_MS', 60000),
       projects,
     },
+    // DEBUG 控制台只读代理（可选）：未配置时 /api/debug-console/* 返回 503 提示，不影响其他接口。
+    debugConsole: {
+      baseUrl: (env.DEBUG_CONSOLE_URL ?? '').trim().replace(/\/+$/, ''),
+      timeoutMs: positiveInt(env, 'DEBUG_CONSOLE_TIMEOUT_MS', 8000),
+      // 聊天页地址（可选）：缺省由调试台地址同源推导 /ucopilot-ui?debug。
+      chatPageUrl: (env.CHAT_PAGE_URL ?? '').trim(),
+    },
     assist: readAssist(env),
   };
 }

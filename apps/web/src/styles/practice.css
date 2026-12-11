@@ -1295,6 +1295,50 @@
   color: #667284;
   font-size: 12px;
 }
+.pt-assist-checks {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+.pt-assist-check {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  font-size: 12px;
+  color: #667284;
+}
+.pt-assist-check-name {
+  font-weight: 600;
+  color: #1f2a3d;
+}
+.pt-assist-check-verdict {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  line-height: 18px;
+  background: #e6f4ea;
+  color: #1a7f37;
+}
+.pt-assist-check-no .pt-assist-check-verdict {
+  background: #fdecec;
+  color: #b42318;
+}
+.pt-assist-check-unknown .pt-assist-check-verdict {
+  background: #fef3e2;
+  color: #b54708;
+}
+.pt-assist-check-na .pt-assist-check-verdict {
+  background: #f2f4f7;
+  color: #98a2b3;
+}
+.pt-assist-check-note {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .pt-assist-ask .pt-assist-evidence-link,
 .pt-gate-assist-verdict .pt-assist-evidence-link {
   margin-left: 2px;
@@ -4741,8 +4785,47 @@
   line-height: 1.55;
   color: #7c4a1e;
 }
+/* 树走完后的两按钮行：查看排查记录 / 开始进行 debug；旁注说明缓存策略。 */
 .pt-cascade-objects-actions {
   padding: 0 12px 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.pt-cascade-record-hint {
+  font-size: 11px;
+  color: #9a6a3b;
+}
+/* 旁挂判定行：模型判断判否后自动多跑的 harness 优化空间结论；与主对象同区但弱化为次级配色。 */
+.pt-cascade-side-judgment {
+  margin: 0 12px 12px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: #f0f6ff;
+  border: 1px solid #b6d0f5;
+  display: grid;
+  gap: 4px;
+}
+.pt-cascade-side-title {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 11px;
+  color: #4a6a99;
+}
+.pt-cascade-side-title > strong {
+  font-size: 12px;
+  font-weight: 550;
+  color: #2456b8;
+}
+.pt-cascade-side-judgment > p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: #3d5a85;
 }
 .dialog-content:has(.pt-route-map) {
   width: min(1100px, 96vw);
@@ -5283,6 +5366,39 @@
 }
 .practice-shell .notice p {
   font-size: 11px;
+}
+/* 旁挂面板：模型判断答否后的 harness 优化空间判断；对象四选一沿用节点判断的单选样式。 */
+.pt-harness-space-assist {
+  margin-top: 6px;
+}
+.pt-harness-space-object {
+  display: grid;
+  gap: 6px;
+}
+.pt-harness-space-object [role="radiogroup"] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.pt-harness-space-object [role="radiogroup"] > label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid #dce1e8;
+  border-radius: 4px;
+  padding: 7px 9px;
+  font-size: 11px;
+  cursor: pointer;
+}
+.pt-harness-space-object label.chosen {
+  border-color: #90ace4;
+  color: #2456b8;
+  background: #edf3ff;
+}
+.pt-harness-space-object input {
+  width: 12px;
+  height: 12px;
+  accent-color: #2e65d3;
 }
 /* ≤900：会话详情提前单列，避免中间态双栏都偏窄。 */
 @media (max-width: 900px) {

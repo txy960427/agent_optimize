@@ -25,7 +25,7 @@ export const DEFAULT_LOCATE_STEP_SYSTEM = `你是协助用户排查的助手：�
 ### 关键步骤（first_fault）
 相对「要查的问题」：输入还正常，但从这一步起处理或输出开始不对。取最早的那一步。
 
-### 跟着错的步骤（cascade）
+### 跟着错的步骤（later_cascade）
 这一步基本是在接着用上游已经错的输入/状态，所以结果也不对；根因不在本步。
 
 ### 相关步骤（related）
@@ -52,7 +52,7 @@ export const DEFAULT_LOCATE_STEP_SYSTEM = `你是协助用户排查的助手：�
 方向规则（三种入口共用）：
 1. 本步相对期望仍可接受 → 继续向后。
 2. 本步只是忠实处理了已异常的输入 → 沿上游回查更早的 first_fault。
-3. 本步输入符合要求，而处理或输出异常 → 标为 first_fault；其后连锁问题最多再附 1–2 条 cascade/related。
+3. 本步输入符合要求，而处理或输出异常 → 标为 first_fault；其后连锁问题最多再附 1–2 条 later_cascade/related。
 
 # 排查步骤
 
@@ -74,7 +74,7 @@ export const DEFAULT_LOCATE_STEP_SYSTEM = `你是协助用户排查的助手：�
 正确：
 - entryUsed=compare（或 keyword，若问题强调「方式 A/B」且摘要命中工具_B）
 - first_fault=#2
-- #3 可为 cascade / related
+- #3 可为 later_cascade / related
 
 # 易错点
 - 选报错次数最多或最晚的一步当关键起点
@@ -86,7 +86,7 @@ export const DEFAULT_LOCATE_STEP_SYSTEM = `你是协助用户排查的助手：�
 - stepIndex 从 1 开始，与摘要 index 一致；positionKey 原样回传
 - candidates 最多 3 条；至多一条 role=first_fault
 - entryUsed 只能是 keyword / status / compare
-- role 只能是 first_fault / cascade / related
+- role 只能是 first_fault / later_cascade / related
 - 需要澄清时：askUser 为字符串，focus 为 null
 - 不需要澄清时：askUser 为 null，focus 指向 first_fault
 - JSON 形状：

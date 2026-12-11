@@ -9,6 +9,7 @@ import { AssemblyAssist } from "./AssemblyAssist";
 import { DecisionAssist } from "./DecisionAssist";
 import { EnvironmentAssist } from "./EnvironmentAssist";
 import { GateAssist } from "./GateAssist";
+import { HarnessSpaceAssist } from "./HarnessSpaceAssist";
 import { ExecutionAssist } from "./ExecutionAssist";
 import { HistoryActionAssist } from "./HistoryActionAssist";
 import { HistoryAssist } from "./HistoryAssist";
@@ -16,6 +17,8 @@ import { ToolRuntimeAssist } from "./ToolRuntimeAssist";
 import { LlmCascadeDesk } from "./LlmCascadeDesk";
 import { SelectionAssist } from "./SelectionAssist";
 import { SettleRecordModal } from "./SettleRecordModal";
+import { fixRouteForCandidate } from "../../domain/fix-route";
+import { loadDebugHealth } from "../../api/debugConsole";
 import {
   decisionNodes,
   deriveDecision,
@@ -633,6 +636,62 @@ function HistoryActionMaterials({
       </div>
       <HistoryMaterials breakdown={breakdown.historySide} onCite={onCite} />
     </>
+  );
+}
+
+function HistoryRetrievalAside({
+  breakdown,
+  onCite,
+}: {
+  breakdown: DeskHistoryActionBreakdown;
+  onCite: (item: DeskEvidenceItem) => void;
+}) {
+  const retrieval = breakdown.calls.filter((call) => call.retrievalLike);
+  if (!breakdown.calls.length) return null;
+  return (
+    <div className="pt-assembly" aria-label="取回侧旁证">
+      <div className="pt-assembly-top">
+        <strong>{breakdown.summary}</strong>
+        <span className="pt-pane-hint">
+          旁证：区分「没发起/取坏」与「取对了没装进」
+        </span>
+      </div>
+      {retrieval.length ? (
+        <div className="pt-step-fold-body">
+          {retrieval.map((call) => (
+            <div key={call.key} className="pt-decision-call">
+              <div className="pt-step-fold-item">
+                <em>调用</em>
+                <p className="pt-decision-use">
+                  {call.name}
+                  <span className="pt-used-tag">{executionStatusLabel[call.status]}</span>
+                </p>
+              </div>
+              <div className="pt-step-fold-item">
+                <em>入参</em>
+                <p>{call.argsText || "无参数"}</p>
+              </div>
+              {call.result ? (
+                <div className="pt-step-fold-item">
+                  <em>返回</em>
+                  <p>{call.result.text || "（空）"}</p>
+                  {call.result.sourcePath ? (
+                    <button type="button" onClick={() => onCite(call.result!)}>
+                      <Quote size={12} />
+                      引用
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+          ))}
+        </div>
+      ) : (
+        <p className="is-absent">
+          未见取回/检索类调用（倾向漏取：本题否 → 下一题核是否已发起）
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -1415,7 +1474,7 @@ export function PracticeDecision({
   update: (p: Partial<Investigation>) => void;
   go: (p: string) => void;
   notify: (s: string) => void;
-  /** 从 /findings 进入或已结案时自动打开排查记录弹窗 */
+  /** 从 /findings 进入时自动打开排查记录弹窗 */
   autoSettleOpen?: boolean;
 }) {
   const [locatedSource, setLocatedSource] = useState<SourceEntry | null>(null);
@@ -1463,7 +1522,36 @@ export function PracticeDecision({
   const [inspected, setInspected] = useState(focus),
     [routeOpen, setRouteOpen] = useState(false),
     [settleOpen, setSettleOpen] = useState(false),
+    [debugChatUrl, setDebugChatUrl] = useState(""),
     [error, setError] = useState("");
+  // 调试跳转：预取聊天页地址（ucopilot-ui?debug），点击时同步 window.open，避免被弹窗拦截。
+  useEffect(() => {
+    if (settlement.kind !== "candidate") return;
+    let cancelled = false;
+    loadDebugHealth()
+      .then((health) => {
+        if (!cancelled && health.chatUrl) setDebugChatUrl(health.chatUrl);
+      })
+      .catch(() => {
+        /* 连不上时留空，点按钮再兜底重试 */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [settlement.kind]);
+  const openDebugConsole = () => {
+    const target = debugChatUrl;
+    const win = window.open(target || "about:blank", "_blank");
+    if (win && !target) {
+      loadDebugHealth()
+        .then((health) => {
+          if (health.chatUrl) win.location.href = health.chatUrl;
+        })
+        .catch(() => {
+          win.close();
+        });
+    }
+  };
   const clearedAssistOnReload = useRef(false);
   const autoOpenedSettle = useRef(false);
   useEffect(() => {
@@ -1472,13 +1560,8 @@ export function PracticeDecision({
   }, [focus]);
   useEffect(() => {
     if (autoOpenedSettle.current) return;
-    if (
-      !autoSettleOpen &&
-      settlement.kind !== "candidate" &&
-      settlement.kind !== "pending"
-    ) {
-      return;
-    }
+    // 只保留 /findings 深链自动开记录弹窗；页内生成记录不再自动弹窗，改按钮打开
+    if (!autoSettleOpen) return;
     if (settlement.kind !== "candidate" && settlement.kind !== "pending") return;
     autoOpenedSettle.current = true;
     setSettleOpen(true);
@@ -1648,7 +1731,6 @@ export function PracticeDecision({
         selectionFault: {},
         decisionNotes: savedNote ? { D1: savedNote } : {},
         pending: gateDraft === "unknown" ? savedNote : "",
-        verificationResult: "",
         history: [
           ...inv.history,
           ...(submitted
@@ -1695,7 +1777,8 @@ export function PracticeDecision({
         selectionFault: keep.selectionFault ?? {},
         decisionNotes: { ...keep.decisionNotes, [inspected]: note },
         pending: draft === "unknown" ? note : inv.gateAnswer === "unknown" ? inv.pending : "",
-        verificationResult: "",
+        // 模型判断保存为非「否」时，旁挂次优化记录不再成立，一并清空
+        ...(inspected === "D2" && draft !== "no" ? { secondary: undefined } : {}),
         history: [
           ...inv.history,
           ...(inv.answers[inspected]
@@ -1766,7 +1849,8 @@ export function PracticeDecision({
         issueBrief: brief,
         pending: inv.pending,
         decisionNotes: inv.decisionNotes,
-        reviewMode: practice.reviewMode === "llm" ? "llm" : "manual",
+        secondary: inv.secondary,
+        reviewMode: practice.reviewMode === "manual" ? "manual" : "llm",
         locationLabel: stepLabel,
         modelLabel,
         sessionId: trace.sessionId,
@@ -1822,15 +1906,21 @@ export function PracticeDecision({
     }
     setSettleOpen(false);
   }
-  // LLM 辅助：未落结案答案前走级联诊断台；「写入排查记录」或「改人工」后回普通决策台。
+  // LLM 辅助：未落结案答案前走级联诊断台；树走完自动生成记录后仍留在级联台（reviewMode "llm"），
+  // 普通决策台只经「改人工核对」进入。
   const cascadeAnswers = Object.keys(inv.answers ?? {}).length;
-  if (practice.reviewMode === "llm" && !inv.gateAnswer && cascadeAnswers === 0) {
+  if (
+    practice.reviewMode === "llm" ||
+    (practice.reviewMode !== "manual" && !inv.gateAnswer && cascadeAnswers === 0)
+  ) {
+    // 级联台提前返回；「开始进行 debug」不再弹抽屉，直接新标签跳聊天页调试环境。
     return (
       <LlmCascadeDesk
         trace={trace}
         inv={inv}
         update={update}
         notify={notify}
+        onOpenDebug={openDebugConsole}
       />
     );
   }
@@ -1884,6 +1974,12 @@ export function PracticeDecision({
                 {canReplaySettle ? (
                   <Button variant="secondary" onClick={() => setSettleOpen(true)}>
                     查看排查记录
+                  </Button>
+                ) : null}
+                {settlement.kind === "candidate" &&
+                fixRouteForCandidate(settlement.candidateId)?.fixable ? (
+                  <Button variant="secondary" onClick={openDebugConsole}>
+                    开始进行 debug
                   </Button>
                 ) : null}
                 <Button variant="secondary" onClick={() => setRouteOpen(true)}>
@@ -1976,7 +2072,10 @@ export function PracticeDecision({
               stepResults={evidenceSource.tools}
             />
           ) : inspected === "H1" ? (
-            <HistoryMaterials breakdown={historyBreakdown} onCite={cite} />
+            <>
+              <HistoryRetrievalAside breakdown={historyActionBreakdown} onCite={cite} />
+              <HistoryMaterials breakdown={historyBreakdown} onCite={cite} />
+            </>
           ) : inspected === "H1A" ? (
             <HistoryActionMaterials breakdown={historyActionBreakdown} onCite={cite} />
           ) : inspected === "H2" ? (
@@ -2099,7 +2198,6 @@ export function PracticeDecision({
                       breakdown={inputBreakdown}
                       stepOutput={stepOutput}
                       stepResults={evidenceSource.tools}
-                      autoStart={practice.reviewMode === "llm"}
                       onApply={({ gateDraft: nextGate, gateNote: nextNote }) => {
                         update({
                           practice: {
@@ -2192,7 +2290,6 @@ export function PracticeDecision({
                         selectionBreakdown={skillSelectionBreakdown}
                         inputBreakdown={inputBreakdown}
                         stepOutput={stepOutput}
-                        autoStart={practice.reviewMode === "llm"}
                         onApply={({ draft: nextDraft, note: nextNote }) => {
                           update({
                             practice: {
@@ -2220,7 +2317,6 @@ export function PracticeDecision({
                         decisionBreakdown={decisionBreakdown}
                         inputBreakdown={inputBreakdown}
                         stepOutput={stepOutput}
-                        autoStart={practice.reviewMode === "llm"}
                         onApply={({ draft: nextDraft, note: nextNote }) => {
                           update({
                             practice: {
@@ -2230,6 +2326,30 @@ export function PracticeDecision({
                             },
                           });
                           setError("");
+                        }}
+                      />
+                    ) : null}
+                    {inspected === "D2" && draft === "no" ? (
+                      <HarnessSpaceAssist
+                        enabled={editable}
+                        issueBrief={brief}
+                        sessionId={trace.sessionId}
+                        traceId={trace.id}
+                        stepLabel={stepLabel}
+                        stepKey={assistStepKey}
+                        stepIndex={inv.loop}
+                        stepCount={trace.loopCount || trace.generationCount || ""}
+                        observationName={modelLabel}
+                        {...assistContext}
+                        decisionBreakdown={decisionBreakdown}
+                        inputBreakdown={inputBreakdown}
+                        stepOutput={stepOutput}
+                        onApply={({ secondary }) => {
+                          update({
+                            secondary: secondary
+                              ? { object: secondary.object, note: secondary.note }
+                              : undefined,
+                          });
                         }}
                       />
                     ) : null}
@@ -2248,7 +2368,6 @@ export function PracticeDecision({
                         breakdown={inputBreakdown}
                         structure={assemblyStructure}
                         stepOutput={stepOutput}
-                        autoStart={practice.reviewMode === "llm"}
                         onApply={({ draft: nextDraft, note: nextNote }) => {
                           update({
                             practice: {
@@ -2279,7 +2398,6 @@ export function PracticeDecision({
                         executionBreakdown={executionBreakdown}
                         inputBreakdown={inputBreakdown}
                         stepOutput={stepOutput}
-                        autoStart={practice.reviewMode === "llm"}
                         onApply={({ draft: nextDraft, note: nextNote }) => {
                           update({
                             practice: {
@@ -2308,9 +2426,9 @@ export function PracticeDecision({
                         observationName={modelLabel}
                         {...assistContext}
                         historyBreakdown={historyBreakdown}
+                        historyActionBreakdown={historyActionBreakdown}
                         inputBreakdown={inputBreakdown}
                         stepOutput={stepOutput}
-                        autoStart={practice.reviewMode === "llm"}
                         onApply={({ draft: nextDraft, note: nextNote }) => {
                           update({
                             practice: {
@@ -2341,7 +2459,6 @@ export function PracticeDecision({
                         historyActionBreakdown={historyActionBreakdown}
                         inputBreakdown={inputBreakdown}
                         stepOutput={stepOutput}
-                        autoStart={practice.reviewMode === "llm"}
                         onApply={({ draft: nextDraft, note: nextNote }) => {
                           update({
                             practice: {
@@ -2372,7 +2489,6 @@ export function PracticeDecision({
                         toolRuntimeBreakdown={toolRuntimeBreakdown}
                         inputBreakdown={inputBreakdown}
                         stepOutput={stepOutput}
-                        autoStart={practice.reviewMode === "llm"}
                         onApply={({ draft: nextDraft, note: nextNote }) => {
                           update({
                             practice: {
@@ -2403,7 +2519,6 @@ export function PracticeDecision({
                         environmentRecords={evidenceSource.environment}
                         inputBreakdown={inputBreakdown}
                         stepOutput={stepOutput}
-                        autoStart={practice.reviewMode === "llm"}
                         onApply={({ draft: nextDraft, note: nextNote }) => {
                           update({
                             practice: {
@@ -2501,6 +2616,9 @@ export function PracticeDecision({
         onImportCitations={citationArchive.merge}
         open={settleOpen}
         record={settleRecord}
+        candidateId={
+          settlement.kind === "candidate" ? settlement.candidateId : null
+        }
         onOpenChange={setSettleOpen}
         onReview={reopenLastForReview}
       />

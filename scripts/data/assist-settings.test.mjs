@@ -18,9 +18,9 @@ import {
   buildContextVars,
 } from "@agent-optimize/shared/assist-verdict.mjs";
 
-test("配置合同：11项能力按内容块拆分，判断标准确实进入最终System", () => {
+test("配置合同：12项能力按内容块拆分，判断标准确实进入最终System", () => {
   const settings = defaultAssistSettings({ mode: "mock", model: "model-a" });
-  assert.equal(ASSIST_CAPABILITIES.length, 11);
+  assert.equal(ASSIST_CAPABILITIES.length, 12);
   for (const { id } of ASSIST_CAPABILITIES) {
     assert.ok(settings.nodes[id].intro);
     assert.ok(settings.nodes[id].sections.length);

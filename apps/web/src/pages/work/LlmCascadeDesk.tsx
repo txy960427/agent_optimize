@@ -1,6 +1,7 @@
 import {useAssistRuntime} from "../../api/assistSettings";
 import { AssistSourceLocation } from "../../components/AssistSourceLocation";
 import { locateCitationSource } from "../../domain/assist-source-location";
+import { fixRouteForCandidate } from "../../domain/fix-route";
 import type { SourceEntry } from "@agent-optimize/shared/assist-sources.mjs";
 import { AssistReferences } from "../../components/AssistReferences";
 import { useCitationArchive } from "../../components/useCitationArchive";
@@ -14,6 +15,10 @@ import {
   DEFAULT_DECISION_CRITERIA_TEXT,
   summarizeDecisionMaterials,
 } from '@agent-optimize/shared/assist-decision.mjs';
+import {
+  DEFAULT_HARNESS_SPACE_CRITERIA_TEXT,
+  summarizeHarnessSpaceMaterials,
+} from '@agent-optimize/shared/assist-harness-space.mjs';
 import {
   DEFAULT_EXECUTION_CRITERIA_TEXT,
   summarizeExecutionMaterials,
@@ -29,6 +34,7 @@ import {
 import {
   DEFAULT_HISTORY_CRITERIA_TEXT,
   summarizeHistoryMaterials,
+  summarizeRetrievalSide,
 } from '@agent-optimize/shared/assist-history.mjs';
 import {
   DEFAULT_HISTORY_ACTION_CRITERIA_TEXT,
@@ -62,10 +68,14 @@ import {
   type Verdict,
 } from "../../domain/data";
 import {
+  applyCascadeSideJudgment,
   applyCascadeVerdict,
   cascadeActiveWork,
+  cascadeFindingSource,
   cascadeMarkRunning,
   cascadePriorReasons,
+  cascadeRecordDue,
+  cascadeRunKey,
   cascadeRunningNode,
   cascadeVisitedIds,
   createCascadeRun,
@@ -110,6 +120,7 @@ import {
   judgeEnvironmentInput,
   judgeExecutionInput,
   judgeGateInput,
+  judgeHarnessSpaceInput,
   judgeHistoryActionInput,
   judgeHistoryInput,
   judgeSelectionInput,
@@ -838,6 +849,8 @@ type Props = {
   inv: Investigation;
   update: (patch: Partial<Investigation>) => void;
   notify: (message: string) => void;
+  /** 「开始进行 debug」：新标签跳转聊天页调试环境（ucopilot-ui?debug） */
+  onOpenDebug?: () => void;
 };
 
 function asAnswer(value: unknown): Answer {
@@ -865,7 +878,7 @@ async function stubNodeVerdict(nodeId: string): Promise<NodeVerdict> {
   };
 }
 
-export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
+export function LlmCascadeDesk({ trace, inv, update, notify, onOpenDebug }: Props) {
   const [locatedSource,setLocatedSource]=useState<SourceEntry|null>(null);
   const citationArchive = useCitationArchive(inv, update);
   const practice = practiceState(inv);
@@ -917,6 +930,13 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
     }
     setRun(createCascadeRun({ entry, continueAfterFinding: false }));
   }, [trace.id, assistStepKey, entry]);
+
+  // 决策树走完（终态且已定位到待优化对象）即自动生成排查记录；
+  // 同一次结论已生成过（指纹相同）或已改人工核对时不重复生成。
+  useEffect(() => {
+    if (!cascadeRecordDue(run, inv)) return;
+    applyFindingsToInvestigation();
+  }, [run, inv]);
 
   const model =
     trace.observations.find((o) => o.id === inv.modelObservationId) ??
@@ -1032,12 +1052,11 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
   const citationScope = JSON.stringify([brief, trace.id, trace.source.fingerprint, inv.location?.key, inv.loop]);
   useEffect(() => () => { stopRef.current = true; runAbortRef.current?.abort(); }, [citationScope]);
 
-  async function judgeNode(
-    nodeId: string,
+  function buildJudgeCommon(
     cascadePriorJson: unknown[],
     signal: AbortSignal,
-    configRevision?:string,
-  ): Promise<NodeVerdict> {
+    configRevision?: string,
+  ) {
     const traceStepsJson = buildTraceStepsJson(
       stepsFor(trace, inv),
       inv.loop,
@@ -1057,7 +1076,7 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
       ].sort((a, b) => String(a.time).localeCompare(String(b.time))),
       trace.id,
     );
-    const common = {
+    return {
       configRevision,
       issueBrief: brief,
       sourceContext: {sourceFingerprint:trace.source.fingerprint,sourceVersion:trace.source.version,positionKey:inv.location?.key,modelObservationId:model?.id},
@@ -1072,6 +1091,15 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
       cascadePriorJson,
       signal,
     };
+  }
+
+  async function judgeNode(
+    nodeId: string,
+    cascadePriorJson: unknown[],
+    signal: AbortSignal,
+    configRevision?:string,
+  ): Promise<NodeVerdict> {
+    const common = buildJudgeCommon(cascadePriorJson, signal, configRevision);
 
     if (nodeId === "D1") {
       const materials = summarizeGateMaterials(inputBreakdown, {
@@ -1100,7 +1128,10 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
 
     if (nodeId === "H1") {
       const materials = withStepBackground(
-        summarizeHistoryMaterials(historyBreakdown),
+        {
+          ...summarizeHistoryMaterials(historyBreakdown),
+          retrievalSide: summarizeRetrievalSide(historyActionBreakdown),
+        },
         summarizeStepBackground({ inputBreakdown, stepOutput }),
       );
       const response = await judgeHistoryInput({
@@ -1332,6 +1363,44 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
     return stubNodeVerdict(nodeId);
   }
 
+  /** 旁挂判定：模型判断判否后多跑一次的 harness是否有优化空间判断；材料复用决策摘要 + 输入预览。 */
+  async function judgeSideJudgment(
+    cascadePriorJson: unknown[],
+    signal: AbortSignal,
+    configRevision?: string,
+  ): Promise<{
+    decision: "yes" | "no" | "unknown";
+    secondary: "prompt" | "skill" | "tool" | "memory" | null;
+    reason: string;
+    askUser: string | null;
+    detail: CascadeStepDetail;
+  }> {
+    const materials = withStepBackground(
+      summarizeHarnessSpaceMaterials({ decisionBreakdown, inputBreakdown }),
+      summarizeStepBackground({ inputBreakdown, stepOutput }),
+    );
+    const response = await judgeHarnessSpaceInput({
+      ...buildJudgeCommon(cascadePriorJson, signal, configRevision),
+      criteriaText: DEFAULT_HARNESS_SPACE_CRITERIA_TEXT,
+      materials,
+    });
+    if (!response.ok) throw new Error(response.error);
+    const decision = asAnswer(response.result.decision);
+    return {
+      decision: decision === "yes" || decision === "no" ? decision : "unknown",
+      secondary: response.result.secondary ?? null,
+      reason: response.result.reason || "",
+      askUser: response.result.askUser,
+      detail: {
+        source: "api",
+        parsed: response.result,
+        citationContext: response.citationContext,
+        prompt: response.prompt,
+        raw: response.raw || JSON.stringify(response.result, null, 2),
+      },
+    };
+  }
+
   async function runCascade(signal: AbortSignal) {
     stopRef.current = false;
     setError("");
@@ -1375,6 +1444,26 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
           detail: verdict.detail,
         });
         commitRun(current);
+        // 旁挂判定：模型判断判否（主因落模型）后自动多跑一次；不占 maxSteps、单次不级联；失败不阻断主路
+        if (
+          work.nodeId === "D2" &&
+          verdict.decision === "no" &&
+          !verdict.askUser &&
+          !current.sideJudgment
+        ) {
+          try {
+            const side = await judgeSideJudgment(
+              formatCascadePriorJson(cascadePriorReasons(current, work.threadId)),
+              signal,
+              runtime.revision ?? undefined,
+            );
+            if (stopRef.current || signal.aborted) break;
+            current = applyCascadeSideJudgment(current, side);
+            commitRun(current);
+          } catch {
+            // 旁挂失败不记次优化，主路结论不受影响
+          }
+        }
       } catch (reason) {
         if (signal.aborted || stopRef.current) break;
         const message = String((reason as Error)?.message ?? reason);
@@ -1458,6 +1547,11 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
         notes[step.nodeId] = step.reason;
       }
     }
+    // 旁挂判定判是才落次优化对象；判否/证据不足/未跑都不落（清掉旧值）
+    const sideSecondary =
+      run.sideJudgment?.decision === "yes" && run.sideJudgment.secondary
+        ? { object: run.sideJudgment.secondary, note: run.sideJudgment.reason }
+        : undefined;
     update({
       stage: 3,
       gateAnswer: gate || undefined,
@@ -1476,10 +1570,12 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
         ...notes,
         D1: notes.D1 || inv.decisionNotes.D1 || "",
       },
+      ...(sideSecondary ? { secondary: sideSecondary } : { secondary: undefined }),
       practice: {
         ...practice,
         rootSubmitted: true,
         reviewMode: "llm",
+        cascadeAppliedKey: cascadeRunKey(run),
         drafts: {},
         draftNotes: {},
         gateDraft: gate || undefined,
@@ -1487,8 +1583,7 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
         selectionFaultDrafts: {},
       },
     });
-    setSettleOpen(true);
-    notify(`已写入主对象：${objectById(primary.objectId).name}`);
+    notify(`决策树走完，已生成排查记录：主对象 ${objectById(primary.objectId).name}`);
   }
 
   const settleRecord = deskSettleRecord({
@@ -1512,12 +1607,24 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
     ),
     reviewMode: "llm",
     pending: "",
+    secondary:
+      run.sideJudgment?.decision === "yes" && run.sideJudgment.secondary
+        ? { object: run.sideJudgment.secondary, note: run.sideJudgment.reason }
+        : undefined,
   });
 
   const running = cascadeRunningNode(run);
   const visited = cascadeVisitedIds(run);
   const configured = runtime.loaded?runtime.configured:!!status?.configured;
   const busy = run.status === "running";
+  // 决策树走完（终态且有对象）才出现「查看排查记录 / 开始 debug」；排查中途不显示
+  const recordReady =
+    run.findings.length > 0 && (run.status === "done" || run.status === "stopped");
+  // 主对象可在调试台修复（prompt/skill/tool）才给「开始进行 debug」；模型/记忆/环境/架构不给死入口
+  const primaryFinding =
+    run.findings.find((finding) => finding.primary) ?? run.findings[0];
+  const debugFixable =
+    recordReady && !!fixRouteForCandidate(primaryFinding?.objectId)?.fixable;
 
   return (
     <section className="pt-cascade" aria-label="AI辅助核对">
@@ -1705,9 +1812,12 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
             {objectsOpen && run.findings.length ? (
               <ul>
                 {run.findings.map((finding) => {
+                  const source = cascadeFindingSource(run, finding);
                   const parts = [
                     objectById(finding.objectId).name,
-                    `来自「${decisionQuestionShortLabel(finding.nodeId)}」`,
+                    source.nodeId === finding.nodeId
+                      ? `来自「${decisionQuestionShortLabel(source.nodeId)}」`
+                      : `问题出自「${decisionQuestionShortLabel(source.nodeId)}」· 经「${decisionQuestionShortLabel(finding.nodeId)}」归因`,
                   ];
                   if (finding.threadId !== "main") parts.push("次要路径");
                   else if (run.findings.length > 1 && finding.primary)
@@ -1715,15 +1825,36 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
                   return (
                     <li key={finding.id}>
                       <strong>{parts.join(" · ")}</strong>
-                      <p>{finding.reason}</p>
+                      <p>{source.reason}</p>
                     </li>
                   );
                 })}
               </ul>
             ) : null}
-            {run.findings.length ? (
+            {run.sideJudgment ? (
+              <div className="pt-cascade-side-judgment">
+                <p className="pt-cascade-side-title">
+                  旁挂判定 · harness是否有优化空间
+                  <strong>
+                    {run.sideJudgment.decision === "yes"
+                      ? `是 · 次优化 ${objectById(run.sideJudgment.secondary ?? "prompt").name}`
+                      : run.sideJudgment.decision === "no"
+                        ? "否 · 无次优化，先改模型"
+                        : "证据不足 · 不记次优化"}
+                  </strong>
+                </p>
+                <p>{run.sideJudgment.reason}</p>
+              </div>
+            ) : null}
+            {recordReady ? (
               <div className="pt-cascade-objects-actions">
-                <Button onClick={applyFindingsToInvestigation}>写入排查记录</Button>
+                <span className="pt-cascade-record-hint">
+                  已生成排查记录 · 本 Trace 保留最新一次
+                </span>
+                <Button onClick={() => setSettleOpen(true)}>查看排查记录</Button>
+                {debugFixable && onOpenDebug ? (
+                  <Button onClick={onOpenDebug}>开始进行 debug</Button>
+                ) : null}
               </div>
             ) : null}
           </section>
@@ -1772,6 +1903,7 @@ export function LlmCascadeDesk({ trace, inv, update, notify }: Props) {
         open={settleOpen}
         onOpenChange={setSettleOpen}
         record={settleRecord}
+        candidateId={recordReady && primaryFinding ? primaryFinding.objectId : null}
         onReview={() => {
           update({ stage: 4 });
           setSettleOpen(false);

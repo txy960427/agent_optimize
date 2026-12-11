@@ -11,9 +11,13 @@ const server = await createServer({
 
 try {
   const {
+    applyCascadeSideJudgment,
     applyCascadeVerdict,
     cascadeActiveWork,
+    cascadeFindingSource,
     cascadePriorReasons,
+    cascadeRecordDue,
+    cascadeRunKey,
     createCascadeRun,
   } = await server.ssrLoadModule("/src/domain/cascade-run.ts");
 
@@ -202,6 +206,223 @@ try {
     assert.equal(cascadeActiveWork(legacy)?.nodeId,"E1");
     const unknown=applyCascadeVerdict(createCascadeRun(),{threadId:"main",nodeId:"D1",decision:"unknown",reason:"材料不足",detail:{source:"api",citationContext:{version:1,requestId:"r",snapshotId:"s",mode:"short_quote",state:"pending",sources:[],resolutions:[],groups:[{state:"pending"}]}}});
     assert.equal(unknown.status,"paused");assert.deepEqual(unknown.answers,{});
+  });
+
+  test("问题出处：H4E 是落 tool，出处为上游 H4 的否（排除式归因）", () => {
+    let run = createCascadeRun();
+    run = applyCascadeVerdict(run, { threadId: "main", nodeId: "D1", decision: "yes", reason: "输入够" });
+    run = applyCascadeVerdict(run, { threadId: "main", nodeId: "E1", decision: "yes", reason: "环境支撑" });
+    run = applyCascadeVerdict(run, { threadId: "main", nodeId: "D2", decision: "yes", reason: "决策符合预期" });
+    run = applyCascadeVerdict(run, { threadId: "main", nodeId: "H4", decision: "no", reason: "返回无对应字段，属工具能力缺口" });
+    run = applyCascadeVerdict(run, { threadId: "main", nodeId: "H4E", decision: "yes", reason: "无运行类阻碍，归工具" });
+    const finding = run.findings[0];
+    assert.equal(finding.objectId, "tool");
+    assert.equal(finding.nodeId, "H4E");
+    const source = cascadeFindingSource(run, finding);
+    assert.equal(source.nodeId, "H4");
+    assert.equal(source.reason, "返回无对应字段，属工具能力缺口");
+  });
+
+  test("问题出处取同线程最近的否：H1A 是落 memory，出处为 H1 而非 D1", () => {
+    let run = createCascadeRun();
+    run = applyCascadeVerdict(run, { threadId: "main", nodeId: "D1", decision: "no", reason: "输入不齐" });
+    run = applyCascadeVerdict(run, { threadId: "main", nodeId: "H1", decision: "no", reason: "依赖历史但取回缺失" });
+    run = applyCascadeVerdict(run, { threadId: "main", nodeId: "H1A", decision: "yes", reason: "已见取回调用" });
+    const finding = run.findings[0];
+    assert.equal(finding.objectId, "memory");
+    const source = cascadeFindingSource(run, finding);
+    assert.equal(source.nodeId, "H1");
+    assert.equal(source.reason, "依赖历史但取回缺失");
+  });
+
+  test("落对象那步自判否：出处维持它自己（不追上游否）", () => {
+    let run = createCascadeRun();
+    run = applyCascadeVerdict(run, { threadId: "main", nodeId: "D1", decision: "no", reason: "输入不齐" });
+    run = applyCascadeVerdict(run, { threadId: "main", nodeId: "H1", decision: "yes", reason: "历史取回正常" });
+    run = applyCascadeVerdict(run, { threadId: "main", nodeId: "H2", decision: "no", reason: "缺装系统提示词" });
+    const finding = run.findings[0];
+    assert.equal(finding.objectId, "prompt");
+    const source = cascadeFindingSource(run, finding);
+    assert.equal(source.nodeId, "H2");
+    assert.equal(source.reason, "缺装系统提示词");
+  });
+
+  test("一路判是落 architecture：线程内无否步，出处维持落点自己", () => {
+    let run = createCascadeRun();
+    run = applyCascadeVerdict(run, { threadId: "main", nodeId: "D1", decision: "yes", reason: "输入够" });
+    run = applyCascadeVerdict(run, { threadId: "main", nodeId: "E1", decision: "yes", reason: "环境支撑" });
+    run = applyCascadeVerdict(run, { threadId: "main", nodeId: "D2", decision: "yes", reason: "决策符合预期" });
+    run = applyCascadeVerdict(run, { threadId: "main", nodeId: "H4", decision: "yes", reason: "无直连可核" });
+    const finding = run.findings[0];
+    assert.equal(finding.objectId, "architecture");
+    const source = cascadeFindingSource(run, finding);
+    assert.equal(source.nodeId, "H4");
+    assert.equal(source.reason, "无直连可核");
+  });
+
+  test("落对象那步判 na：同样按排除式找最近否步", () => {
+    let run = createCascadeRun();
+    run = applyCascadeVerdict(run, { threadId: "main", nodeId: "D1", decision: "no", reason: "输入不齐" });
+    run = applyCascadeVerdict(run, { threadId: "main", nodeId: "H1", decision: "yes", reason: "历史取回正常" });
+    run = applyCascadeVerdict(run, { threadId: "main", nodeId: "H2", decision: "yes", reason: "装配规范" });
+    run = applyCascadeVerdict(run, { threadId: "main", nodeId: "H3", decision: "yes", reason: "无 Skill 场景" });
+    run = applyCascadeVerdict(run, { threadId: "main", nodeId: "H4", decision: "na", reason: "无直连可核" });
+    const finding = run.findings[0];
+    assert.equal(finding.objectId, "architecture");
+    const source = cascadeFindingSource(run, finding);
+    assert.equal(source.nodeId, "D1");
+    assert.equal(source.reason, "输入不齐");
+  });
+
+  test("次要线程的问题出处只在本线程找：不借主线程的否", () => {
+    let run = createCascadeRun({ continueAfterFinding: true });
+    run = applyCascadeVerdict(run, { threadId: "main", nodeId: "H3", decision: "no", reason: "选错 Skill" });
+    assert.equal(run.threads.find((t) => t.id === "main-cont")?.currentNodeId, "H4");
+    run = applyCascadeVerdict(run, { threadId: "main-cont", nodeId: "H4", decision: "no", reason: "能力缺口" });
+    run = applyCascadeVerdict(run, { threadId: "main-cont", nodeId: "H4E", decision: "yes", reason: "无运行类阻碍" });
+    const toolFinding = run.findings.find((f) => f.objectId === "tool");
+    assert.equal(toolFinding?.threadId, "main-cont");
+    const source = cascadeFindingSource(run, toolFinding);
+    assert.equal(source.nodeId, "H4");
+    assert.equal(source.reason, "能力缺口");
+
+    let run2 = createCascadeRun({ continueAfterFinding: true });
+    run2 = applyCascadeVerdict(run2, { threadId: "main", nodeId: "H3", decision: "no", reason: "选错 Skill" });
+    run2 = applyCascadeVerdict(run2, { threadId: "main-cont", nodeId: "H4", decision: "yes", reason: "无直连可核" });
+    const archFinding = run2.findings.find((f) => f.objectId === "architecture");
+    assert.equal(archFinding?.threadId, "main-cont");
+    const source2 = cascadeFindingSource(run2, archFinding);
+    assert.equal(source2.nodeId, "H4");
+    assert.equal(source2.reason, "无直连可核");
+  });
+
+  test("落点那步不在记录里（异常旧档）：兜底用条目自己", () => {
+    let run = createCascadeRun();
+    run = applyCascadeVerdict(run, { threadId: "main", nodeId: "D1", decision: "yes", reason: "输入够" });
+    const legacy = {
+      id: "f-1",
+      objectId: "tool",
+      nodeId: "H4E",
+      threadId: "main",
+      reason: "旧档理由",
+      primary: true,
+    };
+    const source = cascadeFindingSource(run, legacy);
+    assert.equal(source.nodeId, "H4E");
+    assert.equal(source.reason, "旧档理由");
+  });
+
+  test("旁挂判定：判是落次优化对象；不进 steps/threads、不占 maxSteps", () => {
+    let run = createCascadeRun();
+    run = applyCascadeVerdict(run, { threadId: "main", nodeId: "D1", decision: "yes", reason: "输入够" });
+    run = applyCascadeVerdict(run, { threadId: "main", nodeId: "E1", decision: "yes", reason: "条件可用" });
+    run = applyCascadeVerdict(run, { threadId: "main", nodeId: "D2", decision: "no", reason: "输入已够用仍选错" });
+    assert.equal(run.findings[0].objectId, "model");
+    const stepsBefore = run.steps.length;
+    const threadsBefore = run.threads.length;
+    run = applyCascadeSideJudgment(run, {
+      decision: "yes",
+      secondary: "prompt",
+      reason: "输入超长且关键约束被淹没，先精简/置顶该约束",
+    });
+    assert.equal(run.sideJudgment.decision, "yes");
+    assert.equal(run.sideJudgment.secondary, "prompt");
+    assert.match(run.sideJudgment.reason, /精简/);
+    // 旁挂不进走图循环：steps/threads 不变，不产生新线程
+    assert.equal(run.steps.length, stepsBefore);
+    assert.equal(run.threads.length, threadsBefore);
+    assert.equal(run.threads.some((t) => t.id.includes("side")), false);
+  });
+
+  test("旁挂判定：判否/证据不足不落对象；追问按证据不足处理", () => {
+    let run = createCascadeRun();
+    run = applyCascadeSideJudgment(run, { decision: "no", secondary: null, reason: "输入已精简，先改模型" });
+    assert.equal(run.sideJudgment.decision, "no");
+    assert.equal(run.sideJudgment.secondary, null);
+
+    let run2 = createCascadeRun();
+    run2 = applyCascadeSideJudgment(run2, { decision: "unknown", secondary: null, reason: "看不出错在哪" });
+    assert.equal(run2.sideJudgment.decision, "unknown");
+    assert.equal(run2.sideJudgment.secondary, null);
+
+    let run3 = createCascadeRun();
+    run3 = applyCascadeSideJudgment(run3, {
+      decision: "yes",
+      secondary: "memory",
+      reason: "",
+      askUser: "请补充本步实际输入全文。",
+    });
+    assert.equal(run3.sideJudgment.decision, "unknown");
+    assert.equal(run3.sideJudgment.secondary, null);
+    assert.match(run3.sideJudgment.reason, /需要补充/);
+  });
+
+  test("旁挂判定：单次不级联，已有记录不再覆盖；非法对象不落", () => {
+    let run = createCascadeRun();
+    run = applyCascadeSideJudgment(run, { decision: "yes", secondary: "tool", reason: "入参描述含糊" });
+    run = applyCascadeSideJudgment(run, { decision: "no", secondary: null, reason: "后来改判否" });
+    assert.equal(run.sideJudgment.decision, "yes");
+    assert.equal(run.sideJudgment.secondary, "tool");
+
+    let run2 = createCascadeRun();
+    run2 = applyCascadeSideJudgment(run2, { decision: "yes", secondary: "model", reason: "越界对象" });
+    assert.equal(run2.sideJudgment.secondary, null);
+  });
+
+  test("cascadeRecordDue：终态且有 findings 才自动生成排查记录", () => {
+    let run = createCascadeRun();
+    run = applyCascadeVerdict(run, { threadId: "main", nodeId: "H4", decision: "no", reason: "直连选错" });
+    run = applyCascadeVerdict(run, { threadId: "main", nodeId: "H4E", decision: "yes", reason: "归工具" });
+    assert.equal(run.status, "done");
+    assert.ok(run.findings.length > 0);
+    assert.equal(cascadeRecordDue(run, {}), true);
+  });
+
+  test("cascadeRecordDue：运行中/暂停/无 findings 不生成", () => {
+    const running = { status: "running", findings: [{ id: "f1" }] };
+    assert.equal(cascadeRecordDue(running, {}), false);
+    const paused = { status: "paused", findings: [{ id: "f1" }] };
+    assert.equal(cascadeRecordDue(paused, {}), false);
+    const idleNoFindings = { status: "done", findings: [] };
+    assert.equal(cascadeRecordDue(idleNoFindings, {}), false);
+  });
+
+  test("cascadeRecordDue：同一次结论已生成过（marker）或改人工后不重复生成", () => {
+    let run = createCascadeRun();
+    run = applyCascadeVerdict(run, { threadId: "main", nodeId: "H4", decision: "no", reason: "直连选错" });
+    run = applyCascadeVerdict(run, { threadId: "main", nodeId: "H4E", decision: "yes", reason: "归工具" });
+    const key = cascadeRunKey(run);
+    assert.equal(cascadeRecordDue(run, { practice: { cascadeAppliedKey: key } }), false);
+    assert.equal(cascadeRecordDue(run, { practice: { reviewMode: "manual" } }), false);
+  });
+
+  test("cascadeRecordDue：重跑后结论有变则再次生成", () => {
+    let run = createCascadeRun();
+    run = applyCascadeVerdict(run, { threadId: "main", nodeId: "H4", decision: "no", reason: "直连选错" });
+    run = applyCascadeVerdict(run, { threadId: "main", nodeId: "H4E", decision: "yes", reason: "归工具" });
+    const key = cascadeRunKey(run);
+    let rerun = createCascadeRun();
+    rerun = applyCascadeVerdict(rerun, { threadId: "main", nodeId: "H4", decision: "no", reason: "另一次直连选错" });
+    rerun = applyCascadeVerdict(rerun, { threadId: "main", nodeId: "H4E", decision: "no", reason: "转环境" });
+    assert.notEqual(cascadeRunKey(rerun), key);
+    assert.equal(cascadeRecordDue(rerun, { practice: { cascadeAppliedKey: key } }), true);
+  });
+
+  test("cascadeRecordDue：H4 入口无 gateAnswer，靠 marker 防循环", () => {
+    let run = createCascadeRun({ entry: "H4" });
+    run = applyCascadeVerdict(run, { threadId: "main", nodeId: "H4", decision: "yes", reason: "归架构" });
+    assert.equal(run.status, "done");
+    assert.ok(run.findings.length > 0);
+    assert.equal(cascadeRecordDue(run, {}), true);
+    assert.equal(
+      cascadeRecordDue(run, { practice: { cascadeAppliedKey: cascadeRunKey(run) } }),
+      false,
+    );
+  });
+
+  test("cascadeRecordDue：stopped 终态带 findings 也生成（与原写入按钮同口径）", () => {
+    const stopped = { status: "stopped", findings: [{ id: "f1" }] };
+    assert.equal(cascadeRecordDue(stopped, {}), true);
   });
 } finally {
   await server.close();

@@ -99,7 +99,8 @@ test("parse：no 不再要求 selectionFault；yes 可无 fault", () => {
     decision: "na",
     reason: "未见 Skill",
   });
-  assert.equal(na.ok, true);
+  assert.equal(na.ok, false);
+  if (!na.ok) assert.match(na.error, /不接受 decision=na/);
 });
 
 test("apply 写入 draft/note，不再回填 fault", () => {

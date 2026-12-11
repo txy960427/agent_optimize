@@ -9,7 +9,6 @@ import {
   withStepBackground,
 } from "./assist-step-background.mjs";
 import {
-  ASSIST_VERDICT_SCHEMA_VERSION,
   buildContextVars,
   fillTemplate,
   parseAssistVerdict,
@@ -25,7 +24,8 @@ export {
 
 export const ASSIST_HISTORY_ACTION_PROMPT_KEY =
   "agent-tuning-assist-history-action-prompt";
-export const ASSIST_HISTORY_ACTION_SCHEMA_VERSION = ASSIST_VERDICT_SCHEMA_VERSION;
+/** v4：判是的 reason 合同变更（第一句先引上游否因，再写归因），旧存量提示词回退默认。 */
+export const ASSIST_HISTORY_ACTION_SCHEMA_VERSION = 4;
 
 export const DEFAULT_HISTORY_ACTION_CRITERIA_TEXT = `1. 前提：上游「历史相关」已否；本题不再判要不要历史。
 2. 发起：本步/同轮是否出现取回、记忆、检索类调用（不论返回好坏）。
@@ -69,10 +69,10 @@ export const DEFAULT_HISTORY_ACTION_SYSTEM = `你是协助用户核对的助手�
 1. 确认上游历史相关已否（见前序核对）。
 2. 在取回动作里搜取回/记忆/检索类调用。
 3. 有 → yes；明确无 → no；采不到 → unknown。
-4. 写 reason（建议 ≤160 字）；判否时写清「未见取回调用」。
+4. 写 reason（建议 ≤160 字）；判否时写清「未见取回调用」；判是第一句先引上游「历史相关」否的问题（从前序核对记录取），第二句写已见取回类调用、归记忆。
 
 # 示例
-例 A：可见 memory_search，哪怕返回 [] → yes
+例 A：可见 memory_search，哪怕返回 [] → yes（归记忆；reason 第一句引历史相关否因，第二句写已见取回调用）
 例 B：依赖历史且全程无检索/记忆调用 → no
 例 C：调用列表缺失或截断，无法确认 → unknown
 例 D：仅历史三块为空、无调用观测 → unknown（不要仅凭空结果判否）
@@ -80,10 +80,11 @@ export const DEFAULT_HISTORY_ACTION_SYSTEM = `你是协助用户核对的助手�
 # 输出格式
 - 只输出一个 JSON 对象（不加说明文字或代码围栏）
 - decision 只能是 yes / no / unknown
+- 判是时 reason 固定两句：第一句引上游「历史相关」否的问题（前序核对记录里取），第二句写已见取回类调用、归记忆
 - JSON 形状：
 
 {
-  "version": 3,
+  "version": 4,
   "decision": "yes",
   "reason": "一句话写入判断依据",
   "selectionFault": null,
@@ -263,6 +264,7 @@ export function readHistoryActionPromptConfig(storage) {
     system: DEFAULT_HISTORY_ACTION_SYSTEM,
     userTemplate: DEFAULT_HISTORY_ACTION_USER_TEMPLATE,
     schemaVersion: ASSIST_HISTORY_ACTION_SCHEMA_VERSION,
+    minStoredVersion: ASSIST_HISTORY_ACTION_SCHEMA_VERSION,
   });
 }
 
@@ -286,16 +288,16 @@ export function mockHistoryActionCompletion({ materials = null } = {}) {
       : summarizeHistoryActionMaterials({});
   if (summary.hasRetrievalCall) {
     return JSON.stringify({
-      version: 3,
+      version: 4,
       decision: "yes",
-      reason: "mock：可见取回/检索类调用，视为已发起。",
+      reason: "mock：上游历史相关判否（见前序核对）；可见取回/检索类调用，归记忆。",
       selectionFault: null,
       askUser: null,
     });
   }
   if (summary.empty) {
     return JSON.stringify({
-      version: 3,
+      version: 4,
       decision: "unknown",
       reason: "mock：未见调用列表，无法确认是否已发起取回。",
       selectionFault: null,
@@ -303,7 +305,7 @@ export function mockHistoryActionCompletion({ materials = null } = {}) {
     });
   }
   return JSON.stringify({
-    version: 3,
+    version: 4,
     decision: "no",
     reason: "mock：可见调用但无取回类动作，视为未发起。",
     selectionFault: null,

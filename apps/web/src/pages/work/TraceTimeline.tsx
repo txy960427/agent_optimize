@@ -237,7 +237,7 @@ export function TraceTimeline({
         selected: entry.callerKey ?? entry.returnSelected,
       });
   }
-  function start(key = selected, mode: "manual" | "llm" = "manual") {
+  function start(key = selected, mode: "manual" | "llm" = "llm") {
     setModelChoice("");
     setError("");
     const item = data.positions.get(key);
@@ -612,7 +612,7 @@ export function TraceTimeline({
       selectionFault: {},
       practice: {
         ...practice,
-        reviewMode: practice.reviewMode ?? "manual",
+        reviewMode: practice.reviewMode ?? "llm",
         timeline: {
           ...timeline,
           selected: checkingItem.key,
@@ -1019,11 +1019,11 @@ export function TraceTimeline({
                   </div>
                   {checking !== selected && (
                     <div className="tw-judge-action">
-                      <Button variant="secondary" onClick={() => start(selected, "manual")}>
-                        从此开始人工核对
-                      </Button>
                       <Button onClick={() => start(selected, "llm")}>
                         从此开始AI辅助核对
+                      </Button>
+                      <Button variant="secondary" onClick={() => start(selected, "manual")}>
+                        从此开始人工核对
                       </Button>
                     </div>
                   )}

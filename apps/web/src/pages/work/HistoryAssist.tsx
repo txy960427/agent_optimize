@@ -12,6 +12,7 @@ import {
   normalizeLocateIssue,
   requireLocateIssue,
   summarizeHistoryMaterials,
+  summarizeRetrievalSide,
   type HistoryAssistResult,
 } from "@agent-optimize/shared/assist-history.mjs";
 import {
@@ -19,6 +20,7 @@ import {
   withStepBackground,
 } from "@agent-optimize/shared/assist-step-background.mjs";
 import type {
+  DeskHistoryActionBreakdown,
   DeskHistoryBreakdown,
   DeskInputBreakdown,
   DeskStepOutput,
@@ -49,6 +51,7 @@ type Props = AssistContextProps & {
   stepCount?: string | number;
   observationName?: string;
   historyBreakdown: DeskHistoryBreakdown;
+  historyActionBreakdown?: DeskHistoryActionBreakdown;
   inputBreakdown?: DeskInputBreakdown;
   stepOutput?: DeskStepOutput;
   autoStart?: boolean;
@@ -76,6 +79,7 @@ export function HistoryAssist({
   sessionNeighborsJson = [],
   cascadePriorJson = [],
   historyBreakdown,
+  historyActionBreakdown,
   inputBreakdown,
   stepOutput,
   autoStart = false,
@@ -96,10 +100,13 @@ export function HistoryAssist({
   const materials = useMemo(
     () =>
       withStepBackground(
-        summarizeHistoryMaterials(historyBreakdown),
+        {
+          ...summarizeHistoryMaterials(historyBreakdown),
+          retrievalSide: summarizeRetrievalSide(historyActionBreakdown),
+        },
         summarizeStepBackground({ inputBreakdown, stepOutput }),
       ),
-    [historyBreakdown, inputBreakdown, stepOutput],
+    [historyBreakdown, historyActionBreakdown, inputBreakdown, stepOutput],
   );
 
   useEffect(() => {

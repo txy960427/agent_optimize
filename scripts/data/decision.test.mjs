@@ -63,7 +63,7 @@ test('证据不足停止，旧分支答案不改变当前路线', () => {
   assert.deepEqual(result.path.map(item => item.id), ['D1', 'E1', 'D2']);
 });
 
-test('不适用只对声明过该条件的机制生效', () => {
+test('旧档「不适用」一律按「是」路由', () => {
   assert.equal(
     deriveDecision(incomplete, {
       H1: 'yes',
@@ -74,11 +74,17 @@ test('不适用只对声明过该条件的机制生效', () => {
     }).candidate,
     'tool',
   );
-  const invalidH1 = deriveDecision(incomplete, { H1: 'na' });
-  assert.equal(invalidH1.candidate, null);
-  assert.equal(invalidH1.pending, true);
-  const invalid = deriveDecision(complete, { D2: 'na', E1: 'yes' });
-  assert.equal(invalid.candidate, null);
-  assert.equal(invalid.pending, true);
+  // H1 旧档 na 按是 → 停在 H2 待答
+  const h1na = deriveDecision(incomplete, { H1: 'na' });
+  assert.equal(h1na.candidate, null);
+  assert.equal(h1na.pending, false);
+  assert.equal(h1na.current, 'H2');
+  assert.deepEqual(h1na.path.map(item => item.id), ['D1', 'H1']);
+  // D2 旧档 na 按是 → 停在 H4 待答
+  const d2na = deriveDecision(complete, { D2: 'na', E1: 'yes' });
+  assert.equal(d2na.candidate, null);
+  assert.equal(d2na.pending, false);
+  assert.equal(d2na.current, 'H4');
+  assert.deepEqual(d2na.path.map(item => item.id), ['D1', 'E1', 'D2']);
   assert.equal(decisionTarget('missing', 'yes'), null);
 });

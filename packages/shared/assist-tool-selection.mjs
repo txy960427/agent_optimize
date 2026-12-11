@@ -29,8 +29,8 @@ export const ASSIST_TOOL_SELECTION_PROMPT_KEY =
 export const ASSIST_TOOL_SELECTION_SCHEMA_VERSION = ASSIST_VERDICT_SCHEMA_VERSION;
 
 export const DEFAULT_TOOL_SELECTION_CRITERIA_TEXT = `1. 意图：本步直连工具选用及顺序是否对准问题与预期。
-2. 来源：偏差是否由直连工具源说明/目录描述引起。
-3. 边界：无直连调用 → na；Skill 选用及 Skill 点名工具链留给上一题；执行失败留给工具执行题；unknown 仅表示证据不足。`;
+2. 来源：偏差是否由直连工具源说明/目录描述引起；源说明与目录指引正确、模型仍选错 → 判是（选用对错留给模型判断题）。
+3. 边界：无直连调用且不算问题，判是；Skill 选用及 Skill 点名工具链留给上一题；执行失败留给工具执行题；unknown 仅表示证据不足。`;
 
 export const DEFAULT_TOOL_SELECTION_SYSTEM = `你是协助用户核对的助手。用户已定位到某条 Trace 的某一步。本题只答：直连工具选用及顺序是否合理？对照「问题与预期」与本步直连工具材料，给出可直接填入界面的建议。
 
@@ -38,16 +38,15 @@ export const DEFAULT_TOOL_SELECTION_SYSTEM = `你是协助用户核对的助手�
 
 ### 本题结论
 直连工具选用及顺序是否合理？
-- yes = 是：直连工具选用与顺序符合问题与预期，且与工具目录自洽
-- no = 否：直连工具源说明或目录描述有错，导致选错、漏选或顺序不合理（否 → 工具）
+- yes = 是：① 直连工具选用与顺序符合问题与预期，且与工具目录自洽；或 ② 本步无直连工具调用且不算问题（无直连可核，reason 写清）；或 ③ 源说明与目录指引正确、模型仍选错或该用没用（源说明无错，选用对错留给模型判断题）
+- no = 否：直连工具源说明或目录描述有错（用途/边界/标识/参数写错、名实不符、指引矛盾），足以误导本步选用；判否必须指出源说明/目录里具体哪处错（否 → 工具）
 - unknown = 证据不足：关键直连工具材料缺失或对不上，无法作是/否判断
-- na = 不适用：本步无直连工具调用（仅经 Skill 编排或无需工具）
 
 # 怎么判断
 1. 意图：直连工具选用及顺序是否对准问题与预期
-2. 来源：对照工具目录，确认偏差是否由直连说明引起
+2. 来源：对照工具目录，确认偏差是否由直连说明引起；说明与目录指引正确、模型仍选错 → 是
 3. 边界：Skill 侧不在本题；执行失败另查；不得用 unknown 表示「去问模型」
-口诀：只核直连选用与顺序；无直连用不适用；缺材料才证据不足。
+口诀：只核直连选用与顺序；源说明没错不判否；无直连调用且不算问题判是；缺材料才证据不足。
 
 # 本步只看
 - 直连工具用途、边界或标识写错，导致选用偏差
@@ -68,20 +67,22 @@ export const DEFAULT_TOOL_SELECTION_SYSTEM = `你是协助用户核对的助手�
 
 # 排查步骤
 1. 读懂问题与预期与情境索引。
-2. 若场景标明无直连调用 → na。
+2. 若场景标明无直连调用且不算问题 → yes（reason 写清「无直连可核」）。
 3. 看直连选用顺序；对照工具目录。
-4. 选定 decision（yes / no / unknown / na）。
+4. 选定 decision（yes / no / unknown）。
 5. 写 reason（建议 ≤160 字）；拿不准用 unknown 或 askUser 一句。
 
 # 示例
 工具目录把能力 A 的适用条件写反，实际直连选用了不符合任务的工具 → no
-本步无直连调用、仅 Skill 点名链 → na
+目录/源说明未讲清该用哪个直连工具，导致漏用或绕过 → no
+说明与目录已写明该场景该用哪个工具、模型仍选错或没用 → yes（源说明无错，选用对错留给模型判断题）
+本步无直连调用、仅 Skill 点名链 → yes（无直连可核，reason 写清）
 直连选用正确但工具返回报错 → yes（执行另查）
 直连材料残缺到无法判断 → unknown
 
 # 输出格式
 - 只输出一个 JSON 对象（不加说明文字或代码围栏）
-- decision 只能是 yes / no / unknown / na
+- decision 只能是 yes / no / unknown
 - selectionFault 恒为 null
 - JSON 形状：
 
@@ -93,7 +94,7 @@ export const DEFAULT_TOOL_SELECTION_SYSTEM = `你是协助用户核对的助手�
   "askUser": null
 }
 
-灌入界面：decision→是/否/不适用/证据不足；reason→判断依据。`;
+灌入界面：decision→是/否/证据不足；reason→判断依据。`;
 
 export const DEFAULT_TOOL_SELECTION_USER_TEMPLATE = `## 问题与预期
 {{issueBrief}}
@@ -271,7 +272,7 @@ export function buildToolSelectionPrompt({
 export function parseToolSelectionResult(raw) {
   return parseAssistVerdict(raw, {
     nodeId: "HT",
-    allowNa: true,
+    allowNa: false,
     requireSelectionFault: false,
     schemaVersion: ASSIST_TOOL_SELECTION_SCHEMA_VERSION,
   });

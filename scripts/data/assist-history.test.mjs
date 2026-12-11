@@ -6,6 +6,7 @@ import {
   buildHistoryPrompt,
   parseHistoryResult,
   summarizeHistoryMaterials,
+  summarizeRetrievalSide,
 } from '@agent-optimize/shared/assist-history.mjs';
 
 const breakdown = {
@@ -73,4 +74,65 @@ test("parse：yes/no；缺 reason 失败", () => {
 
   const bad = parseHistoryResult({ decision: "yes", reason: "" });
   assert.equal(bad.ok, false);
+});
+
+test("口径：只判取回侧；取回对了没装进仍算 yes（留给装配）", () => {
+  assert.match(DEFAULT_HISTORY_SYSTEM, /装没装进不问|装没装进输入不在此题/);
+  assert.match(DEFAULT_HISTORY_SYSTEM, /取回侧旁证/);
+  assert.match(DEFAULT_HISTORY_SYSTEM, /例 E：取回侧返回对题/);
+  assert.doesNotMatch(DEFAULT_HISTORY_SYSTEM, /已取回并进入模型输入/);
+});
+
+test("取回侧旁证：有取回类调用带返回；未采集时 collected=false", () => {
+  const breakdown = {
+    calls: [
+      {
+        key: "call:1",
+        name: "memory_search",
+        argsText: "query=对象42",
+        result: { key: "r1", label: "返回", text: "对象 42 已确认", empty: false, sourcePath: "o1" },
+        status: "returned",
+        retrievalLike: true,
+      },
+      {
+        key: "call:2",
+        name: "write_file",
+        argsText: "path=a",
+        result: null,
+        status: "returned",
+        retrievalLike: false,
+      },
+    ],
+    historySide: { history: [], knowledge: [], taskState: [{ empty: true }] },
+  };
+  const side = summarizeRetrievalSide(breakdown);
+  assert.equal(side.collected, true);
+  assert.equal(side.callsTotal, 2);
+  assert.equal(side.retrievalCalls.length, 1);
+  assert.equal(side.retrievalCalls[0].name, "memory_search");
+  assert.equal(side.retrievalCalls[0].resultText, "对象 42 已确认");
+  assert.equal(side.hasRetrievalCall, true);
+
+  const notCollected = summarizeRetrievalSide(undefined);
+  assert.equal(notCollected.collected, false);
+
+  const prompt = buildHistoryPrompt({
+    issueBrief: "应基于上一轮已确认对象继续",
+    traceId: "t1",
+    materials: {
+      ...summarizeHistoryMaterials(breakdown.historySide),
+      retrievalSide: side,
+    },
+  });
+  assert.match(prompt.user, /## 取回侧旁证/);
+  assert.match(prompt.user, /memory_search/);
+  assert.match(prompt.user, /对象 42 已确认/);
+  assert.match(prompt.user, /"collected": true/);
+
+  const fallback = buildHistoryPrompt({
+    issueBrief: "应基于上一轮已确认对象继续",
+    traceId: "t1",
+    historyBreakdown: breakdown.historySide,
+  });
+  assert.match(fallback.user, /"collected": false/);
 });

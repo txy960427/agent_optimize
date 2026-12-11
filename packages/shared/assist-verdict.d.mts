@@ -1,8 +1,22 @@
 import type { CitationContext, SourceEntry } from "./assist-sources.mjs";
 import type { SourceReference } from "./assist-sources.mjs";
 export const ASSIST_VERDICT_SCHEMA_VERSION: number;
+export const ASSIST_CHECKS_SCHEMA_VERSION: number;
 
 export type AssistDecision = "yes" | "no" | "unknown" | "na";
+
+export type AssistCheck = {
+  id: string;
+  label: string;
+  verdict: AssistDecision;
+  note: string;
+};
+
+export type AssistCheckDef = { id: string; label: string };
+
+export const NODE_CHECKS: Record<"H2" | "H3" | "H4" | "D2", AssistCheckDef[]>;
+
+export function aggregateChecks(checks?: Array<{ verdict?: AssistDecision }>): AssistDecision;
 
 export type AssistContextProps = {
   sourceContext?: Record<string, unknown>;
@@ -20,6 +34,7 @@ export type AssistVerdict = {
   reason: string;
   selectionFault: "skill" | "tool" | null;
   askUser: string | null;
+  checks?: AssistCheck[];
   references?: SourceReference[];
 };
 
@@ -113,7 +128,7 @@ export function readVersionedPromptConfig(
     getItem(key: string): string | null;
   } | null | undefined,
   key: string,
-  defaults: { system: string; userTemplate: string; schemaVersion: number },
+  defaults: { system: string; userTemplate: string; schemaVersion: number; minStoredVersion?: number },
 ): { system: string; userTemplate: string; source: "default" | "local" };
 
 export function writeVersionedPromptConfig(

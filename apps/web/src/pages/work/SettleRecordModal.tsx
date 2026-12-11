@@ -6,6 +6,7 @@ import {
   type DeskSettleRecord,
   formatSettleExport,
 } from "../../domain/decision-desk";
+import { fixRouteForCandidate } from "../../domain/fix-route";
 import { Button, Modal, downloadFile } from "../../components/ui";
 
 function ClipText({
@@ -40,6 +41,7 @@ function ClipText({
 export function SettleRecordModal({
   open,
   record,
+  candidateId,
   onOpenChange,
   onReview,
   citations = {},
@@ -47,6 +49,8 @@ export function SettleRecordModal({
 }: {
   open: boolean;
   record: DeskSettleRecord | null;
+  /** S4 结案的候选对象 id；可在调试台修复时用于展示修复对象 */
+  candidateId?: string | null;
   onOpenChange: (open: boolean) => void;
   onReview?: () => void;
   citations?: CitationArchive;
@@ -74,6 +78,8 @@ export function SettleRecordModal({
     finally {setCitationBusy(false);}
   }
   if (!record) return null;
+  // 调试台修复对象：候选可在调试台修复（prompt/skill/tool）时展示载体，跳转前先看这里。
+  const fixRoute = candidateId ? fixRouteForCandidate(candidateId) : null;
   return (
     <Modal
       title="排查记录"
@@ -109,6 +115,12 @@ export function SettleRecordModal({
                   : ""}
               </dd>
             </div>
+            {fixRoute?.fixable ? (
+              <div>
+                <dt>调试台修复对象</dt>
+                <dd>{fixRoute.artifact}</dd>
+              </div>
+            ) : null}
           </dl>
         </section>
 

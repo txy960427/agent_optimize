@@ -7,8 +7,10 @@ import {
   isAssistNetworkError,
   judgeAssemblyInput,
   judgeDecisionInput,
+  judgeEnvironmentInput,
   judgeGateInput,
   judgeSelectionInput,
+  judgeToolSelectionInput,
   locateSessionTrace,
   mockLocateCompletion,
 } from "../../services/api/assist-locate.mjs";
@@ -222,6 +224,37 @@ test("judgeGateInput mock 可灌入 yes，并走通 HTTP", async () => {
   assert.equal(response.json.result.gate, "yes");
 });
 
+test("judgeDecisionInput mock 问题简述指向决策不对时判否", async () => {
+  const judged = await judgeDecisionInput({
+    config: loadConfig(credentials),
+    issueBrief: "本步决策不对：回复把全部检查记录一次性展开，关键约束被淹没",
+    traceId: "t-b2",
+    materials: { decision: { reply: "", calls: [], empty: true }, tools: [], stepUsedTools: [] },
+  });
+  assert.equal(judged.ok, true);
+  assert.equal(judged.value.decision, "no");
+  assert.match(judged.value.reason, /决策不当/);
+});
+
+test("judgeEnvironmentInput mock 无报错迹象默认通过，有迹象判否", async () => {
+  const clean = await judgeEnvironmentInput({
+    config: loadConfig(credentials),
+    issueBrief: "本步决策不对：关键约束被淹没",
+    traceId: "t-e1",
+    materials: { empty: true, items: [] },
+  });
+  assert.equal(clean.ok, true);
+  assert.equal(clean.value.decision, "yes");
+  const dirty = await judgeEnvironmentInput({
+    config: loadConfig(credentials),
+    issueBrief: "工具调用报错权限不足",
+    traceId: "t-e2",
+    materials: { empty: false, items: [{ id: "obs-1", name: "本步异常 · ERROR · tool_run", text: "permission denied" }] },
+  });
+  assert.equal(dirty.ok, true);
+  assert.equal(dirty.value.decision, "no");
+});
+
 test("judgeDecisionInput mock 可灌入 no，并走通 HTTP", async () => {
   const materials = {
     decision: {
@@ -324,6 +357,28 @@ test("judgeSelectionInput mock 可灌入 no，并走通 HTTP", async () => {
   assert.equal(response.json.ok, true);
   assert.equal(response.json.result.decision, "no");
   assert.equal(response.json.result.selectionFault, null);
+});
+
+test("judgeToolSelectionInput mock 目录已提供前台工具、模型仍调后台时判是", async () => {
+  const judged = await judgeToolSelectionInput({
+    config: loadConfig(credentials),
+    issueBrief: "应前台打开",
+    traceId: "t-b3",
+    materials: {
+      selection: {
+        calls: [{ index: 1, name: "open_viewer_background", argsText: "uid=1" }],
+        empty: false,
+      },
+      tools: [
+        { kind: "tool", label: "open_app", text: "前台打开", paramsNote: "", usedInStep: false, usedInRound: false },
+        { kind: "tool", label: "open_viewer_background", text: "后台打开 Viewer；否则使用 open_app 前台加载", paramsNote: "", usedInStep: true, usedInRound: false },
+      ],
+      stepUsedTools: ["open_viewer_background"],
+    },
+  });
+  assert.equal(judged.ok, true);
+  assert.equal(judged.value.decision, "yes");
+  assert.match(judged.value.reason, /模型判断/);
 });
 
 test("judgeAssemblyInput mock 可灌入 unknown，并走通 HTTP", async () => {

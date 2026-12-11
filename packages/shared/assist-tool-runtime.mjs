@@ -10,7 +10,6 @@ import {
   withStepBackground,
 } from "./assist-step-background.mjs";
 import {
-  ASSIST_VERDICT_SCHEMA_VERSION,
   buildContextVars,
   fillTemplate,
   parseAssistVerdict,
@@ -26,7 +25,8 @@ export {
 
 export const ASSIST_TOOL_RUNTIME_PROMPT_KEY =
   "agent-tuning-assist-tool-runtime-prompt";
-export const ASSIST_TOOL_RUNTIME_SCHEMA_VERSION = ASSIST_VERDICT_SCHEMA_VERSION;
+/** v4：判是的 reason 合同变更（第一句先引上游否因，再写归因），旧存量提示词回退默认。 */
+export const ASSIST_TOOL_RUNTIME_SCHEMA_VERSION = 4;
 
 export const DEFAULT_TOOL_RUNTIME_CRITERIA_TEXT = `1. 前提：上游「工具侧」已否；本题不再重判选用对错与约定内业务细账。
 2. 运行类：权限、超时、沙箱、网络、资源、安全拦截等是否主导本次失败。
@@ -70,21 +70,22 @@ export const DEFAULT_TOOL_RUNTIME_SYSTEM = `你是协助用户核对的助手。
 1. 读工具侧否因（前序核对）。
 2. 扫失败线索里的运行类迹象。
 3. 主导 → no；否则 yes；两可 → unknown。
-4. 写 reason（建议 ≤160 字）；判否写清运行类迹象，判是写清为何仍归工具。
+4. 写 reason（建议 ≤160 字）；判否写清运行类迹象；判是第一句先引上游「工具侧」否的问题（从前序核对记录取），第二句写为何归工具。
 
 # 示例
 例 A：403 / sandbox denied / permission denied → no（转环境）
-例 B：「参数非法」/业务空结果、无运行类迹象 → yes（归工具）
+例 B：「参数非法」/业务空结果、无运行类迹象 → yes（归工具；reason 第一句引工具侧否因，第二句写无运行类迹象）
 例 C：无返回且无运行线索 → unknown
 例 D：超时文案指向基础设施不可达 → no
 
 # 输出格式
 - 只输出一个 JSON 对象（不加说明文字或代码围栏）
 - decision 只能是 yes / no / unknown
+- 判是时 reason 固定两句：第一句引上游「工具侧」否的问题（前序核对记录里取），第二句写为何归工具
 - JSON 形状：
 
 {
-  "version": 3,
+  "version": 4,
   "decision": "no",
   "reason": "一句话写入判断依据",
   "selectionFault": null,
@@ -272,6 +273,7 @@ export function readToolRuntimePromptConfig(storage) {
     system: DEFAULT_TOOL_RUNTIME_SYSTEM,
     userTemplate: DEFAULT_TOOL_RUNTIME_USER_TEMPLATE,
     schemaVersion: ASSIST_TOOL_RUNTIME_SCHEMA_VERSION,
+    minStoredVersion: ASSIST_TOOL_RUNTIME_SCHEMA_VERSION,
   });
 }
 
@@ -295,7 +297,7 @@ export function mockToolRuntimeCompletion({ materials = null } = {}) {
       : summarizeToolRuntimeMaterials({});
   if (summary.hasRuntimeHint) {
     return JSON.stringify({
-      version: 3,
+      version: 4,
       decision: "no",
       reason: "mock：可见权限/超时/沙箱等运行类迹象，运行条件不支撑。",
       selectionFault: null,
@@ -304,7 +306,7 @@ export function mockToolRuntimeCompletion({ materials = null } = {}) {
   }
   if (summary.empty) {
     return JSON.stringify({
-      version: 3,
+      version: 4,
       decision: "unknown",
       reason: "mock：失败线索不足，无法区分运行类与工具业务类。",
       selectionFault: null,
@@ -312,9 +314,9 @@ export function mockToolRuntimeCompletion({ materials = null } = {}) {
     });
   }
   return JSON.stringify({
-    version: 3,
+    version: 4,
     decision: "yes",
-    reason: "mock：未见运行类阻碍，失败更像工具侧问题。",
+    reason: "mock：上游工具侧判否（见前序核对）；未见运行类阻碍，归工具。",
     selectionFault: null,
     askUser: null,
   });

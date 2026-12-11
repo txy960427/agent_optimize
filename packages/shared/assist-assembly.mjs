@@ -10,7 +10,7 @@ import {
   withStepBackground,
 } from "./assist-step-background.mjs";
 import {
-  ASSIST_VERDICT_SCHEMA_VERSION,
+  ASSIST_CHECKS_SCHEMA_VERSION,
   buildContextVars,
   fillTemplate,
   parseAssistVerdict,
@@ -25,7 +25,7 @@ export {
 } from "./assist-locate-trace.mjs";
 
 export const ASSIST_ASSEMBLY_PROMPT_KEY = "agent-tuning-assist-assembly-prompt";
-export const ASSIST_ASSEMBLY_SCHEMA_VERSION = ASSIST_VERDICT_SCHEMA_VERSION;
+export const ASSIST_ASSEMBLY_SCHEMA_VERSION = ASSIST_CHECKS_SCHEMA_VERSION;
 
 export const DEFAULT_ASSEMBLY_CRITERIA_TEXT = `1. 齐全：常见装配块（系统提示词、任务、Skill/工具说明等）是否已装入；有书面规范时再按规范必选块核对。
 2. 准确：有约定源版本时核对是否装错版/被改坏；无源版本且未见篡改硬伤，不因此单独判 unknown。
@@ -43,9 +43,10 @@ Prompt 装配是否按规范？
 - unknown = 证据不足：关键装配块看不见/对不上，或有规范却看不清是否符合；仅「无装配规范文档」不够据此选 unknown
 
 # 怎么判断
-1. 齐全：该有的装配块是否进入模型输入
-2. 准确：有源版本可对则核对；无源版本且无篡改证据 → 本项可记通过
-3. 结构：有书面规范则核顺序；无规范只抓明显硬伤
+逐条给 verdict：yes=该项没问题，no=该项有问题，unknown=材料不足，na=本步无该项可核。
+1. completeness 齐全：该有的装配块是否进入模型输入。常见块已装 → yes；缺装/通道装错 → no
+2. accuracy 准确：有源版本可对则核对是否装错版/被改坏。未装错 → yes；装错版/被改坏 → no；无源版本且未见篡改硬伤 → yes（本项可记通过）
+3. structure 结构：有书面规范则核顺序/优先级；无规范只抓明显硬伤。合规或无规范且无硬伤 → yes；顺序明显违规/非法截断覆盖 → no
 口诀：只问装没装好；源文好不好、选没选对、执行成不成另查。
 
 「装配规范」指团队约定的装配说明书。界面「暂无装配规范文档」表示没附说明书，不是要求臆造。
@@ -72,28 +73,33 @@ Prompt 装配是否按规范？
 1. 读懂问题与预期与情境索引。
 2. 看装配结构有/无与规范状态。
 3. 抽查各材料块。
-4. 选定 decision（yes / no / unknown）。
-5. 写 reason（建议 ≤160 字）；拿不准用 unknown 或 askUser 一句。
+4. 逐条给 checks 里每条的 verdict 与 note（一句话依据，只引材料里真实出现的信息）。
+5. 写 reason（建议 ≤160 字，汇总哪条定了结论；有前序核对记录时须结合相关上游判定与理由，不重开已判问题）；拿不准的条用 unknown 或 askUser 一句。
 
 # 示例
-常见块齐全、暂无装配规范文档、未见硬伤 → decision=yes  
-缺装系统提示词或通道装错 → decision=no  
+常见块齐全、暂无装配规范文档、未见硬伤 → 汇总 yes
+缺装系统提示词或通道装错 → completeness=no，汇总 no
 仅因无规范文档就 unknown → 错误
 
 # 输出格式
 - 只输出一个 JSON 对象（不加说明文字或代码围栏）
-- decision 只能是 yes / no / unknown
+- checks 三条一条不落，id 与顺序固定：completeness / accuracy / structure
+- verdict 只能是 yes / no / unknown / na；不输出 decision，系统按 checks 汇总（任一 no → 否；否则任一 unknown → 证据不足；其余 → 是）
 - JSON 形状：
 
 {
-  "version": 3,
-  "decision": "yes",
+  "version": 4,
+  "checks": [
+    { "id": "completeness", "verdict": "yes", "note": "一句话依据" },
+    { "id": "accuracy", "verdict": "yes", "note": "一句话依据" },
+    { "id": "structure", "verdict": "yes", "note": "一句话依据" }
+  ],
   "reason": "写入判断依据的短句",
   "selectionFault": null,
   "askUser": null
 }
 
-灌入界面：decision→是/否/证据不足；reason→判断依据。`;
+灌入界面：汇总结论→是/否/证据不足；reason→判断依据；每条判定逐条展示。`;
 
 export const DEFAULT_ASSEMBLY_USER_TEMPLATE = `## 问题与预期
 {{issueBrief}}
@@ -359,6 +365,7 @@ export function readAssemblyPromptConfig(storage) {
     system: DEFAULT_ASSEMBLY_SYSTEM,
     userTemplate: DEFAULT_ASSEMBLY_USER_TEMPLATE,
     schemaVersion: ASSIST_ASSEMBLY_SCHEMA_VERSION,
+    minStoredVersion: ASSIST_CHECKS_SCHEMA_VERSION,
   });
 }
 

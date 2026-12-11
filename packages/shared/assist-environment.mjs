@@ -71,7 +71,7 @@ export const DEFAULT_ENVIRONMENT_SYSTEM = `你是协助用户核对的助手。�
 1. 读懂问题与预期与情境索引。
 2. 看环境材料有/无；有则逐条核对有无运行类报错迹象。
 3. 选定 decision（yes / no / unknown）。
-4. 写 reason（建议 ≤160 字）；无报错迹象时写清「未见…运行类报错迹象」；材料矛盾才用 unknown，或 askUser 一句。
+4. 写 reason（建议 ≤160 字）；有前序核对记录时须结合相关上游判定与理由，不重开已判问题；无报错迹象时写清「未见…运行类报错迹象」；材料矛盾才用 unknown，或 askUser 一句。
 
 # 示例
 例 A：材料空 → yes（无报错迹象即通过）

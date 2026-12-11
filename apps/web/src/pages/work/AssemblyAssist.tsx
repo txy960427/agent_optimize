@@ -1,6 +1,7 @@
 import {useAssistPreviewContext,useAssistRuntime} from "../../api/assistSettings";
 import { type CitationContext } from "@agent-optimize/shared/assist-sources.mjs";
 import { AssistReferences } from "../../components/AssistReferences";
+import { AssistChecksList } from "../../components/AssistChecksList";
 import { useAssistRequestScope } from "../../components/useAssistRequestScope";
 import { usePersistedAssistPanel } from "../../components/usePersistedAssistPanel";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -350,6 +351,7 @@ export function AssemblyAssist({
               />
             </p>
           ) : null}
+          <AssistChecksList checks={assist?.checks} />
         </section>
       )}
 

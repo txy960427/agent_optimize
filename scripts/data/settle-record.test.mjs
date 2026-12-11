@@ -128,6 +128,51 @@ try {
     assert.match(text, /模型/);
     assert.equal(text.includes("验证计划"), false);
     assert.equal(text.includes("原始记录"), false);
+    // 无 secondary 不出「次优化」行
+    assert.equal(record.secondary, undefined);
+    assert.equal(text.includes("次优化"), false);
+  });
+
+  test("模型判断答否且旁挂判是时，结案记录带次优化对象并导出该行；非否不带", () => {
+    const base = {
+      submitted: true,
+      verdicts: yes,
+      answers: { D2: "no" },
+      gate: "yes",
+      issueBrief: "期望打开前台",
+      pending: "",
+      decisionNotes: {},
+      reviewMode: "llm",
+      locationLabel: "步骤 1",
+      modelLabel: "m",
+      sessionId: "s",
+      traceId: "t",
+      traceStartTime: "",
+      platform: "本地",
+      inputSummary: "",
+      outputSummary: "",
+      stepCount: 1,
+      toolOrder: [],
+    };
+    const withSecondary = deskSettleRecord({
+      ...base,
+      secondary: { object: "prompt", note: "输入超长且关键约束被淹没，先精简/置顶该约束" },
+    });
+    assert.equal(withSecondary.secondary.object, "prompt");
+    assert.equal(withSecondary.secondary.name, "Prompt");
+    assert.match(withSecondary.secondary.note, /精简/);
+    const text = formatSettleExport(withSecondary);
+    assert.match(text, /次优化：Prompt —— 输入超长且关键约束被淹没/);
+    assert.match(text, /主因仍是模型/);
+
+    // 模型判断非否（答是）时即使误传 secondary 也不成立
+    const notNo = deskSettleRecord({
+      ...base,
+      answers: { D2: "yes", H4: "yes" },
+      secondary: { object: "tool", note: "误留" },
+    });
+    assert.equal(notNo.secondary, undefined);
+    assert.equal(formatSettleExport(notNo).includes("次优化"), false);
   });
 } finally {
   await server.close();

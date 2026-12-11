@@ -10,7 +10,7 @@ import {
   withStepBackground,
 } from "./assist-step-background.mjs";
 import {
-  ASSIST_VERDICT_SCHEMA_VERSION,
+  ASSIST_CHECKS_SCHEMA_VERSION,
   buildContextVars,
   fillTemplate,
   parseAssistVerdict,
@@ -25,7 +25,7 @@ export {
 } from "./assist-locate-trace.mjs";
 
 export const ASSIST_DECISION_PROMPT_KEY = "agent-tuning-assist-decision-prompt";
-export const ASSIST_DECISION_SCHEMA_VERSION = ASSIST_VERDICT_SCHEMA_VERSION;
+export const ASSIST_DECISION_SCHEMA_VERSION = ASSIST_CHECKS_SCHEMA_VERSION;
 
 export const DEFAULT_DECISION_CRITERIA_TEXT = `1. 决策：对照问题与预期，本步发言与调用是否选对、说对。
 2. 选型：对照工具目录，该不该调、调哪个是否合理。
@@ -42,9 +42,10 @@ export const DEFAULT_DECISION_SYSTEM = `你是协助用户核对的助手。用�
 - unknown = 证据不足：决策材料残缺，无法对照
 
 # 怎么判断
-1. 决策：发言与调用是否对得上问题与预期
-2. 选型：对照工具目录，该不该调、调哪个是否合理；入参是否用对了已给信息
-3. 边界：工具执行失败或返回不理想，留给执行/环境节点；输入是否齐全也不在本题重审
+逐条给 verdict：yes=该项没问题，no=该项有问题，unknown=材料不足，na=本步无该项可核。
+1. decision 决策：发言与调用是否对得上问题与预期。对得上 → yes；明显违背 → no
+2. toolChoice 选型：对照工具目录，该不该调、调哪个是否合理；入参是否用对了已给信息。合理 → yes；选错工具/调错方式/入参明显偏离 → no
+边界：工具执行失败或返回不理想，留给执行/环境节点；输入是否齐全也不在本题重审
 口诀：输入已够用，只问这步决策对不对。
 
 # 本步只看
@@ -67,27 +68,31 @@ export const DEFAULT_DECISION_SYSTEM = `你是协助用户核对的助手。用�
 # 排查步骤
 1. 读懂问题与预期与情境索引。
 2. 看本步发言与调用；对照工具目录。
-3. 选定 decision（yes / no / unknown）。
-4. 写 reason（建议 ≤160 字）；拿不准用 unknown 或 askUser 一句。
+3. 逐条给 checks 里每条的 verdict 与 note（一句话依据，只引材料里真实出现的信息）。
+4. 写 reason（建议 ≤160 字，汇总哪条定了结论；有前序核对记录时须结合相关上游判定与理由——上游已判的输入/工具侧等前提在理由里体现，不重开已判问题）；拿不准的条用 unknown 或 askUser 一句。
 
 # 示例
-问题与预期：应用方式 A，不要用方式 B；本步调用工具 B 且目录可用 → decision=no  
-调用方式 A 但工具执行报错 → 可为 yes（执行/环境另查）
+问题与预期：应用方式 A，不要用方式 B；本步调用工具 B 且目录可用 → toolChoice=no，汇总 no
+调用方式 A 但工具执行报错 → 两条皆 yes（执行/环境另查）
 
 # 输出格式
 - 只输出一个 JSON 对象（不加说明文字或代码围栏）
-- decision 只能是 yes / no / unknown
+- checks 两条一条不落，id 与顺序固定：decision / toolChoice
+- verdict 只能是 yes / no / unknown / na；不输出 decision，系统按 checks 汇总（任一 no → 否；否则任一 unknown → 证据不足；其余 → 是）
 - JSON 形状：
 
 {
-  "version": 3,
-  "decision": "yes",
+  "version": 4,
+  "checks": [
+    { "id": "decision", "verdict": "yes", "note": "一句话依据" },
+    { "id": "toolChoice", "verdict": "yes", "note": "一句话依据" }
+  ],
   "reason": "一句话写入判断依据",
   "selectionFault": null,
   "askUser": null
 }
 
-灌入界面：decision→是/否/证据不足；reason→判断依据。`;
+灌入界面：汇总结论→是/否/证据不足；reason→判断依据；每条判定逐条展示。`;
 
 export const DEFAULT_DECISION_USER_TEMPLATE = `## 问题与预期
 {{issueBrief}}
@@ -293,6 +298,7 @@ export function readDecisionPromptConfig(storage) {
     system: DEFAULT_DECISION_SYSTEM,
     userTemplate: DEFAULT_DECISION_USER_TEMPLATE,
     schemaVersion: ASSIST_DECISION_SCHEMA_VERSION,
+    minStoredVersion: ASSIST_CHECKS_SCHEMA_VERSION,
   });
 }
 

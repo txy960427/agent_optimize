@@ -8,8 +8,9 @@ const config = loadConfig({
   DATA_SOURCE: "export", ASSIST_LLM_MODE: "mock", ASSIST_LLM_MODEL: "contract-test",
 });
 const nodes = [
-  ["D1", "Gate"], ["H1", "History"], ["H2", "Assembly"], ["H3", "Selection"],
-  ["H4", "Execution"], ["D2", "Decision"], ["E1", "Environment"],
+  ["D1", "Gate", "gate"], ["H1", "History", "history"], ["H2", "Assembly", "assembly"],
+  ["H3", "Selection", "selection"], ["H4", "Execution", "execution"], ["D2", "Decision", "decision"],
+  ["D2S", "HarnessSpace", "harness-space"], ["E1", "Environment", "environment"],
 ];
 const context = {
   issueBrief: "应完成配置修改并保存",
@@ -21,8 +22,8 @@ const context = {
   cascadePriorJson: [{ nodeId: "D1", label: "输入", decision: "no", reason: "缺少必要约束" }],
 };
 
-for (const [nodeId, name] of nodes) {
-  const mod = await import(`@agent-optimize/shared/assist-${name.toLowerCase()}.mjs`);
+for (const [nodeId, name, file] of nodes) {
+  const mod = await import(`@agent-optimize/shared/assist-${file}.mjs`);
   const judge = service[`judge${name}Input`];
   const parse = mod[`parse${name}Result`];
   const apply = mod[`apply${name}AssistToForm`];
@@ -39,7 +40,9 @@ for (const [nodeId, name] of nodes) {
       calls: [{ name: "save_config", argsText: longText, resultText: longText }],
       decision: { reply: longText, calls: [] }, items: [{ name: "运行条件", text: longText }],
     };
-    const verdict = { version: 2, decision: "yes", reason: "材料支持本节点结论", selectionFault: null, askUser: null };
+    const verdict = nodeId === "D2S"
+      ? { version: 2, decision: "yes", secondary: "prompt", reason: "材料支持本节点结论", selectionFault: null, askUser: null }
+      : { version: 2, decision: "yes", reason: "材料支持本节点结论", selectionFault: null, askUser: null };
     let captured;
     const judged = await judge({
       config, ...context, materials,
@@ -53,6 +56,9 @@ for (const [nodeId, name] of nodes) {
     assert.equal(judged.value.reason, verdict.reason);
     assert.equal(judged.value.selectionFault, null);
     assert.equal(judged.value.askUser, null);
+    if (nodeId === "D2S") {
+      assert.equal(judged.value.secondary, "prompt");
+    }
     for (const text of ["session-contract", "trace-contract", "缺少必要约束", longText]) {
       assert.ok(captured.user.includes(text), `${nodeId} 未保留 ${text.slice(0, 25)}`);
     }
@@ -98,17 +104,14 @@ for (const [nodeId, name] of nodes) {
     assert.equal(readNodePromptOverride(storage, nodeId), undefined);
   });
 
-  test(`${nodeId} 追问不灌表单，na 与界面选项一致`, () => {
+  test(`${nodeId} 追问不灌表单；拆掉「不适用」后各节点均不再接受 na`, () => {
     const parsed = parse({ decision: "yes", reason: "", askUser: "请补充运行记录。" });
     assert.equal(parsed.ok, true);
     const form = apply(parsed.value);
     assert.equal(form.applied, false);
     assert.equal(form.draft ?? form.gateDraft, "");
     assert.match(form.note ?? form.gateNote, /请补充运行记录/);
-    assert.equal(
-      parse({ decision: "na", reason: "不适用" }).ok,
-      !["D1", "D2", "H1", "H2", "E1"].includes(nodeId),
-    );
+    assert.equal(parse({ decision: "na", reason: "不适用" }).ok, false);
   });
 }
 

@@ -70,9 +70,9 @@ test("traceSteps / neighbors / cascadePrior 组包", () => {
   assert.equal("request" in neighbors[0], false);
 
   const prior = formatCascadePriorJson([
-    { nodeId: "D1", label: "模型输入", decision: "yes", reason: "x".repeat(200) },
+    { nodeId: "D1", label: "模型输入", decision: "yes", reason: "x".repeat(500) },
   ]);
-  assert.equal(prior[0].reason.length, 160);
+  assert.equal(prior[0].reason.length, 400);
 });
 
 test("情境步骤/邻 Trace 压成一行，不塞 JSON 数组", () => {

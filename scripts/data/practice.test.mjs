@@ -97,14 +97,13 @@ try {
       [["0ff59bea3601a125", 1]],
     );
   });
-  test("上游改变归档人工判断与验证结果，保留现有记录格式", () => {
+  test("上游改变归档人工判断，保留现有记录格式", () => {
     const inv = newInvestigation(trace.id, [], "现象", "预期");
     inv.answers = { H1: "no" };
-    inv.verificationResult = "原验证";
+    inv.decisionNotes = { H1: "原判断理由" };
     const reset = resetDecisions(inv, "改变关联调用");
     assert.deepEqual(reset.answers, {});
-    assert.equal(reset.verificationResult, "");
-    assert(reset.history[0].includes("原验证"));
+    assert(reset.history[0].includes("原判断理由"));
     assert.equal(practiceState(inv).stepChecks[1].expected, "预期");
   });
 } finally {

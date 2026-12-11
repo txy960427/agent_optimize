@@ -48,7 +48,8 @@ test("提示词含执行边界与选用题区分", () => {
 
 test("提示词含能力缺口口径与业务确认兜底", () => {
   assert.match(DEFAULT_EXECUTION_SYSTEM, /能力缺口/);
-  assert.match(DEFAULT_EXECUTION_SYSTEM, /该会的会不会/);
+  assert.match(DEFAULT_EXECUTION_SYSTEM, /返回正常或为空/);
+  assert.match(DEFAULT_EXECUTION_SYSTEM, /对应字段/);
   assert.match(DEFAULT_EXECUTION_SYSTEM, /业务预期未写明/);
   assert.match(DEFAULT_EXECUTION_SYSTEM, /需业务确认/);
   assert.match(DEFAULT_EXECUTION_SYSTEM, /修好这一个工具解决不了/);

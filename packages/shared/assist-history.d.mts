@@ -24,11 +24,26 @@ export type HistoryPromptConfig = {
   source: "default" | "local";
 };
 
+export type HistoryRetrievalSide = {
+  collected: boolean;
+  callsTotal?: number;
+  retrievalCalls?: Array<{
+    index: number;
+    name: string;
+    argsText: string;
+    status: string;
+    resultText: string;
+  }>;
+  hasRetrievalCall?: boolean;
+  historyEmpty?: boolean;
+};
+
 export type HistoryMaterialsSummary = {
   history: Array<{ index: number; label: string; text: string; sourcePath: string }>;
   knowledge: Array<{ index: number; label: string; text: string; sourcePath: string }>;
   taskState: Array<{ index: number; label: string; text: string; sourcePath: string }>;
   empty: boolean;
+  retrievalSide?: HistoryRetrievalSide;
 };
 
 export type PromptStorage = {
@@ -44,6 +59,7 @@ export {
 } from "./assist-locate-trace.mjs";
 
 export function summarizeHistoryMaterials(...args: unknown[]): HistoryMaterialsSummary;
+export function summarizeRetrievalSide(historyActionBreakdown?: unknown): HistoryRetrievalSide;
 export function buildHistoryPrompt(input?: Record<string, unknown>): { system: string; user: string };
 export function parseHistoryResult(raw: unknown): HistoryAssistParseResult;
 export function applyHistoryAssistToForm(result: HistoryAssistResult | null | undefined): {

@@ -11,3 +11,6 @@ export function parseInvestigationBundle(text: string): {
   investigations: Record<string, unknown>[];
   droppedEmbeddedTrace: boolean;
 };
+
+/** 单条排查的净化副本：去掉原文与密钥字段（递归），供本地缓存复用。 */
+export function sanitizeInvestigation<T>(investigation: T): T;

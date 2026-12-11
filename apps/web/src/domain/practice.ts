@@ -279,7 +279,6 @@ export function resetDecisions(
     notes: { complete: "", precise: "", consistent: "" },
     pending: "",
     noIssue: false,
-    verificationResult: "",
     history: [
       ...inv.history,
       reason +
@@ -292,7 +291,6 @@ export function resetDecisions(
           answers: inv.answers,
           gateAnswer: inv.gateAnswer,
           decisionNotes: inv.decisionNotes,
-          verificationResult: inv.verificationResult,
         }),
     ],
   };

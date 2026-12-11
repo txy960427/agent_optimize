@@ -1,4 +1,5 @@
 import type { SourceReference } from "./assist-sources.mjs";
+import type { AssistCheck } from "./assist-verdict.mjs";
 export const ASSIST_EXECUTION_PROMPT_KEY: string;
 export const ASSIST_EXECUTION_SCHEMA_VERSION: number;
 export const DEFAULT_EXECUTION_CRITERIA_TEXT: string;
@@ -11,6 +12,7 @@ export type ExecutionAssistResult = {
   reason: string;
   selectionFault: "skill" | "tool" | null;
   askUser: string | null;
+  checks?: AssistCheck[];
   references?: SourceReference[];
 };
 

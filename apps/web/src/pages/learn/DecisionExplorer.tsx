@@ -39,6 +39,7 @@ import {
   decisionQuestionIndex,
   decisionQuestionLabel,
   decisionQuestionLabelWrapped,
+  decisionSideJudgment,
   decisionTarget,
   deriveDecision,
   objectById,
@@ -87,6 +88,8 @@ const positions: Record<
   D2: { x: 780, y: 270, w: 210, h: 62 },
   // 模型挂在 9 正下方，拉长 9→模型
   model: { x: 820, y: 420, w: 130, h: 48 },
+  // 旁挂小框：环境候选正下方，避开 9→模型连边与工具核对竖轨（x=680）之间的中段
+  D2S: { x: 1010, y: 316, w: 184, h: 48 },
 
   H3: { x: 24, y: 410, w: 200, h: 62 },
   skill: { x: 300, y: 416, w: 110, h: 48 },
@@ -102,7 +105,8 @@ const RAIL = {
   toD2: 700, // 3→9 横穿后的落点（进 9 顶）
   // 参考图：9→6 走左右栏间隔，在 5 与 6 之间折向 6
   verify: 680,
-  toEnv: 980, // 7→环境
+  // 7→环境：竖轨改走环境右侧（旁挂框在环境正下方），从右口进入，不穿卡
+  toEnv: 1220,
 };
 // Conditions come from the same domain rules as the real workbench.
 // Only connection ports belong to this diagram's presentation.
@@ -155,9 +159,9 @@ const pairs: [string, string, string, string, string, string?][] = [
         targetHandle = "l";
         edgeType = "stub";
       } else if (h4eToEnv) {
-        // 7→环境：底出 → 环境左侧竖轨上行 → 左口进入
+        // 7→环境：底出 → 环境右侧竖轨上行 → 右口进入（旁挂框占了环境正下方）
         sourceHandle = "b";
-        targetHandle = "l";
+        targetHandle = "rt";
         edgeType = "toEnv";
       } else if (node.id === "E1" && answer === "yes") {
         sourceHandle = "b";
@@ -188,6 +192,9 @@ const pairs: [string, string, string, string, string, string?][] = [
       ];
     }),
   ),
+  // 旁挂边：模型判断答否时指向旁挂框；不在 decisionBranches 里，不参与路由
+  // 标签留空（触发条件在点击后的说明面板里），从 9 右下角出、左口进
+  ["D2", "D2S", "", "br", "l", "side"],
 ];
 const evidence: Record<string, string[]> = {
   D1: [
@@ -208,7 +215,7 @@ const evidence: Record<string, string[]> = {
   ],
   H3: [
     "对照 Skill 适用条件、步骤与实际 Skill 相关调用。",
-    "只核 Skill 选用及其点名工具链；无 Skill 用不适用。",
+    "只核 Skill 选用及其点名工具链；无 Skill 场景不算问题，判是。",
   ],
   H4: [
     "对照直连工具目录与实际直连调用顺序；核对选用与顺序。",
@@ -226,6 +233,12 @@ const evidence: Record<string, string[]> = {
     "在运行条件已核对的条件下，对照实际输入、模型回答、选用与调用参数。",
     "观察可重复表现；一次失败不足以决定训练或换模型。",
   ],
+  D2S: [
+    "锚定本次错误：改动对着模型这次错的方式，泛泛的「输入还能更好」不算。",
+    "说得出具体改动：一句话说不出「改什么、为什么可能管用」→ 否，默认否、宁可漏报。",
+    "只算文本/配置级：重排、精简、补示例、改措辞、调取回触发；造新工具、新 Skill、改流程不算。",
+    "判是只记一个次优化对象（Prompt / Skill / 工具 / 记忆）；主因仍是模型。",
+  ],
 };
 const names: Record<Answer, string> = {
   yes: "是",
@@ -236,6 +249,8 @@ const names: Record<Answer, string> = {
 type DiagramData = {
   label: string;
   outcome: boolean;
+  /** 旁挂小框：虚线边、「旁挂」角标、无编号、无出口 */
+  side: boolean;
   current: boolean;
   visited: boolean;
   inspected: boolean;
@@ -257,7 +272,7 @@ function DiagramNodeView({ id, data }: NodeProps<DiagramNode>) {
     : (questionIcons[id] ?? CircleHelp);
   return (
     <div
-      className={`decision-card ${data.outcome ? "decision-outcome" : "decision-question"} decision-tone-${data.tone} ${data.current ? "is-current" : ""} ${data.visited ? "is-visited" : ""} ${data.inspected ? "is-inspected" : ""} ${data.running ? "is-running" : ""} ${data.finding ? "is-finding" : ""}`}
+      className={`decision-card ${data.outcome ? "decision-outcome" : "decision-question"} ${data.side ? "decision-side" : ""} decision-tone-${data.tone} ${data.current ? "is-current" : ""} ${data.visited ? "is-visited" : ""} ${data.inspected ? "is-inspected" : ""} ${data.running ? "is-running" : ""} ${data.finding ? "is-finding" : ""}`}
     >
       <Icon size={data.outcome ? 15 : 17} />
       <div>
@@ -288,10 +303,14 @@ function DiagramNodeView({ id, data }: NodeProps<DiagramNode>) {
           </strong>
         )}
       </div>
-      {data.visited && !data.outcome && (
+      {data.visited && !data.outcome && !data.side && (
         <Check className="decision-card-check" size={13} />
       )}
-      {data.finding ? <em className="decision-finding-badge">1</em> : null}
+      {data.side ? (
+        <em className="decision-side-badge">旁挂</em>
+      ) : data.finding ? (
+        <em className="decision-finding-badge">1</em>
+      ) : null}
       <Handle type="target" position={Position.Top} id="t" />
       <Handle type="target" position={Position.Top} id="tr" style={{ left: "78%" }} />
       <Handle type="target" position={Position.Bottom} id="tb" />
@@ -343,21 +362,23 @@ function labeledPathEdge(
         markerEnd={props.markerEnd}
       />
       <EdgeLabelRenderer>
-        <span
-          className="decision-return-label"
-          style={{
-            transform: `translate(-50%,-50%) translate(${labelX}px,${labelY}px)`,
-            maxWidth: 120,
-            textAlign: "center",
-            whiteSpace: "normal",
-            lineHeight: 1.35,
-            background: "#fff",
-            padding: "2px 6px",
-            borderRadius: 4,
-          }}
-        >
-          {props.label}
-        </span>
+        {props.label ? (
+          <span
+            className="decision-return-label"
+            style={{
+              transform: `translate(-50%,-50%) translate(${labelX}px,${labelY}px)`,
+              maxWidth: 120,
+              textAlign: "center",
+              whiteSpace: "normal",
+              lineHeight: 1.35,
+              background: "#fff",
+              padding: "2px 6px",
+              borderRadius: 4,
+            }}
+          >
+            {props.label}
+          </span>
+        ) : null}
       </EdgeLabelRenderer>
     </>
   );
@@ -410,7 +431,7 @@ function ToolVerifyEdge(props: EdgeProps) {
   );
 }
 
-/** 7→环境：H4E 底出 → 环境左侧竖轨上行再接入（虚线）。 */
+/** 7→环境：H4E 底出 → 环境右侧竖轨上行、右口接入（虚线；旁挂框占了环境正下方）。 */
 function ToEnvEdge(props: EdgeProps) {
   const dropY = props.sourceY + 36;
   const path = `M ${props.sourceX} ${props.sourceY} V ${dropY} H ${RAIL.toEnv} V ${props.targetY} H ${props.targetX}`;
@@ -423,12 +444,25 @@ function ToEnvEdge(props: EdgeProps) {
   );
 }
 
+/** 9→旁挂框：判否时从 9 右下角短折虚线接入左口；旁挂框无出口边。 */
+function SideEdge(props: EdgeProps) {
+  const path = `M ${props.sourceX} ${props.sourceY} V ${props.targetY} H ${props.targetX}`;
+  return labeledPathEdge(
+    props,
+    path,
+    (props.sourceX + props.targetX) / 2,
+    props.targetY,
+    true,
+  );
+}
+
 const edgeTypes = {
   gate: GateEdge,
   stub: StubEdge,
   toD2: ToD2Edge,
   toolVerify: ToolVerifyEdge,
   toEnv: ToEnvEdge,
+  side: SideEdge,
 };
 type DiagramProps = {
   current?: string;
@@ -507,6 +541,8 @@ export function DecisionDiagram({
     return () => { observer.disconnect(); cancelAnimationFrame(frame); };
   }, [compact, align]);
   const findingSet = useMemo(() => new Set(findings), [findings.join("|")]);
+  // 旁挂框只在模型判断答否时点亮（触发条件与主路一致）
+  const d2Answer = answers.D2;
   const nodes: DiagramNode[] = useMemo(
     () =>
       Object.entries(positions).map(([id, s]) => {
@@ -530,8 +566,12 @@ export function DecisionDiagram({
           data: {
             label,
             outcome: outcomeIds.includes(id),
+            side: id === "D2S",
             current: id === current || id === candidate,
-            visited: selected.includes(id) || findingSet.has(id),
+            visited:
+              selected.includes(id) ||
+              findingSet.has(id) ||
+              (id === "D2S" && d2Answer === "no"),
             inspected: inspected === id,
             running: running === id,
             finding: findingSet.has(id),
@@ -544,22 +584,25 @@ export function DecisionDiagram({
           },
           draggable: false,
           connectable: false,
-          ariaLabel: `${outcomeIds.includes(id) ? "候选对象" : "判断问题"}：${label.replace(/\n/g, "")}，查看说明`,
+          ariaLabel: `${id === "D2S" ? "旁挂判断" : outcomeIds.includes(id) ? "候选对象" : "判断问题"}：${label.replace(/\n/g, "")}，查看说明`,
         };
       }),
-    [compact, current, selected.join("|"), candidate, inspected, running, findingSet],
+    [compact, current, selected.join("|"), candidate, inspected, running, findingSet, d2Answer],
   );
   const edges: Edge[] = useMemo(
     () =>
       pairs.map(([source, target, label, sourceHandle, targetHandle, edgeType]) => {
         const answer = answers[source];
         const next = decisionTarget(source, answer);
-        const active =
-          next === target ||
-          next === "@" + target ||
-          (!answer &&
-            selected.includes(source) &&
-            (selected.includes(target) || candidate === target));
+        // 旁挂边不在路由表里：模型判断答否即视为激活
+        const isSideEdge = source === "D2" && target === "D2S";
+        const active = isSideEdge
+          ? answer === "no"
+          : next === target ||
+            next === "@" + target ||
+            (!answer &&
+              selected.includes(source) &&
+              (selected.includes(target) || candidate === target));
         const edgeActive = active;
         return {
           id: `${source}-${target}-${label}`,
@@ -869,7 +912,9 @@ export function DecisionExplorer({
                 ? `${route.candidate === inspected ? "候选方向" : "对象说明"}：${object.name}`
                 : inspected === "D1"
                   ? "本次模型输入是否齐全、精准、一致？"
-                  : currentNode?.title}
+                  : inspected === "D2S"
+                    ? decisionSideJudgment.title
+                    : currentNode?.title}
             </h3>
           </div>
           {isOutcome ? (
@@ -915,36 +960,35 @@ export function DecisionExplorer({
               <p>
                 {inspected === "D1"
                   ? "三项都满足才走“是”；任一不满足走“否”；材料不足可以先停下补充。"
-                  : currentNode?.description}
+                  : inspected === "D2S"
+                    ? decisionSideJudgment.description
+                    : currentNode?.description}
               </p>
-              <div className="decision-answer-buttons">
-                {(["yes", "no", "unknown"] as Answer[]).map((answer) => (
-                  <button
-                    key={answer}
-                    disabled={!canAnswer}
-                    aria-pressed={answers[inspected] === answer}
-                    onClick={() => answerAt(inspected, answer)}
-                  >
-                    {answer === "yes" ? (
-                      <Check size={15} />
-                    ) : answer === "unknown" ? (
-                      <CircleHelp size={15} />
-                    ) : (
-                      <GitBranch size={15} />
-                    )}
-                    <span>{names[answer]}</span>
-                  </button>
-                ))}
-                {currentNode?.na && (
-                  <button
-                    disabled={!canAnswer}
-                    onClick={() => answerAt(inspected, "na")}
-                    aria-pressed={answers[inspected] === "na"}
-                  >
-                    本任务不适用
-                  </button>
-                )}
-              </div>
+              {inspected === "D2S" ? (
+                <p className="decision-side-note">
+                  本题不手工作答：模型判断答「否」时自动跑一次；判「是」只记一个次优化对象，主因仍是模型。
+                </p>
+              ) : (
+                <div className="decision-answer-buttons">
+                  {(["yes", "no", "unknown"] as Answer[]).map((answer) => (
+                    <button
+                      key={answer}
+                      disabled={!canAnswer}
+                      aria-pressed={answers[inspected] === answer}
+                      onClick={() => answerAt(inspected, answer)}
+                    >
+                      {answer === "yes" ? (
+                        <Check size={15} />
+                      ) : answer === "unknown" ? (
+                        <CircleHelp size={15} />
+                      ) : (
+                        <GitBranch size={15} />
+                      )}
+                      <span>{names[answer]}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
               {!canAnswer && (
                 <button
                   className="decision-return-current"
@@ -1022,6 +1066,11 @@ export function DecisionExplorer({
                 </tr>
               );
             })}
+            <tr>
+              <th>harness是否有优化空间（不占题号）</th>
+              <td>记一个次优化对象（Prompt / Skill / 工具 / 记忆）</td>
+              <td>不记；主因仍是模型</td>
+            </tr>
           </tbody>
         </table>
       </details>

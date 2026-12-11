@@ -16,6 +16,10 @@ import type {
   DecisionMaterialsSummary,
 } from "@agent-optimize/shared/assist-decision.mjs";
 import type {
+  HarnessSpaceAssistResult,
+  HarnessSpaceMaterialsSummary,
+} from "@agent-optimize/shared/assist-harness-space.mjs";
+import type {
   AssemblyAssistResult,
   AssemblyMaterialsSummary,
 } from "@agent-optimize/shared/assist-assembly.mjs";
@@ -354,6 +358,82 @@ export type JudgeDecisionResponse =
       mode: string;
       model: string;
       result: DecisionAssistResult;
+      raw: string;
+      prompt?: AssistPromptPayload;
+      citationContext?: CitationContext;
+    }
+  | { ok: false; code?: string; error: string; raw?: string };
+
+export async function judgeHarnessSpaceInput(input: {
+  issueBrief: string;
+  sessionId?: string;
+  traceId: string;
+  stepLabel?: string;
+  stepIndex?: string | number;
+  stepCount?: string | number;
+  observationName?: string;
+  traceStepsJson?: unknown;
+  sessionNeighborsJson?: unknown;
+  cascadePriorJson?: unknown;
+  criteriaText?: string;
+  materials: HarnessSpaceMaterialsSummary;
+  sourceContext?: Record<string, unknown>;
+  promptOverride?: { system: string; userTemplate: string };
+  configRevision?: string;
+  signal?: AbortSignal;
+}): Promise<JudgeHarnessSpaceResponse> {
+  const requestId = globalThis.crypto?.randomUUID?.() ?? `assist-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const response = await assistRequestFetch(apiUrl("/api/assist/judge-harness-space?" + sourceQuery()), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      requestId,
+      configRevision: input.configRevision,
+      issueBrief: input.issueBrief,
+      sessionId: input.sessionId,
+      traceId: input.traceId,
+      stepLabel: input.stepLabel,
+      stepIndex: input.stepIndex,
+      stepCount: input.stepCount,
+      observationName: input.observationName,
+      traceStepsJson: input.traceStepsJson,
+      sessionNeighborsJson: input.sessionNeighborsJson,
+      cascadePriorJson: input.cascadePriorJson,
+      criteriaText: input.criteriaText,
+      materials: input.materials,
+      sourceContext: input.sourceContext,
+      promptOverride: input.promptOverride,
+      ...Object.fromEntries(new URLSearchParams(sourceQuery())),
+    }),
+    signal: input.signal,
+  });
+  const data = await response.json().catch(() => ({}));
+  if (data.citationContext && data.citationContext.requestId !== requestId) return { ok: false, error: "引用结果与本次请求不一致，请重新判断。" };
+  if (!response.ok || data.ok === false) {
+    return {
+      ok: false,
+      code: data.code,
+      error: String(data.error ?? "辅助判断失败"),
+      ...(typeof data.raw === "string" ? { raw: data.raw } : {}),
+    };
+  }
+  return {
+    ok: true,
+    mode: String(data.mode ?? ""),
+    model: String(data.model ?? ""),
+    citationContext: data.citationContext as CitationContext | undefined,
+    result: data.result as HarnessSpaceAssistResult,
+    prompt: readAssistPrompt(data),
+    raw: typeof data.raw === "string" ? data.raw : JSON.stringify(data.result ?? {}, null, 2),
+  };
+}
+
+export type JudgeHarnessSpaceResponse =
+  | {
+      ok: true;
+      mode: string;
+      model: string;
+      result: HarnessSpaceAssistResult;
       raw: string;
       prompt?: AssistPromptPayload;
       citationContext?: CitationContext;

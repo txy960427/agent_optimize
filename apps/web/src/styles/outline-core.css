@@ -77,6 +77,10 @@
 .decision-card.is-finding{border-color:#b45309;background:#fff7ed}
 .decision-card.is-finding.decision-outcome{background:#ffedd5;border-color:#ea580c}
 .decision-finding-badge{position:absolute;right:6px;top:6px;min-width:16px;height:16px;padding:0 4px;border-radius:999px;background:#ea580c;color:#fff;font-size:10px;font-style:normal;font-weight:650;line-height:16px;text-align:center}
+.decision-side{padding:8px 10px;border-style:dashed;background:#f9faff}
+.decision-side strong{font-size:12.5px;line-height:1.5}
+.decision-side-badge{position:absolute;right:6px;top:6px;height:15px;padding:0 5px;border-radius:999px;background:#eef2fd;border:1px dashed #97a8d8;color:#4d68a8;font-size:10px;font-style:normal;font-weight:600;line-height:13px}
+.decision-inspector-main>p.decision-side-note{background:#eef2fd;border:1px dashed #b9c6e8;color:#4d68a8!important;padding:10px 12px;border-radius:5px}
 .decision-graph-scroll .react-flow__node:focus-visible{outline:2px solid #8a72bf;outline-offset:5px}
 .decision-graph-scroll .react-flow__edge-path{transition:stroke .25s,stroke-width .25s}
 .decision-path-history{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:13px 18px;border-bottom:1px solid #dce4f1;background:#f8faff}

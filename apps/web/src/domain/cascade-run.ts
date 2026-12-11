@@ -54,6 +54,14 @@ export type CascadeThread = {
   currentNodeId: string | null;
 };
 
+/** 旁挂判定：模型判断判否后自动多跑一次的 harness是否有优化空间判断；不进 threads/steps、不占 maxSteps。 */
+export type CascadeSideJudgment = {
+  decision: "yes" | "no" | "unknown";
+  secondary: "prompt" | "skill" | "tool" | "memory" | null;
+  reason: string;
+  detail?: CascadeStepDetail;
+};
+
 export type CascadeRun = {
   status: "idle" | "running" | "paused" | "done" | "stopped";
   entry: "D1" | "H4";
@@ -67,6 +75,8 @@ export type CascadeRun = {
   continueAfterFinding: boolean;
   maxFindings: number;
   maxSteps: number;
+  /** 旁挂判定结果；单次不级联，最多记一次 */
+  sideJudgment?: CascadeSideJudgment;
 };
 
 export type CascadeVerdictInput = {
@@ -141,7 +151,7 @@ export function cascadePriorReasons(
         nodeId: step.nodeId,
         label: decisionQuestionShortLabel(step.nodeId),
         decision: step.decision!,
-        reason: String(step.reason || "").slice(0, 160),
+        reason: String(step.reason || "").slice(0, 400),
       };
       if (
         step.nodeId === "H3" &&
@@ -169,6 +179,72 @@ export function cascadeVisitedIds(run: CascadeRun): string[] {
   const running = cascadeRunningNode(run);
   if (running) ids.add(running);
   return [...ids];
+}
+
+/** 一次级联结论的稳定指纹：入口 + 答案 + 对象 + 旁挂；重跑结论变了指纹才变。 */
+export function cascadeRunKey(run: CascadeRun): string {
+  return JSON.stringify({
+    entry: run.entry,
+    answers: run.answers,
+    findings: run.findings.map((finding) => ({
+      objectId: finding.objectId,
+      nodeId: finding.nodeId,
+      threadId: finding.threadId,
+      primary: finding.primary,
+      reason: finding.reason,
+    })),
+    sideJudgment: run.sideJudgment ?? null,
+  });
+}
+
+/**
+ * 决策树走完（终态且已定位到待优化对象）即自动生成排查记录。
+ * 同一次结论已生成过（marker 指纹相同）或已改人工核对时不重复生成；
+ * 重跑后结论有变则再次生成。
+ */
+export function cascadeRecordDue(
+  run: CascadeRun,
+  inv: { practice?: { reviewMode?: string; cascadeAppliedKey?: string } },
+): boolean {
+  if (run.status !== "done" && run.status !== "stopped") return false;
+  if (!run.findings.length) return false;
+  if (inv.practice?.reviewMode === "manual") return false;
+  if (inv.practice?.cascadeAppliedKey === cascadeRunKey(run)) return false;
+  return true;
+}
+
+/**
+ * 待优化对象的问题出处：落对象那步判「否」→ 它自己；
+ * 判「是/na」（排除式归因，理由只解释为何归此对象）→ 同线程最近一个「否」步；
+ * 线程内找不到「否」步（一路判是）→ 落对象那步自己。
+ * 只在同一线程里找，次要线程不借主线程的「否」；只读不改数据。
+ */
+export function cascadeFindingSource(
+  run: CascadeRun,
+  finding: CascadeFinding,
+): { nodeId: string; reason: string } {
+  const landing = run.steps.find(
+    (step) =>
+      step.threadId === finding.threadId &&
+      step.nodeId === finding.nodeId &&
+      !!step.decision,
+  );
+  if (!landing || landing.decision === "no") {
+    return { nodeId: finding.nodeId, reason: finding.reason };
+  }
+  const landingIndex = run.steps.indexOf(landing);
+  const upstream = run.steps
+    .slice(0, landingIndex + 1)
+    .reverse()
+    .find(
+      (step) =>
+        step.threadId === finding.threadId &&
+        step.decision === "no" &&
+        !!step.reason,
+    );
+  return upstream
+    ? { nodeId: upstream.nodeId, reason: upstream.reason || "" }
+    : { nodeId: finding.nodeId, reason: finding.reason };
 }
 
 function resolveNoTarget(nodeId: string): string | null {
@@ -406,6 +482,43 @@ export function cascadeActiveWork(
   return { threadId: thread.id, nodeId: thread.currentNodeId };
 }
 
+/**
+ * 写入旁挂判定：模型判断判否后自动多跑一次的结果。
+ * 不进 threads/steps 走图循环、不占 maxSteps、不产生次要线程；已有记录时不再覆盖（单次不级联）。
+ * askUser 追问按证据不足处理，不记次优化对象。
+ */
+export function applyCascadeSideJudgment(
+  run: CascadeRun,
+  input: {
+    decision: "yes" | "no" | "unknown";
+    secondary?: "prompt" | "skill" | "tool" | "memory" | null;
+    reason: string;
+    askUser?: string | null;
+    detail?: CascadeStepDetail;
+  },
+): CascadeRun {
+  if (run.sideJudgment) return run;
+  const clarification = input.askUser?.trim() || "";
+  const decision = clarification ? "unknown" : input.decision;
+  const secondary =
+    decision === "yes" &&
+    (input.secondary === "prompt" ||
+      input.secondary === "skill" ||
+      input.secondary === "tool" ||
+      input.secondary === "memory")
+      ? input.secondary
+      : null;
+  return {
+    ...run,
+    sideJudgment: {
+      decision,
+      secondary,
+      reason: clarification ? `需要补充：${clarification}` : input.reason,
+      ...(input.detail ? { detail: input.detail } : {}),
+    },
+  };
+}
+
 export function formatCascadeContext(
   prior: { nodeId: string; decision: Answer; reason: string }[],
   hypothesis: string,
@@ -414,8 +527,8 @@ export function formatCascadeContext(
     hypothesis ? `线程假设：${hypothesis}` : "",
     ...prior.map(
       (item) =>
-        `「${decisionQuestionShortLabel(item.nodeId)}」→ ${item.decision}：${item.reason.slice(0, 160)}`,
+        `「${decisionQuestionShortLabel(item.nodeId)}」→ ${item.decision}：${item.reason.slice(0, 400)}`,
     ),
   ].filter(Boolean);
-  return lines.join("\n").slice(0, 1200);
+  return lines.join("\n").slice(0, 2600);
 }

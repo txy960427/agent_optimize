@@ -55,7 +55,6 @@ export function Workbench(props: Props) {
       ? { session: trace.sessionId, trace: trace.id }
       : { trace: trace.id },
   );
-  const autoSettleOpen = props.autoSettleOpen || inv.stage >= 4;
   return (
     <main id="main" tabIndex={-1} className="pt-work">
       <nav className="pt-work-nav" aria-label="实操流程">
@@ -77,11 +76,7 @@ export function Workbench(props: Props) {
           <DataSourceSwitch />
         </div>
       </nav>
-      <PracticeDecision
-        {...props}
-        trace={trace}
-        autoSettleOpen={autoSettleOpen}
-      />
+      <PracticeDecision {...props} trace={trace} />
     </main>
   );
 }

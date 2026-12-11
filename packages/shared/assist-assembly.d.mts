@@ -1,4 +1,5 @@
 import type { SourceReference } from "./assist-sources.mjs";
+import type { AssistCheck } from "./assist-verdict.mjs";
 export const ASSIST_ASSEMBLY_PROMPT_KEY: string;
 export const ASSIST_ASSEMBLY_SCHEMA_VERSION: number;
 export const DEFAULT_ASSEMBLY_CRITERIA_TEXT: string;
@@ -11,6 +12,7 @@ export type AssemblyAssistResult = {
   reason: string;
   assembly?: "yes" | "no" | "unknown" | "na";
   askUser: string | null;
+  checks?: AssistCheck[];
   references?: SourceReference[];
 };
 

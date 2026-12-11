@@ -944,7 +944,7 @@ export function deskSkillSelectionBreakdown(source: {
   return {
     scene: part.hasSkill
       ? "存在 Skill 说明：只核 Skill 选用及其点名工具链"
-      : "未见 Skill 说明：本题不适用，直连工具改到下一题",
+      : "未见 Skill 说明：无 Skill 场景不算问题，判是；直连工具到下一题核",
     hasSkill: part.hasSkill,
     calls: part.skillCalls,
     tools: tools.length ? tools : [emptyCatalogItem("skills", "技能目录")],
@@ -964,7 +964,7 @@ export function deskDirectToolSelectionBreakdown(source: {
     scene: part.hasSkill
       ? part.directCalls.length
         ? "本步另有直连工具调用：只核直连选用与顺序"
-        : "本步无直连工具调用：本题不适用"
+        : "本步无直连工具调用：无直连可核不算问题，判是"
       : "未见 Skill 说明：本步工具选用均按直连核对",
     hasSkill: part.hasSkill,
     calls: part.directCalls,
@@ -1895,6 +1895,12 @@ export type DeskSettleRecord = {
     summary: string;
     missing: string;
   };
+  /** 旁挂判定：模型判断答否后 harness是否有优化空间判是时记的次优化对象；主因归属不变 */
+  secondary?: {
+    object: "prompt" | "skill" | "tool" | "memory";
+    name: string;
+    note: string;
+  };
 };
 
 export type DeskSettleRecordInput = {
@@ -1919,6 +1925,7 @@ export type DeskSettleRecordInput = {
   outputSummary?: string;
   stepCount?: number;
   toolOrder?: string[];
+  secondary?: { object: "prompt" | "skill" | "tool" | "memory"; note: string };
 };
 
 export function deskSettleRecord(input: DeskSettleRecordInput): DeskSettleRecord {
@@ -1940,7 +1947,7 @@ export function deskSettleRecord(input: DeskSettleRecordInput): DeskSettleRecord
     gate: input.gate,
     selectionFault: input.selectionFault,
   });
-  const reviewMode = input.reviewMode === "llm" ? "llm" : "manual";
+  const reviewMode = input.reviewMode === "manual" ? "manual" : "llm";
   const notes = input.decisionNotes ?? {};
   const path: DeskSettlePathItem[] = surface.trail
     .filter((item) => item.state === "answered" || item.state === "stopped")
@@ -1991,6 +1998,18 @@ export function deskSettleRecord(input: DeskSettleRecordInput): DeskSettleRecord
     };
   }
 
+  // 旁挂次优化只在模型判断答否时成立；对象名取自对象表，保持单一来源
+  const secondary =
+    input.answers.D2 === "no" &&
+    input.secondary &&
+    ["prompt", "skill", "tool", "memory"].includes(input.secondary.object)
+      ? {
+          object: input.secondary.object as "prompt" | "skill" | "tool" | "memory",
+          name: objectById(input.secondary.object).name,
+          note: (input.secondary.note ?? "").trim(),
+        }
+      : undefined;
+
   return {
     badge,
     session: {
@@ -2016,6 +2035,7 @@ export function deskSettleRecord(input: DeskSettleRecordInput): DeskSettleRecord
     reviewMode,
     path,
     outcome,
+    ...(secondary ? { secondary } : {}),
   };
 }
 
@@ -2032,6 +2052,9 @@ export function formatSettleExport(record: DeskSettleRecord): string {
       : record.outcome.kind === "pending"
         ? `结案：待补材料${record.outcome.missing ? ` · ${record.outcome.missing}` : ""}`
         : "结案：未结案",
+    record.secondary
+      ? `次优化：${record.secondary.name} —— ${record.secondary.note || "未留依据"}（主因仍是模型，此为动手改模型前可先试的低成本改动）`
+      : "",
     "",
     "## 定位",
     `Session ${record.session.id}${

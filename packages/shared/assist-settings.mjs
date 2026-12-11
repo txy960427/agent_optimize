@@ -9,6 +9,7 @@ import * as execution from "./assist-execution.mjs";
 import * as toolRuntime from "./assist-tool-runtime.mjs";
 import * as decision from "./assist-decision.mjs";
 import * as environment from "./assist-environment.mjs";
+import * as harnessSpace from "./assist-harness-space.mjs";
 import { assistTemplateVariables } from "./assist-template.mjs";
 import {
   ASSIST_COMMON_MODULES,
@@ -64,6 +65,7 @@ const aliases = {
   H4: [],
   H4E: ["priorReason", "failureCluesJson", "environmentCluesJson"],
   D2: ["decisionSummaryJson", "toolsCatalogSummaryJson"],
+  D2S: ["decisionSummaryJson", "toolsCatalogSummaryJson"],
   E1: ["environmentSummaryJson"],
   "locate-trace": ["symptom", "expected"],
   "locate-step": [],
@@ -80,6 +82,7 @@ const entries = [
   ["H4E", "工具运行条件", toolRuntime, "TOOL_RUNTIME"],
   ["E1", "运行条件", environment, "ENVIRONMENT"],
   ["D2", "模型判断", decision, "DECISION"],
+  ["D2S", "harness是否有优化空间", harnessSpace, "HARNESS_SPACE"],
 ];
 export const ASSIST_CAPABILITIES = entries.map(([id, label, mod, prefix]) => {
   const defaultSystem = mod[`DEFAULT_${prefix}_SYSTEM`];
@@ -396,6 +399,8 @@ export function assistVariableDescription(name) {
     historyJson: "历史取回节点：本步输入中实际带入的更早对话记录",
     knowledgeJson: "历史取回节点：本步输入中实际带入的记忆与检索内容",
     taskStateJson: "历史取回节点：本步输入中可识别的任务状态；缺失时明确为空",
+    retrievalSideJson:
+      "历史取回节点：取回/检索类调用的入参与返回旁证，区分漏取/错取与「取对了没装进」",
     assemblyStructureJson:
       "装配节点：实际消息顺序、角色和来源，材料分类及可用装配规范",
     specStatus: "装配节点：从材料或本节点配置读取的装配规范状态",
@@ -420,6 +425,8 @@ export function assistVariableDescription(name) {
       "运行条件节点：本步／同 Trace 的异常及失败线索，保留范围、级别与来源",
     decisionJson:
       "模型判断节点：本步模型发言、调用名称与参数，能力说明及执行后的对照返回",
+    inputPreviewJson:
+      "harness是否有优化空间节点：任务/系统提示词/工具说明的裁剪预览，用于找可改的文本点",
     taskFeedbackSummaryJson:
       "旧别名：与 taskFeedbackJson 相同，来自本步任务与反馈材料",
     rulesSummary: "旧别名：与 rulesText 相同，来自本步实际系统提示词",

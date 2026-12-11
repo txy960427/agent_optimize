@@ -7,6 +7,7 @@ import { readExecutionPromptConfig } from "./assist-execution.mjs";
 import { readToolRuntimePromptConfig } from "./assist-tool-runtime.mjs";
 import { readDecisionPromptConfig } from "./assist-decision.mjs";
 import { readEnvironmentPromptConfig } from "./assist-environment.mjs";
+import { readHarnessSpacePromptConfig } from "./assist-harness-space.mjs";
 
 const readers = {
   D1: readGatePromptConfig,
@@ -17,6 +18,7 @@ const readers = {
   H4: readExecutionPromptConfig,
   H4E: readToolRuntimePromptConfig,
   D2: readDecisionPromptConfig,
+  D2S: readHarnessSpacePromptConfig,
   E1: readEnvironmentPromptConfig,
 };
 

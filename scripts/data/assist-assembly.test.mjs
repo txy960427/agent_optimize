@@ -66,8 +66,8 @@ test("提示词含装配边界、规范状态与材料占位", () => {
   assert.match(DEFAULT_ASSEMBLY_SYSTEM, /源文写差但已装入|装配≠源文写差/);
   assert.match(DEFAULT_ASSEMBLY_SYSTEM, /# 其他节点再看/);
   assert.match(DEFAULT_ASSEMBLY_SYSTEM, /decision/);
-  assert.match(DEFAULT_ASSEMBLY_SYSTEM, /yes \/ no \/ unknown/);
-  assert.doesNotMatch(DEFAULT_ASSEMBLY_SYSTEM, /\/ na/);
+  assert.match(DEFAULT_ASSEMBLY_SYSTEM, /yes \/ no \/ unknown \/ na/);
+  assert.match(DEFAULT_ASSEMBLY_SYSTEM, /"checks"/);
   assert.match(DEFAULT_ASSEMBLY_USER_TEMPLATE, /\{\{assemblyStructureJson\}\}/);
   assert.match(DEFAULT_ASSEMBLY_USER_TEMPLATE, /\{\{specStatus\}\}/);
   assert.match(DEFAULT_ASSEMBLY_USER_TEMPLATE, /\{\{rulesText\}\}/);

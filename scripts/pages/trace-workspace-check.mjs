@@ -221,6 +221,32 @@ try {
           "原始输入 JSON · 输入数组 33 项",
         );
         await page.keyboard.press("Escape");
+        // The tool list must scroll inside the height-capped dialog instead of
+        // stretching both columns past the clip and blocking the wheel.
+        await page
+          .getByRole("button", { name: "查看更多", exact: true })
+          .first()
+          .click();
+        const toolList = page.locator(".tw-tool-browser-list");
+        await expect(toolList).toBeVisible();
+        const toolGeometry = await toolList.evaluate((el) => ({
+          clientHeight: el.clientHeight,
+          scrollHeight: el.scrollHeight,
+        }));
+        assert.ok(
+          toolGeometry.scrollHeight > toolGeometry.clientHeight,
+          "Tool list fixture must overflow the dialog",
+        );
+        const toolBox = await toolList.boundingBox();
+        await page.mouse.move(
+          toolBox.x + toolBox.width / 2,
+          toolBox.y + Math.min(60, toolBox.height / 2),
+        );
+        await page.mouse.wheel(0, 600);
+        await expect
+          .poll(() => toolList.evaluate((el) => el.scrollTop))
+          .toBeGreaterThan(0);
+        await page.keyboard.press("Escape");
         await page.locator(".tw-step").nth(1).click();
         await deviation(page);
         await page.locator(".tw-step").nth(2).click();

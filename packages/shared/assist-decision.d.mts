@@ -1,4 +1,5 @@
 import type { SourceReference } from "./assist-sources.mjs";
+import type { AssistCheck } from "./assist-verdict.mjs";
 export const ASSIST_DECISION_PROMPT_KEY: string;
 export const ASSIST_DECISION_SCHEMA_VERSION: number;
 export const DEFAULT_DECISION_CRITERIA_TEXT: string;
@@ -7,10 +8,11 @@ export const DEFAULT_DECISION_USER_TEMPLATE: string;
 
 export type DecisionAssistResult = {
   version: number;
-  decision: "yes" | "no" | "unknown";
+  decision: "yes" | "no" | "unknown" | "na";
   reason: string;
   selectionFault: "skill" | "tool" | null;
   askUser: string | null;
+  checks?: AssistCheck[];
   references?: SourceReference[];
 };
 

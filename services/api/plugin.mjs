@@ -5,12 +5,14 @@ import {createAssistSettingsStore} from './assist-settings-store.mjs';
 import {ASSIST_CAPABILITIES,assistVariableDescription,validateAssistSettings,assistValueFingerprint,compileAssistSettingsPrompt} from '@agent-optimize/shared/assist-settings.mjs';
 import {fillAssistTemplate} from '@agent-optimize/shared/assist-template.mjs';
 import { createLangfuseClient, LangfuseApiError } from './langfuse-client.mjs';
+import { createDebugConsoleClient } from './debug-console.mjs';
 import {
   judgeAssemblyInput,
   judgeDecisionInput,
   judgeEnvironmentInput,
   judgeExecutionInput,
   judgeGateInput,
+  judgeHarnessSpaceInput,
   judgeHistoryActionInput,
   judgeHistoryInput,
   judgeSelectionInput,
@@ -36,8 +38,16 @@ function withProject(resolved, project) {
   };
 }
 
-export function localDataPlugin({ store, stores, config, liveStores, settingsStore, settingsPath } = {}) {
+export function localDataPlugin({ store, stores, config, liveStores, settingsStore, settingsPath, debugConsole } = {}) {
   const resolved = config ?? loadConfig();
+  // 调试台客户端：优先注入（测试），否则按 DEBUG_CONSOLE_URL 创建；未配置为 null（路由返回 503 提示）。
+  const debugConsoleClient = debugConsole ?? (resolved.debugConsole?.baseUrl
+    ? createDebugConsoleClient({
+        baseUrl: resolved.debugConsole.baseUrl,
+        timeoutMs: resolved.debugConsole.timeoutMs,
+        chatPageUrl: resolved.debugConsole.chatPageUrl,
+      })
+    : null);
   const assistSettings = settingsStore ?? createAssistSettingsStore({config:resolved,filePath:settingsPath});
   const projects = resolved.langfuse?.projects ?? [];
   const projectStores = liveStores ?? ((stores || store) ? new Map() : new Map(projects.map(project => [
@@ -107,11 +117,25 @@ export function localDataPlugin({ store, stores, config, liveStores, settingsSto
       }
       const isLocalData = url.pathname.startsWith('/api/local-data/');
       const isAssist = url.pathname.startsWith('/api/assist/');
-      if (!isLocalData && !isAssist) return next();
+      const isDebugConsole = url.pathname.startsWith('/api/debug-console/');
+      if (!isLocalData && !isAssist && !isDebugConsole) return next();
       res.setHeader('Cache-Control', 'no-store');
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
       res.setHeader('X-Content-Type-Options', 'nosniff');
       try {
+        // DEBUG 控制台只读代理：healthz 附带 iframe 地址；state/mode-catalog 原样透传。
+        if (isDebugConsole) {
+          if (req.method !== 'GET') { res.statusCode = 405; res.setHeader('Allow', 'GET'); res.end(JSON.stringify({ error: '调试台接口只允许只读GET请求。' })); return; }
+          if (!debugConsoleClient) { res.statusCode = 503; res.end(JSON.stringify({ error: '未配置 DEBUG_CONSOLE_URL，调试台代理不可用。请在仓库根 .env 配置后重启服务。' })); return; }
+          const route = url.pathname.slice('/api/debug-console/'.length);
+          let result;
+          if (route === 'healthz') result = await debugConsoleClient.healthz();
+          else if (route === 'state') result = await debugConsoleClient.state();
+          else if (route === 'mode-catalog') result = await debugConsoleClient.modeCatalog();
+          else { res.statusCode = 404; result = { error: '没有这个调试台读取入口。' }; }
+          res.end(JSON.stringify(result));
+          return;
+        }
         if (isAssist) {
           const route = url.pathname.slice('/api/assist/'.length);
           const snapshot=assistSettings.getSnapshot();
@@ -128,7 +152,7 @@ export function localDataPlugin({ store, stores, config, liveStores, settingsSto
           }
           if(route==='config/preview' && req.method==='POST'){
             const body=await readRequestBody(req);
-            const methods={'locate-trace':locateSessionTrace,'locate-step':locateTraceStep,D1:judgeGateInput,H1:judgeHistoryInput,H1A:judgeHistoryActionInput,H2:judgeAssemblyInput,H3:judgeSelectionInput,H4:judgeExecutionInput,H4E:judgeToolRuntimeInput,E1:judgeEnvironmentInput,D2:judgeDecisionInput};
+            const methods={'locate-trace':locateSessionTrace,'locate-step':locateTraceStep,D1:judgeGateInput,H1:judgeHistoryInput,H1A:judgeHistoryActionInput,H2:judgeAssemblyInput,H3:judgeSelectionInput,H4:judgeExecutionInput,H4E:judgeToolRuntimeInput,E1:judgeEnvironmentInput,D2:judgeDecisionInput,D2S:judgeHarnessSpaceInput};
             if(!Object.hasOwn(methods,body.nodeId)){res.statusCode=400;res.end(JSON.stringify({error:'请选择有效的核对节点'}));return;}
             let settings;
             try{settings=body.settings?validateAssistSettings(body.settings):snapshot.settings;}catch(error){error.statusCode=400;throw error;}
@@ -364,6 +388,63 @@ export function localDataPlugin({ store, stores, config, liveStores, settingsSto
             }));
             return;
           }
+          if (route === 'judge-harness-space' && req.method === 'POST') {
+            const body = await readRequestBody(req);
+            if(body.configRevision && body.configRevision!==snapshot.revision){
+              res.statusCode=409;res.end(JSON.stringify({ok:false,code:'config_changed',error:'配置已重新加载，请重新开始本次核对。',configRevision:snapshot.revision}));return;
+            }
+            const result = await judgeHarnessSpaceInput({
+              config: assistConfig,
+              issueBrief: body.issueBrief ?? body.issue,
+              sessionId: body.sessionId,
+              traceId: body.traceId,
+              stepLabel: body.stepLabel,
+              stepIndex: body.stepIndex,
+              stepCount: body.stepCount,
+              observationName: body.observationName,
+              traceStepsJson: body.traceStepsJson,
+              sessionNeighborsJson: body.sessionNeighborsJson,
+              cascadePriorJson: body.cascadePriorJson,
+              criteriaText: body.criteriaText,
+              materials: body.materials,
+              decisionBreakdown: body.decisionBreakdown,
+              inputBreakdown: body.inputBreakdown,
+              stepOutput: body.stepOutput,
+              referenceMode: assistConfig.assist?.referenceMode,
+              requestId: body.requestId,
+              sourceContext: { ...body.sourceContext, source: body.source, project: body.project },
+              system: body.promptOverride?.system,
+              userTemplate: body.promptOverride?.userTemplate,
+            });
+            if(assistSettings.getSnapshot().revision!==snapshot.revision){
+              res.statusCode=409;res.end(JSON.stringify({ok:false,code:'config_changed',error:'配置在核对期间已重新加载，本次结果未采纳。',configRevision:assistSettings.getSnapshot().revision}));return;
+            }
+            if (!result.ok) {
+              res.statusCode = result.code === 'disabled' ? 503
+                : result.code === 'bad_request' ? 400
+                  : result.code === 'not_found' ? 404
+                    : 422;
+              res.end(JSON.stringify({
+                ok: false,
+                code: result.code,
+                error: result.error,
+                ...(result.raw ? { raw: result.raw } : {}),
+              }));
+              return;
+            }
+            res.end(JSON.stringify({
+              ok: true,
+              mode: result.mode,
+              model: result.model,
+              result: result.value,
+              raw: result.raw,
+              prompt: result.prompt,
+              citationContext: result.citationContext,
+              timings: result.timings,
+              usage: result.usage,
+            }));
+            return;
+          }
           if (route === 'judge-assembly' && req.method === 'POST') {
             const body = await readRequestBody(req);
             if(body.configRevision && body.configRevision!==snapshot.revision){
@@ -550,6 +631,7 @@ export function localDataPlugin({ store, stores, config, liveStores, settingsSto
               criteriaText: body.criteriaText,
               materials: body.materials,
               historyBreakdown: body.historyBreakdown,
+              historyActionBreakdown: body.historyActionBreakdown,
               referenceMode: assistConfig.assist?.referenceMode,
               requestId: body.requestId,
               sourceContext: { ...body.sourceContext, source: body.source, project: body.project },
@@ -794,7 +876,7 @@ export function localDataPlugin({ store, stores, config, liveStores, settingsSto
         for (const secret of secrets) {
           if (secret) message = message.replaceAll(secret, '[已隐藏凭据]');
         }
-        res.end(JSON.stringify({ error: (isAssist ? '辅助定位失败：' : '数据读取失败：') + message }));
+        res.end(JSON.stringify({ error: (isAssist ? '辅助定位失败：' : isDebugConsole ? '调试台读取失败：' : '数据读取失败：') + message }));
       }
     });
   };

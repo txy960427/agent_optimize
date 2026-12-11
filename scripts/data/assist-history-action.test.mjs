@@ -1,12 +1,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  ASSIST_HISTORY_ACTION_PROMPT_KEY,
+  ASSIST_HISTORY_ACTION_SCHEMA_VERSION,
   DEFAULT_HISTORY_ACTION_SYSTEM,
   DEFAULT_HISTORY_ACTION_USER_TEMPLATE,
   applyHistoryActionAssistToForm,
   buildHistoryActionPrompt,
+  mockHistoryActionCompletion,
   parseHistoryActionResult,
+  readHistoryActionPromptConfig,
   summarizeHistoryActionMaterials,
+  writeHistoryActionPromptConfig,
 } from "@agent-optimize/shared/assist-history-action.mjs";
 
 test("提示词只问是否已发起取回，不重判要不要历史", () => {
@@ -61,4 +66,51 @@ test("parse/apply：yes/no/unknown", () => {
     }),
   });
   assert.match(prompt.user, /应沿用上轮对象/);
+});
+
+test("判是的 reason 先引上游历史相关否因，再写归记忆（v4）", () => {
+  assert.match(DEFAULT_HISTORY_ACTION_SYSTEM, /判是第一句先引上游「历史相关」否的问题/);
+  assert.match(DEFAULT_HISTORY_ACTION_SYSTEM, /第二句写已见取回类调用、归记忆/);
+  assert.match(DEFAULT_HISTORY_ACTION_SYSTEM, /"version": 4/);
+  assert.equal(ASSIST_HISTORY_ACTION_SCHEMA_VERSION, 4);
+});
+
+test("mock 是分支理由两段式：先上游否因，再归记忆", () => {
+  const materials = summarizeHistoryActionMaterials({
+    calls: [{ name: "memory_search", argsText: "q=患者" }],
+    results: [{ label: "memory_search", text: "[]", empty: false }],
+    historyEmpty: true,
+  });
+  const parsed = parseHistoryActionResult(
+    mockHistoryActionCompletion({ materials }),
+  );
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.value.decision, "yes");
+  assert.match(parsed.value.reason, /上游历史相关判否/);
+  assert.match(parsed.value.reason, /归记忆/);
+});
+
+test("本机存过 v3 旧提示词回退新默认；v4 保留", () => {
+  const store = new Map();
+  const storage = {
+    getItem: (k) => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => store.set(k, v),
+    removeItem: (k) => store.delete(k),
+  };
+  storage.setItem(
+    ASSIST_HISTORY_ACTION_PROMPT_KEY,
+    JSON.stringify({
+      version: 3,
+      system: "旧版",
+      userTemplate: "旧版 {{issueBrief}}",
+    }),
+  );
+  assert.equal(readHistoryActionPromptConfig(storage).source, "default");
+  writeHistoryActionPromptConfig(storage, {
+    system: "新版",
+    userTemplate: "新版 {{issueBrief}}",
+  });
+  const local = readHistoryActionPromptConfig(storage);
+  assert.equal(local.source, "local");
+  assert.equal(local.system, "新版");
 });

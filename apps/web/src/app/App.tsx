@@ -18,6 +18,7 @@ import { Workbench } from '../pages/work/PracticeWorkbench';
 import { DecisionBasketProto } from '../pages/proto/DecisionBasketProto';
 import { type Investigation, migrateIssueBrief, newInvestigation } from '../domain/data';
 import { bindInvestigationStore } from '../domain/investigation-store';
+import { readTraceRecords, saveTraceRecord } from '../domain/settle-record-storage';
 import { cachedTrace } from '../api/realData';
 import { activeReadingSection, READING_FOLLOW_SLACK, readingSectionMarkers } from './readingFollow';
 import { isReadingRoute, locateReadingRoute, normalizeReadingRoute, readingFollowPaused } from './readingNavigation';
@@ -27,7 +28,7 @@ const PREFS_KEY='agent-tuning-real-export-v1';
 interface Prefs {selectedObject:string;returnTo:string|null;positions:Record<string,number>}
 declare global {
   interface Window {
-    /** 页面测试一次性注入排查草稿；正式产品不读写排查记录缓存。 */
+    /** 页面测试一次性注入排查草稿；正式产品只缓存已生成的排查记录（每 Trace 最新一次），草稿不落盘。 */
     __AGENT_TUNING_SEED_INVESTIGATIONS__?: Investigation[];
     /** 供页面测试读取当前内存中的排查草稿。 */
     __AGENT_TUNING_INVESTIGATIONS__?: Investigation[];
@@ -52,9 +53,16 @@ function readSeedInvestigations():Investigation[]{
   delete window.__AGENT_TUNING_SEED_INVESTIGATIONS__;
   return seeded.map((item)=>migrateIssueBrief(item));
 }
+function loadInitialInvestigations():Investigation[]{
+  // 已生成的排查记录（每 Trace 最新一次）从本浏览器缓存恢复；测试种子优先。
+  const seeded=readSeedInvestigations();
+  const cached=readTraceRecords().map((item)=>migrateIssueBrief(item));
+  const seededIds=new Set(seeded.map((item)=>item.id));
+  return [...seeded,...cached.filter((item)=>!seededIds.has(item.id))];
+}
 const initialPrefs=readPrefs();
 export function App(){
- const [route,setRoute]=useState(normalizeReadingRoute(location.hash.slice(1)||'/'));const [investigations,setInvestigations]=useState(readSeedInvestigations);const [selectedObject,setSelectedObject]=useState(initialPrefs.selectedObject);const [returnTo,setReturnTo]=useState(initialPrefs.returnTo);const [menu,setMenu]=useState(false);const [toast,setToast]=useState('');
+ const [route,setRoute]=useState(normalizeReadingRoute(location.hash.slice(1)||'/'));const [investigations,setInvestigations]=useState(loadInitialInvestigations);const [selectedObject,setSelectedObject]=useState(initialPrefs.selectedObject);const [returnTo,setReturnTo]=useState(initialPrefs.returnTo);const [menu,setMenu]=useState(false);const [toast,setToast]=useState('');
  const [navigationRequest,setNavigationRequest]=useState(0);
  const currentPath=route.split('?')[0];
  // 实操台保持与指南一致的固定目录；只有首页仍用抽屉式目录。
@@ -85,13 +93,13 @@ export function App(){
   const link=(event.target as Element).closest<HTMLAnchorElement>('a[href^="#/"]');
   if(link&&link.getAttribute('href')===`#${route}`){event.preventDefault();setMenu(false);positions.current[route]=0;setNavigationRequest(value=>value+1)}
  }
- function update(id:string,patch:Partial<Investigation>){setInvestigations(prev=>prev.map(inv=>inv.id===id?{...inv,...patch,updatedAt:new Date().toISOString()}:inv))}
+ function update(id:string,patch:Partial<Investigation>){setInvestigations(prev=>prev.map(inv=>{if(inv.id!==id)return inv;const next={...inv,...patch,updatedAt:new Date().toISOString()};if(next.stage>=3)saveTraceRecord(next);return next}))}
  function start(traceId:string,contrast:string[],symptom:string,expected:string){const inv=newInvestigation(traceId,contrast,symptom,expected);inv.assistCitations=readLocatorCitations(traceId,sourceQuery());const trace=cachedTrace(traceId);inv.sourceVersion=trace?.source.version;inv.sourceFingerprint=trace?.source.fingerprint;setInvestigations(prev=>[inv,...prev]);setReturnTo(`/work/${inv.id}`);go(`/work/${inv.id}`)}
  function learn(course:string,inv?:Investigation){if(inv)setReturnTo(`/work/${inv.id}`);go(`/learn/${course}`)}
  const [pathname,query='']=route.split('?');const params=new URLSearchParams(query);const parts=pathname.split('/').filter(Boolean);const page=parts[0]??'home';const active=page==='cases'||page==='work'||page==='findings'||page==='assist-settings'?'cases':parts[1]==='model'?'model':'guide';const inv=investigations.find(i=>i.id===parts[1]);
  const isPractice=active==='cases';
  const isDesk=isPractice||page==='agent-runtime';
- return <><a className="skip-link" href="#main" onClick={e=>{e.preventDefault();document.getElementById('main')?.focus()}}>跳到正文</a><header className={`site-header ${overlayNavigation?'navigation-overlay':''}`} inert={menu}><a href="#/" className="brand" aria-label="AIC智能体优化技术指南首页"><span className="brand-mark"><GuideMark/></span><span>AIC智能体优化技术指南</span></a><div className="header-right"><GuideTools go={go}/><Modal title="数据来源说明" description="实操操作区可切换：实时数据=内网Langfuse只读查询，多个项目用旁边的下拉框一次切换一个；本地导出=data目录离线JSON。" trigger={<button className="prototype-tag"><span/>数据说明</button>}><div className="dialog-body"><p>实时数据通过服务端只读接口查询内网Langfuse，保留原始ID、输入输出和父子关系；凭据只保存在服务端。本地导出读取 data 目录离线JSON。实时、本地和各个 Langfuse 项目都可以在实操操作区切换，一次只看一个来源，无需重启。循环与六环节是本站生成的阅读映射草稿，需要人工核对。</p><p>排查草稿仅保留在当前页会话内存中，刷新后不会自动恢复。课程原理图仍是教学演示。LLM 辅助由服务端 ASSIST_LLM_*（OpenAI 兼容）配置；未配置时入口禁用，不展示预设建议。</p><div className="source-links"><a href="https://langfuse.com/docs/observability/data-model" target="_blank" rel="noreferrer">Langfuse 数据模型 <ArrowUpRight size={14}/></a><a href="https://langfuse.com/docs/observability/features/observation-types" target="_blank" rel="noreferrer">Observation 类型 <ArrowUpRight size={14}/></a></div></div></Modal><button ref={mobileTrigger} className="mobile-menu icon-btn" aria-controls="guide-sidebar" aria-expanded={menu} aria-label={menu?'关闭导航':'打开导航'} onClick={()=>setMenu(!menu)}>{menu?<X size={20}/>:<Menu size={20}/>}</button></div></header>
+ return <><a className="skip-link" href="#main" onClick={e=>{e.preventDefault();document.getElementById('main')?.focus()}}>跳到正文</a><header className={`site-header ${overlayNavigation?'navigation-overlay':''}`} inert={menu}><a href="#/" className="brand" aria-label="AIC智能体优化技术指南首页"><span className="brand-mark"><GuideMark/></span><span>AIC智能体优化技术指南</span></a><div className="header-right"><GuideTools go={go}/><Modal title="数据来源说明" description="实操操作区可切换：实时数据=内网Langfuse只读查询，多个项目用旁边的下拉框一次切换一个；本地导出=data目录离线JSON。" trigger={<button className="prototype-tag"><span/>数据说明</button>}><div className="dialog-body"><p>实时数据通过服务端只读接口查询内网Langfuse，保留原始ID、输入输出和父子关系；凭据只保存在服务端。本地导出读取 data 目录离线JSON。实时、本地和各个 Langfuse 项目都可以在实操操作区切换，一次只看一个来源，无需重启。循环与六环节是本站生成的阅读映射草稿，需要人工核对。</p><p>排查草稿仅保留在当前页会话内存中，刷新后不会自动恢复；每条 Trace 最新一次已生成的排查记录会保存在本浏览器，刷新后仍可从原链接打开。课程原理图仍是教学演示。LLM 辅助由服务端 ASSIST_LLM_*（OpenAI 兼容）配置；未配置时入口禁用，不展示预设建议。</p><div className="source-links"><a href="https://langfuse.com/docs/observability/data-model" target="_blank" rel="noreferrer">Langfuse 数据模型 <ArrowUpRight size={14}/></a><a href="https://langfuse.com/docs/observability/features/observation-types" target="_blank" rel="noreferrer">Observation 类型 <ArrowUpRight size={14}/></a></div></div></Modal><button ref={mobileTrigger} className="mobile-menu icon-btn" aria-controls="guide-sidebar" aria-expanded={menu} aria-label={menu?'关闭导航':'打开导航'} onClick={()=>setMenu(!menu)}>{menu?<X size={20}/>:<Menu size={20}/>}</button></div></header>
  <div onClick={repeatNavigation} className={`app-shell ${overlayNavigation?'navigation-overlay':''} ${isDesk?'practice-shell':''} ${menu?'nav-open':''}`}>
  {overlayNavigation&&<button ref={edgeTrigger} className="navigation-peek" hidden={menu} aria-label="展开全书目录" aria-controls="guide-sidebar" aria-expanded={menu} title="展开全书目录" onClick={()=>setMenu(true)}><ChevronRight size={17}/></button>}
  <Sidebar triggerRef={overlayNavigation?edgeTrigger:mobileTrigger} route={route} open={menu} onClose={()=>setMenu(false)}/><div className="app-content" inert={menu}>
@@ -106,7 +114,7 @@ export function App(){
  {page==='work'&&inv&&<Workbench key={inv.id} inv={inv} update={patch=>update(inv.id,patch)} go={go} onLearn={course=>learn(course,inv)} notify={setToast}/>}
  {page==='findings'&&inv&&<Workbench key={inv.id} inv={inv} update={patch=>update(inv.id,patch)} go={go} onLearn={course=>learn(course,inv)} notify={setToast} autoSettleOpen/>}
  {page==='proto'&&parts[1]==='decision-b'&&<DecisionBasketProto go={go}/>}
- {(page==='work'||page==='findings')&&!inv&&<main id="main" className="not-found"><CircleHelp size={32}/><h1>没有找到这份排查记录</h1><p>排查草稿只留在当前页会话里；刷新、换浏览器或从外部链接进入时需要重新开始。</p><Button onClick={()=>go('/cases')}>查找案例</Button></main>}
+ {(page==='work'||page==='findings')&&!inv&&<main id="main" className="not-found"><CircleHelp size={32}/><h1>没有找到这份排查记录</h1><p>未完成的排查草稿只留在当前页会话里；每条 Trace 最新一次已生成的排查记录保存在本浏览器，刷新后仍可从原链接打开。</p><Button onClick={()=>go('/cases')}>查找案例</Button></main>}
  </div></div>
  {toast&&<div className="toast" role="status"><Check size={17}/>{toast}</div>}
  </>;

@@ -1532,6 +1532,9 @@
 .tw-tool-browser {
   display: grid;
   grid-template-columns: minmax(180px, 240px) minmax(0, 1fr);
+  /* Keep the auto row inside the capped dialog height, otherwise both columns grow to
+     their content height and overflow:hidden clips them before they can scroll. */
+  grid-template-rows: minmax(0, 1fr);
   gap: 0;
   min-height: min(58vh, 520px);
   max-height: min(68vh, 620px);
@@ -1619,10 +1622,11 @@
 @media (max-width: 720px) {
   .tw-tool-browser {
     grid-template-columns: 1fr;
+    grid-template-rows: minmax(0, 36fr) minmax(0, 64fr);
     max-height: min(78vh, 680px);
   }
   .tw-tool-browser-list {
-    max-height: 36%;
+    max-height: none;
     border-right: 0;
     border-bottom: 1px solid #e7edf4;
   }
