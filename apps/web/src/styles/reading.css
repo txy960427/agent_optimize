@@ -95,6 +95,9 @@
 .reading-page .simple-table th { white-space: nowrap; }
 .reading-page .simple-table thead th { background: #f0f3f7; color: #4b586b; }
 .reading-page .simple-table tbody th { color: var(--reading-title); }
+/* 课程对照表在窄屏内横向滚动，不撑破页面；表宽交给内容决定。 */
+.reading-page .course-table-region { overflow-x: auto; overscroll-behavior-inline: contain; }
+.reading-page .course-table-region .simple-table { max-inline-size: none; }
 .reading-page .verification-list { padding: 16px 18px; background: #f3f5f8; }
 .reading-page .verification-list li { font-size: 15px; line-height: 1.8; color: var(--reading-ink); }
 .reading-page .verification-list svg { flex-shrink: 0; }

@@ -66,13 +66,39 @@ export function Course({
   const index = lessons.indexOf(lesson);
   const [answer, setAnswer] = useState<number | null>(null);
   const [submitted, setSubmitted] = useState(false);
+  const chapterLabel =
+    id === "model"
+      ? "第 3 章 · 模型调优"
+      : id === "environment" || id === "observation" || id === "supervision"
+        ? "第 4 章 · 运行环境优化"
+        : id === "personalization" || id === "personalization-platform"
+          ? "第 5 章 · 个性化与自进化"
+          : id === "evaluation" || id === "benchmark" || id === "evaluation-loop"
+            ? "第 6 章 · 测评技术"
+            : id === "conclusion"
+              ? "第 7 章 · 总结"
+              : "第 1 章 · 调优总纲";
+  const chapterNext: Record<string, string> = {
+    environment: "observation",
+    observation: "supervision",
+    personalization: "personalization-platform",
+    "personalization-platform": "evaluation",
+    evaluation: "benchmark",
+    benchmark: "evaluation-loop",
+    "evaluation-loop": "conclusion",
+  };
+  const nextInChapter = chapterNext[lesson.id]
+    ? lessons.find((l) => l.id === chapterNext[lesson.id])
+    : undefined;
+  const flowLast = lessons.findIndex((l) => l.id === "case");
+  const next = nextInChapter ?? (index < flowLast ? lessons[index + 1] : undefined);
   return (
     <div
       className={`course-layout reading-layout ${lesson.id === "decisions" ? "decision-course-layout" : ""}`}
     >
       <main className="course-main reading-page" id="main" tabIndex={-1}>
         <ReadingHeader
-          chapter={id === "model" ? "第 3 章 · 模型调优" : "第 1 章 · 调优总纲"}
+          chapter={chapterLabel}
           title={lesson.title}
           intro={lesson.intro}
         />
@@ -88,6 +114,37 @@ export function Course({
                   <li key={b}>{b}</li>
                 ))}
               </ul>
+            )}
+            {section.table && (
+              <div
+                className="course-table-region"
+                role="region"
+                aria-label="对照表，可横向滚动"
+                tabIndex={0}
+              >
+                <table className="simple-table">
+                  <thead>
+                    <tr>
+                      {section.table.head.map((h) => (
+                        <th key={h}>{h}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {section.table.rows.map((row) => (
+                      <tr key={row[0]}>
+                        {row.map((cell, i) =>
+                          i === 0 ? (
+                            <th key={cell}>{cell}</th>
+                          ) : (
+                            <td key={cell}>{cell}</td>
+                          ),
+                        )}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
             {lesson.id === "runtime" && section.id === "cycle" && <AgentLoop />}
             {lesson.id === "locate" && section.id === "entry" && (
@@ -199,19 +256,15 @@ export function Course({
         </section>
         <footer className="preface-next">
           <div>
-            <h2>{index < lessons.length - 2 ? lessons[index + 1].title : "用真实记录练习"}</h2>
+            <h2>{next ? next.title : "用真实记录练习"}</h2>
             <p>
-              {index < lessons.length - 2
-                ? lessons[index + 1].intro
+              {next
+                ? next.intro
                 : "课程情境用于讲解方法。实际工作台读取本地导出，判断与验证以实际记录为依据。"}
             </p>
           </div>
-          <Button
-            onClick={() =>
-              go(index < lessons.length - 2 ? `/learn/${lessons[index + 1].id}` : "/cases")
-            }
-          >
-            {index < lessons.length - 2 ? `下一节：${lessons[index + 1].title}` : "进入案例练习"}
+          <Button onClick={() => go(next ? `/learn/${next.id}` : "/cases")}>
+            {next ? `下一节：${next.title}` : "进入案例练习"}
             <ArrowRight size={16} />
           </Button>
         </footer>

@@ -46,10 +46,14 @@
 .app-sidebar .preface-directory-row:not(:has(button)) { padding-left:22px; }
 .app-sidebar .preface-directory-row > button[aria-expanded=true] > svg { transform:rotate(90deg); }
 .app-sidebar .preface-directory-row:has(a[aria-current=location]),
+.app-sidebar .preface-directory-row:has(a[aria-current=page]),
 .app-sidebar .preface-directory-children > a[aria-current=location] { background:var(--directory-selected); }
 .app-sidebar .preface-directory-row:hover { background:var(--directory-hover); }
 .app-sidebar .preface-directory-children { margin-left:12px;padding-left:10px;border-left:1px solid #d8dee7; }
 .app-sidebar .preface-directory-children > a { display:block;font-size:12px;line-height:20px;padding:4px 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--directory-text);border-radius:4px; }
+/* 待补充章节的主题不是链接，也按同样的行排布，仅用弱化色区分。 */
+.app-sidebar .preface-directory-row > span { display:block;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:400;line-height:20px;padding:4px 0;color:var(--directory-muted); }
+.app-sidebar .preface-directory-row > span.preface-directory-note { font-size:11px; }
 @media(max-width:760px) {
   .preface-document .preface-subsection > h3,
 .preface-document .preface-section-heading h3 { font-size:17px; }

@@ -12,14 +12,14 @@ const go=route=>page.goto('http://127.0.0.1:4173/#'+route,{waitUntil:'networkidl
 const shot=name=>page.screenshot({path:path.join(output,name)});
 try{
  await go('/preface');
- assert.deepEqual(await page.locator('.preface-document > section > h2').allTextContents(),['编写背景','编写目标与核心章节','适用范围与使用方式','编写、评审与维护机制','引用','补充：Agent 怎样运行']);
+ assert.deepEqual(await page.locator('.preface-document > section > h2').allTextContents(),['编写背景','编写目标与核心章节','适用范围与使用方式','编写、评审与维护机制','引用','接下来可以先弄清 Agent 怎样运行']);
  assert.equal(await page.locator('#background > section').count(),4);
  assert.equal(await page.locator('#role-map tbody tr').count(),7);
  await expect(page.locator('#role-map tbody')).toContainText('后续未显示');
- assert.equal(await page.locator('#chapter-guide tbody tr').count(),7);
- assert.equal(await page.locator('#supplement .architecture-lab').count(),1);
- assert.equal(await page.locator('#supplement #basics').count(),1);
- assert.equal(await page.locator('#supplement #loop').count(),1);
+ assert.equal(await page.locator('#chapter-guide tbody tr').count(),8);
+ // 架构演示已独立成 /agent-runtime 章节；前言补充区只保留跳转入口。
+ assert.equal(await page.locator('#supplement .agent-runtime-teaser').count(),1);
+ assert.equal(await page.locator('#supplement .architecture-lab').count(),0);
  assert.equal(await page.locator('.preface-document > .preface-architecture').count(),0);
  await page.locator('.preface-history summary').click();
  await expect(page.locator('.preface-history tbody')).toContainText('评审中');
@@ -39,17 +39,19 @@ try{
  await page.keyboard.press('Escape');
  await expect(page.getByRole('dialog')).toHaveCount(0);
  await expect(page.getByRole('button',{name:'查看原图',exact:true})).toBeFocused();
- await go('/preface?section=architecture');
- await expect(page.locator('#architecture > .preface-section-heading h3')).toBeFocused();
- assert.equal(await page.locator('.architecture-lab .react-flow__node').count(),11);
- await shot('04-retained-running-demo.png');
+ await go('/preface?section=supplement');
+ await expect(page.locator('#supplement > h2')).toBeFocused();
+ await page.getByRole('button',{name:'打开「Agent 怎样运行」',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'AIC Agent Lab · 智能体架构教学演示',level:1,exact:true})).toBeVisible();
+ await go('/preface?section=supplement');
+ await shot('04-supplement-teaser.png');
  await page.setViewportSize({width:390,height:844});
- for(const section of ['internal','chapter-guide','role-map','collaboration','architecture']){
+ for(const section of ['internal','chapter-guide','role-map','collaboration','supplement']){
   await go('/preface?section='+section);
   assert(!await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),'Mobile page overflow: '+section);
   if(section==='chapter-guide')assert(await page.locator('#chapter-guide .preface-table-region').evaluate(el=>el.scrollWidth>el.clientWidth),'Chapter table should scroll locally on a narrow screen');
-  if(section!=='architecture')await shot('mobile-'+section+'.png');
+  await shot('mobile-'+section+'.png');
  }
  assert.deepEqual(errors,[]);
- console.log(JSON.stringify({passed:true,sourceHierarchy:true,backgroundSubsections:4,roles:7,chapters:7,unknownCellsMarked:true,interactiveFlow:true,originalFigureRetained:true,imageZoomAndFocusReturn:true,singleRunningSupplement:true,mobileTablesAndFigure:true,browserErrors:errors},null,2));
+ console.log(JSON.stringify({passed:true,sourceHierarchy:true,backgroundSubsections:4,roles:7,chapters:8,unknownCellsMarked:true,interactiveFlow:true,originalFigureRetained:true,imageZoomAndFocusReturn:true,supplementTeaserRedirect:true,mobileTablesAndFigure:true,browserErrors:errors},null,2));
 }catch(error){await shot('failure.png');console.error(error);process.exitCode=1}finally{await browser.close()}

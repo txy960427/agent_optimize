@@ -11,8 +11,8 @@ const roles = [
   ["AIC大模型团队", "第0、1、3章；后续未显示"],
   ["智能体框架团队", "第0、1章；后续未显示"],
   ["应用开发／工程开发团队", "第0、1、4章"],
-  ["测试团队", "第0、5章"],
-  ["产品／架构评审者（AIC/PO）", "第0、1、6章"],
+  ["测试团队", "第0、6章"],
+  ["产品／架构评审者（AIC/PO）", "第0、1、7章"],
 ];
 const chapterFocus = [
   "背景、定位、范围、职责与使用方式。",
@@ -20,6 +20,7 @@ const chapterFocus = [
   "Prompt、上下文与记忆、工具与Skill、多Agent编排和安全护栏。",
   "模型训练、蒸馏与压缩、端侧模型体系及端云协同。",
   "仅界定运行环境的归因边界，具体优化技术从略。",
+  "个性化与自进化的概念边界，以及受约束的个性化平台设计。",
   "统一评估口径、数据集与回归、对照实验和验证。",
   "核心原则、落地路径与持续改进。",
 ];
@@ -236,7 +237,7 @@ export function Preface({ go }: { go: (path: string) => void }) {
             </li>
           </ol>
           <p>
-            指南以统一归因（第1章）、统一方法（第2、3章）、统一验证（第5章）和贯穿全文的数据飞轮与资产沉淀，回应这四个问题。
+            指南以统一归因（第1章）、统一方法（第2、3章）、统一验证（第6章）和贯穿全文的数据飞轮与资产沉淀，回应这四个问题。
           </p>
         </section>
       </section>
@@ -274,7 +275,7 @@ export function Preface({ go }: { go: (path: string) => void }) {
           <div className="preface-table-region" role="region" aria-label="章节导读表，可横向滚动" tabIndex={0}>
             <table className="simple-table preface-chapter-table">
               <caption className="sr-only">
-                第0至6章的阅读重点与内容状态
+                第0至7章的阅读重点与内容状态
               </caption>
               <thead>
                 <tr>
@@ -375,7 +376,7 @@ export function Preface({ go }: { go: (path: string) => void }) {
               <dt>问题驱动路径（最常用）</dt>
               <dd>
                 遇到具体问题 → 携带Langfuse追踪码或Badcase记录 → 按第1章归因 →
-                进入第2或3章对应节 → 用章末检查清单自检 → 按第5章验证 →
+                进入第2或3章对应节 → 用章末检查清单自检 → 按第6章验证 →
                 修复后样本入回归集。
               </dd>
             </div>
@@ -383,7 +384,7 @@ export function Preface({ go }: { go: (path: string) => void }) {
               <dt>系统建设路径</dt>
               <dd>
                 新建或重构智能体 → 按第1章建立目标体系与责任分工 →
-                按第2章设计Harness基线 → 按第5章建立数据集与门禁 →
+                按第2章设计Harness基线 → 按第6章建立数据集与门禁 →
                 视条件启动第3章训练。
               </dd>
             </div>

@@ -340,7 +340,7 @@ function BookGuide({
           <div className="hc-book-backboard" />
           <div className="hc-book-left" inert={!open}>
             <span className="hc-page-heading">章节目录</span>
-            <p>一条主线，七个章节。</p>
+            <p>一条主线，八个章节。</p>
             <ol>
               {chapters.map((item, i) => (
                 <li key={item.id}>
@@ -441,6 +441,7 @@ const mapPoints = [
   { x: 280, y: 96 },
   { x: 458, y: 129 },
   { x: 540, y: 253 },
+  { x: 475, y: 300 },
   { x: 384, y: 337 },
   { x: 219, y: 360 },
 ];
@@ -450,13 +451,14 @@ const compactPoints = [
   { x: 80, y: 70 },
   { x: 246, y: 90 },
   { x: 265, y: 225 },
+  { x: 257, y: 294 },
   { x: 242, y: 360 },
   { x: 152, y: 430 },
 ];
 const route =
-  "M93 316C54 278 64 246 128 219S210 74 280 96S408 76 458 129S581 203 540 253S460 301 384 337S278 401 219 360";
+  "M93 316C54 278 64 246 128 219S210 74 280 96S408 76 458 129S581 203 540 253S500 295 475 300S455 315 384 337S278 401 219 360";
 const compactRoute =
-  "M64 350C24 301 36 255 70 220S28 105 80 70S192 36 246 90S309 170 265 225S296 309 242 360S211 453 152 430";
+  "M64 350C24 301 36 255 70 220S28 105 80 70S192 36 246 90S309 170 265 225S230 270 257 294S293 322 242 360S211 453 152 430";
 function ChapterMap({
   index,
   select,
@@ -480,7 +482,7 @@ function ChapterMap({
     plane = useRef<HTMLDivElement>(null),
     basePath = useRef<SVGPathElement>(null);
   const [fractions, setFractions] = useState([
-    0, 0.14, 0.36, 0.55, 0.72, 0.86, 1,
+    0, 0.12, 0.26, 0.4, 0.54, 0.68, 0.84, 1,
   ]);
   const progress = useMotionValue(0);
   const travelerX = useTransform(progress, (value) => {
@@ -714,6 +716,7 @@ const archiveColors = [
   "#e5eee5",
   "#f3e6db",
   "#e7e4f1",
+  "#e9f0ec",
   "#e3eeee",
   "#f1e9d9",
 ];
@@ -740,7 +743,8 @@ function ChapterArchive({
       <div className="hc-archive-cabinet" key={replay}>
         {chapters.map((item, i) => {
           const active = i === index,
-            distance = i - index;
+            distance = i - index,
+            offset = i - (chapters.length - 1) / 2;
           return (
             <motion.button
               key={item.id}
@@ -750,13 +754,13 @@ function ChapterArchive({
               style={
                 {
                   "--sheet-color": archiveColors[i],
-                  zIndex: active ? 20 : 7 - Math.abs(distance),
+                  zIndex: active ? 20 : chapters.length - Math.abs(distance),
                 } as CSSProperties
               }
               animate={{
-                x: active ? 0 : (i - 3) * (expanded ? 39 : 20),
-                y: active ? -9 : -Math.abs(i - 3) * (expanded ? 8 : 4) - 5,
-                rotate: active ? -2 : (i - 3) * (expanded ? 6 : 3),
+                x: active ? 0 : offset * (expanded ? 39 : 20),
+                y: active ? -9 : -Math.abs(offset) * (expanded ? 8 : 4) - 5,
+                rotate: active ? -2 : offset * (expanded ? 6 : 3),
                 scale: active ? 1 : expanded ? 0.91 : 0.94,
               }}
               transition={reduced ? { duration: 0 } : spring}
@@ -782,15 +786,21 @@ function ChapterArchive({
         })}
       </div>
       <div className="hc-archive-browse">
-        <button aria-label="上一章节" onClick={() => select((index + 6) % 7)}>
+        <button
+          aria-label="上一章节"
+          onClick={() => select((index + chapters.length - 1) % chapters.length)}
+        >
           <ChevronLeft size={16} />
         </button>
         <span>
           {chapterNumber(chapter)}
           <i />
-          七章调优指南
+          八章调优指南
         </span>
-        <button aria-label="下一章节" onClick={() => select((index + 1) % 7)}>
+        <button
+          aria-label="下一章节"
+          onClick={() => select((index + 1) % chapters.length)}
+        >
           <ChevronRight size={16} />
         </button>
       </div>

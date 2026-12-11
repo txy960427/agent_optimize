@@ -18,7 +18,7 @@ try {
     assert.equal(new URL(page.url()).hash, '#/', 'Legacy homepage URL was not canonicalized');
     assert.equal(await page.locator('.atlas-samples,.home-sop-preview,.guide-cover-scene').count(), 0);
     assert.equal(await page.locator('.hc-concept-tabs').count(), 0);
-    assert.equal(await page.locator('#chapters.chapter-index-cards .guide-chapter').count(), 7);
+    assert.equal(await page.locator('#chapters.chapter-index-cards .guide-chapter').count(), 8);
     assert.equal(await page.locator('#chapters .chapter-planned a').count(), 0);
   }
   await page.getByRole('button', { name: '展开全书目录', exact: true }).click();
@@ -69,7 +69,7 @@ try {
     if ([1440, 390].includes(width)) await page.screenshot({ path: path.join(output, `home-${width}.png`), fullPage: true });
   }
   assert.deepEqual(errors, []);
-  const result = { passed: true, singleHome: true, legacyUrlsCanonical: true, samplesRemoved: true, chapterCards: 7, plannedStatusPreserved: true, mapPlaybackAndPause: true, chapterNavigation: true, responsiveWidths: [1920,1440,1268,1024,768,390,320], browserErrors: errors };
+  const result = { passed: true, singleHome: true, legacyUrlsCanonical: true, samplesRemoved: true, chapterCards: 8, plannedStatusPreserved: true, mapPlaybackAndPause: true, chapterNavigation: true, responsiveWidths: [1920,1440,1268,1024,768,390,320], browserErrors: errors };
   await fs.writeFile(path.join(output, 'result.json'), JSON.stringify(result, null, 2));
   console.log(JSON.stringify(result, null, 2));
 } catch (error) {

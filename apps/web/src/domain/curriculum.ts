@@ -14,9 +14,10 @@ export const chapters: Chapter[] = [
   {id:'outline',number:1,title:'Agent 调优技术总纲',navTitle:'调优技术总纲',description:'用三层职责与运行记录明确异常位置、归因依据和责任边界，再决定优化方向。',topics:['三层归因','定位方法','决策框架'],href:'/guide',status:'available'},
   {id:'harness',number:2,title:'Harness 调优技术',navTitle:'Harness 调优',description:'围绕提示词、上下文与记忆、工具与Skill、多Agent编排和安全护栏开展工程改进。',topics:['上下文与记忆','工具与Skill','编排与护栏'],status:'planned'},
   {id:'model',number:3,title:'模型调优技术',navTitle:'模型调优',description:'面向明确的能力缺口，逐步展开训练、蒸馏与端云协同；当前提供模型基础内容。',topics:['训练与适配','蒸馏与压缩','端云协同'],href:'/learn/model',status:'intro'},
-  {id:'environment',number:4,title:'运行环境优化技术',navTitle:'运行环境优化',description:'界定运行环境、设备端工程与Harness、模型之间的归因边界，不展开具体环境工程优化。',topics:['归因边界','责任衔接','具体优化从略'],status:'planned'},
-  {id:'evaluation',number:5,title:'测评技术',navTitle:'测评技术',description:'固定任务集、评估口径和版本，组织数据集、对照实验与回归验证，支撑数据飞轮。',topics:['统一口径','对照与回归','数据资产'],status:'planned'},
-  {id:'conclusion',number:6,title:'总结',navTitle:'总结',description:'回顾核心原则、责任协作与落地路径，让调优经验持续沉淀并受控复用。',topics:['核心原则','落地路径','持续改进'],status:'planned'},
+  {id:'environment',number:4,title:'运行环境优化技术',navTitle:'运行环境优化',description:'用沙箱与环境框架搭建边界可信、可复现、全过程留痕的运行环境，配合运行状态观测与旁路安全监测，守住闭环运行。',topics:['沙箱与环境构建','运行状态观测','安全监测'],href:'/learn/environment',status:'available'},
+  {id:'personalization',number:5,title:'个性化与自进化技术',navTitle:'个性化与自进化',description:'辨析个性化、自进化与递归自我改进，用受约束的个性化自进化与个性化平台，在安全可控的前提下贴合本地合理差异。',topics:['概念与边界','个性化平台'],href:'/learn/personalization',status:'available'},
+  {id:'evaluation',number:6,title:'智能体测评技术',navTitle:'测评技术',description:'把测评建成判断机制：四类对象、三层 Benchmark 与指标金字塔，三方协同六阶段推进，用数据飞轮让有效经验持续复用。',topics:['测评理念与对象','Benchmark与指标','协同与数据飞轮'],href:'/learn/evaluation',status:'available'},
+  {id:'conclusion',number:7,title:'总结',navTitle:'总结',description:'复盘技术与业务之间的鸿沟，沉淀五条思考：调优对象是任务系统，测评是判断机制，资产决定上限，自进化以安全为界。',topics:['复盘与鸿沟','五条思考','结语'],href:'/learn/conclusion',status:'available'},
 ];
 
 export type PrefaceSection = {id:string;title:string;children?:{id:string;title:string}[]};
@@ -44,6 +45,10 @@ export const prefaceSections:PrefaceSection[] = [
 export function chapterForPath(pathname:string){
   if(pathname.startsWith('/preface'))return 'preface';
   if(pathname==='/learn/model')return 'model';
+  if(pathname==='/learn/environment'||pathname==='/learn/observation'||pathname==='/learn/supervision')return 'environment';
+  if(pathname==='/learn/personalization'||pathname==='/learn/personalization-platform')return 'personalization';
+  if(pathname==='/learn/evaluation'||pathname==='/learn/benchmark'||pathname==='/learn/evaluation-loop')return 'evaluation';
+  if(pathname==='/learn/conclusion')return 'conclusion';
   if(pathname==='/guide'||pathname.startsWith('/learn/'))return 'outline';
   return null;
 }

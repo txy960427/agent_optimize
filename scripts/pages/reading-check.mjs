@@ -37,7 +37,7 @@ async function sidebarDoesNotOverlap() {
   return geometry;
 }
 try {
-  const routes = ['/preface', '/guide', ...['runtime','locate','context','decisions','verify','case','model'].map(id => '/learn/' + id)];
+  const routes = ['/preface', '/guide', ...['runtime','locate','context','decisions','verify','case','model','environment','observation','supervision','personalization','personalization-platform','evaluation','benchmark','evaluation-loop','conclusion'].map(id => '/learn/' + id)];
   const openings = [];
   for (const route of routes) {
     await go(route);
@@ -53,6 +53,18 @@ try {
   // Reading prose is centered in its own measure; diagrams have a wider stage.
   // Check each title against its own text, with a shared vertical/type scale.
   assert(openings.every(item => Math.abs(item.left - item.summaryLeft) <= 1 && Math.abs(item.top - openings[0].top) <= 1 && item.titleSize === openings[0].titleSize && item.summarySize === openings[0].summarySize), 'Chapter openings do not align with their reading measure/type scale: ' + JSON.stringify(openings));
+
+  // Chapter 4's landing page is also its first lesson, so only the chapter row may be current before scrolling.
+  await go('/learn/environment');
+  await atTop();
+  const landingCurrent = page.locator('.app-sidebar [aria-current="page"]');
+  assert(await landingCurrent.count() === 1, 'Chapter landing must not mark the first lesson as a second current page');
+  assert(await landingCurrent.evaluate(el => !!el.closest('.sidebar-chapter-row') && el.getAttribute('href') === '#/learn/environment'), 'The chapter row itself must stay current on the landing page');
+  await page.locator('.article-toc a[href="#/learn/environment?section=concepts"]').click();
+  await atSection('concepts');
+  const lessonRowBackground = await page.locator('.sidebar-chapter[data-chapter="environment"] .preface-directory-group:has(> .preface-directory-children > a[href$="section=concepts"]) > .preface-directory-row').evaluate(el => getComputedStyle(el).backgroundColor);
+  assert(lessonRowBackground !== 'rgba(0, 0, 0, 0)', 'The lesson row must be marked once its section is being read');
+  await page.evaluate(() => scrollTo(0, 0));
 
   await go('/preface');
   const sectionLinks = await page.locator('.app-sidebar a[href*="?section="]').evaluateAll(links => links.map(a => a.getAttribute('href')));
@@ -88,12 +100,12 @@ try {
   await page.setViewportSize({ width: 1440, height: 650 });
   await go('/preface');
   await page.locator('.sidebar-chapter-row button[aria-expanded="false"]').evaluateAll(buttons => buttons.forEach(button => button.click()));
-  await page.locator('.sidebar-lesson-row button[aria-expanded="false"]').evaluateAll(buttons => buttons.forEach(button => button.click()));
+  await page.locator('.preface-directory-row > button[aria-expanded="false"]').evaluateAll(buttons => buttons.forEach(button => button.click()));
   const navGeometry = await sidebarDoesNotOverlap();
   assert(navGeometry.scrollHeight > navGeometry.height, 'The long directory did not become scrollable');
   await page.locator('.app-sidebar nav').evaluate(el => { el.scrollTop = el.scrollHeight; });
   await shot('desktop-long-directory.png');
-  await expect(page.locator('.practice-link')).toBeInViewport();
+  await expect(page.locator('.practice-link').last()).toBeInViewport();
   await sidebarDoesNotOverlap();
 
   for (const width of [1920, 1440, 1280, 1024, 900, 768, 390, 320]) {

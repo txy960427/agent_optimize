@@ -119,7 +119,7 @@ html { font-size: var(--density-font-root); }
   --directory-hover: #e5eaf4;
   --directory-selected: var(--accent);
 }
-.app-sidebar :is(.sidebar-link[aria-current=page],.sidebar-lesson-row:has(a[aria-current=page]),.sidebar-chapter-row:has(a[aria-current=page]),.sidebar-children > a[aria-current=location],.preface-directory-row:has(a[aria-current=location]),.preface-directory-children > a[aria-current=location]) {
+.app-sidebar :is(.sidebar-link[aria-current=page],.sidebar-lesson-row:has(a[aria-current=page]),.sidebar-chapter-row:has(a[aria-current=page]),.sidebar-children > a[aria-current=location],.preface-directory-row:has(a[aria-current=location]),.preface-directory-row:has(a[aria-current=page]),.preface-directory-children > a[aria-current=location]) {
   background: var(--accent);
   color: var(--primary-hover);
   box-shadow: inset 3px 0 var(--primary);
