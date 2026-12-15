@@ -24,7 +24,9 @@ const readable = [
   'apps/web/src/pages/work/PracticeWorkbench.tsx',
   'apps/web/src/pages/cases/SessionCases.tsx',
   'apps/web/src/pages/preface/Preface.tsx',
-  'apps/web/src/pages/guide/ObjectMapCore.tsx',
+  'apps/web/src/pages/guide/object-map-data.ts',
+  'apps/web/src/pages/guide/ObjectMapDiagram.tsx',
+  'apps/web/src/pages/guide/ObjectMapSection.tsx',
   'apps/web/src/pages/learn/DecisionExplorer.tsx',
   'apps/web/src/pages/learn/Course.tsx',
 ];

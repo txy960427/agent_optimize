@@ -1,1 +1,2 @@
-export { ObjectMap, MapSection } from './ObjectMapCore';
+export { ObjectMap } from './ObjectMapDiagram';
+export { MapSection } from './ObjectMapSection';
