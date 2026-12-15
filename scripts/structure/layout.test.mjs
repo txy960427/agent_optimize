@@ -28,6 +28,8 @@ const readable = [
   'apps/web/src/pages/guide/ObjectMapDiagram.tsx',
   'apps/web/src/pages/guide/ObjectMapSection.tsx',
   'apps/web/src/pages/learn/DecisionExplorer.tsx',
+  'apps/web/src/pages/learn/decision-explorer-data.ts',
+  'apps/web/src/pages/learn/DecisionDiagram.tsx',
   'apps/web/src/pages/learn/Course.tsx',
 ];
 const removed = [
