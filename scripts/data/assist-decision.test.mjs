@@ -6,10 +6,7 @@ import {
   applyDecisionAssistToForm,
   buildDecisionPrompt,
   parseDecisionResult,
-  readDecisionPromptConfig,
-  restoreDecisionPromptConfig,
   summarizeDecisionMaterials,
-  writeDecisionPromptConfig,
 } from '@agent-optimize/shared/assist-decision.mjs';
 
 const decisionBreakdown = {
@@ -119,23 +116,4 @@ test("非法 decision 解析失败；兼容 gate 字段", () => {
   const compat = parseDecisionResult({ gate: "yes", reason: "决策符合预期" });
   assert.equal(compat.ok, true);
   assert.equal(compat.value.decision, "yes");
-});
-
-test("提示词配置可读写并恢复默认", () => {
-  const store = new Map();
-  const storage = {
-    getItem: (key) => (store.has(key) ? store.get(key) : null),
-    setItem: (key, value) => store.set(key, value),
-    removeItem: (key) => store.delete(key),
-  };
-  assert.equal(readDecisionPromptConfig(storage).source, "default");
-  writeDecisionPromptConfig(storage, {
-    system: "custom system",
-    userTemplate: "custom {{issueBrief}}",
-  });
-  assert.equal(readDecisionPromptConfig(storage).source, "local");
-  assert.match(readDecisionPromptConfig(storage).system, /custom system/);
-  const restored = restoreDecisionPromptConfig(storage);
-  assert.equal(restored.source, "default");
-  assert.equal(readDecisionPromptConfig(storage).source, "default");
 });

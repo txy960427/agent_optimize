@@ -1,6 +1,5 @@
 import type { SourceReference } from "./assist-sources.mjs";
-export const ASSIST_GATE_PROMPT_KEY: string;
-export const ASSIST_GATE_SCHEMA_VERSION: number;
+const ASSIST_GATE_SCHEMA_VERSION: number;
 export const DEFAULT_GATE_CRITERIA_TEXT: string;
 export const DEFAULT_GATE_SYSTEM: string;
 export const DEFAULT_GATE_USER_TEMPLATE: string;
@@ -15,15 +14,9 @@ export type GateAssistResult = {
   references?: SourceReference[];
 };
 
-export type GateAssistParseOk = { ok: true; value: GateAssistResult };
-export type GateAssistParseFail = { ok: false; error: string };
-export type GateAssistParseResult = GateAssistParseOk | GateAssistParseFail;
-
-export type GatePromptConfig = {
-  system: string;
-  userTemplate: string;
-  source: "default" | "local";
-};
+type GateAssistParseOk = { ok: true; value: GateAssistResult };
+type GateAssistParseFail = { ok: false; error: string };
+type GateAssistParseResult = GateAssistParseOk | GateAssistParseFail;
 
 export type GateMaterialsSummary = {
   taskFeedback: {
@@ -62,12 +55,6 @@ export type GateMaterialsSummary = {
   stepUsedTools: string[];
 };
 
-export type PromptStorage = {
-  getItem(key: string): string | null;
-  setItem(key: string, value: string): void;
-  removeItem(key: string): void;
-};
-
 export {
   extractJsonObject,
   normalizeLocateIssue,
@@ -91,10 +78,3 @@ export function applyGateAssistToForm(result: GateAssistResult | null | undefine
   gateNote: string;
   applied: boolean;
 };
-
-export function readGatePromptConfig(storage?: PromptStorage | null): GatePromptConfig;
-export function writeGatePromptConfig(
-  storage: PromptStorage,
-  input: { system: string; userTemplate: string },
-): void;
-export function restoreGatePromptConfig(storage: PromptStorage): GatePromptConfig;

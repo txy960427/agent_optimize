@@ -74,7 +74,6 @@ export function JudgeEvidenceModal({
   const summaryReason =
     askUser?.trim() ||
     reason?.trim() ||
-    (citationContext?.mode === "off" ? "" : "") ||
     "辅助AI未给出单独理由。";
 
   return (

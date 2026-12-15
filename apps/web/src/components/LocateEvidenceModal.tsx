@@ -4,7 +4,7 @@ import type { AssistPromptPayload } from "../api/assistLocate";
 import { CitationEvidenceItems } from "./CitationEvidenceItems";
 import { Button, Modal } from "./ui";
 
-export const LOCATE_ROLE_LABEL: Record<string, string> = {
+const LOCATE_ROLE_LABEL: Record<string, string> = {
   first_fault: "关键步骤",
   first_unexpected: "优先核查",
   related: "相关位置",
@@ -12,7 +12,7 @@ export const LOCATE_ROLE_LABEL: Record<string, string> = {
   later_cascade: "后续影响",
 };
 
-export type LocateEvidenceCandidate = {
+type LocateEvidenceCandidate = {
   key: string;
   role: string;
   confidence?: string;

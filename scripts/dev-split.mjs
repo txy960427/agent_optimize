@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const web = path.join(root, 'web');
+const web = path.join(root, 'apps', 'web');
 const apiPort = process.env.PORT || '4174';
 const webPort = process.env.WEB_PORT || '4173';
 const host = process.env.HOST || '127.0.0.1';

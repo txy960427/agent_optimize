@@ -4,14 +4,14 @@ import {
   formatStepBackgroundJson,
   summarizeStepBackground,
   withStepBackground,
-} from "../../shared/assist-step-background.mjs";
-import { buildHistoryPrompt } from "../../shared/assist-history.mjs";
-import { buildAssemblyPrompt } from "../../shared/assist-assembly.mjs";
-import { buildSelectionPrompt } from "../../shared/assist-selection.mjs";
-import { buildExecutionPrompt } from "../../shared/assist-execution.mjs";
-import { buildDecisionPrompt } from "../../shared/assist-decision.mjs";
-import { buildEnvironmentPrompt } from "../../shared/assist-environment.mjs";
-import { buildGatePrompt } from "../../shared/assist-gate.mjs";
+} from "@agent-optimize/shared/assist-step-background.mjs";
+import { buildHistoryPrompt } from "@agent-optimize/shared/assist-history.mjs";
+import { buildAssemblyPrompt } from "@agent-optimize/shared/assist-assembly.mjs";
+import { buildSelectionPrompt } from "@agent-optimize/shared/assist-selection.mjs";
+import { buildExecutionPrompt } from "@agent-optimize/shared/assist-execution.mjs";
+import { buildDecisionPrompt } from "@agent-optimize/shared/assist-decision.mjs";
+import { buildEnvironmentPrompt } from "@agent-optimize/shared/assist-environment.mjs";
+import { buildGatePrompt } from "@agent-optimize/shared/assist-gate.mjs";
 
 const inputBreakdown = {
   task: { text: "请帮我改配置并保存", empty: false, sourcePath: "input.task" },

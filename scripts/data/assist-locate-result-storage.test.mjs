@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createServer } from "../../web/node_modules/vite/dist/node/index.js";
+import { createServer } from "../../apps/web/node_modules/vite/dist/node/index.js";
 
 const server = await createServer({
-  root: new URL("../../web/", import.meta.url).pathname.replace(/^\/([A-Z]:)/i, "$1"),
+  root: new URL("../../apps/web/", import.meta.url).pathname.replace(/^\/([A-Z]:)/i, "$1"),
   configFile: false,
   server: { middlewareMode: true, hmr: false },
   appType: "custom",
@@ -63,27 +63,37 @@ try {
     assert.equal(hit?.candidateIndex, 0);
     assert.equal(hit?.raw, "raw-1");
 
-    const missScope = readAssistLocateResult(
+    // 换问题（scopeKey）不再判过期：同 owner 同 kind 仍直接回填（scopeKey 仅作记录）
+    const otherIssue = readAssistLocateResult(
       {
         kind: "locate-trace",
         ownerId: "session-1",
-        scopeKey: JSON.stringify(["别的问题", "session-1", ["t1", "t2"]]),
         dataScope,
       },
       storage,
     );
-    assert.equal(missScope, null);
+    assert.equal(otherIssue?.result?.candidates?.[0]?.traceId, "t1");
 
     const missOwner = readAssistLocateResult(
       {
         kind: "locate-trace",
         ownerId: "session-2",
-        scopeKey,
         dataScope,
       },
       storage,
     );
     assert.equal(missOwner, null);
+
+    // 换数据源（dataScope）隔离
+    const missScope = readAssistLocateResult(
+      {
+        kind: "locate-trace",
+        ownerId: "session-1",
+        dataScope: "source=export",
+      },
+      storage,
+    );
+    assert.equal(missScope, null);
   });
 
   test("步骤定位与 Trace 定位互不覆盖；再跑覆盖同槽", () => {

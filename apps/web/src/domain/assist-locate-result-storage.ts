@@ -19,7 +19,7 @@ export type PersistedAssistLocateResult = {
   savedAt: string;
 };
 
-export const ASSIST_LOCATE_RESULT_STORAGE_KEY =
+const ASSIST_LOCATE_RESULT_STORAGE_KEY =
   "agent-tuning-assist-locate-results-v1";
 
 type StorageLike = Pick<Storage, "getItem" | "setItem" | "removeItem">;

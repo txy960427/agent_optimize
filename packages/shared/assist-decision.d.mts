@@ -1,6 +1,5 @@
 import type { SourceReference } from "./assist-sources.mjs";
 import type { AssistCheck } from "./assist-verdict.mjs";
-export const ASSIST_DECISION_PROMPT_KEY: string;
 export const ASSIST_DECISION_SCHEMA_VERSION: number;
 export const DEFAULT_DECISION_CRITERIA_TEXT: string;
 export const DEFAULT_DECISION_SYSTEM: string;
@@ -16,15 +15,9 @@ export type DecisionAssistResult = {
   references?: SourceReference[];
 };
 
-export type DecisionAssistParseOk = { ok: true; value: DecisionAssistResult };
-export type DecisionAssistParseFail = { ok: false; error: string };
-export type DecisionAssistParseResult = DecisionAssistParseOk | DecisionAssistParseFail;
-
-export type DecisionPromptConfig = {
-  system: string;
-  userTemplate: string;
-  source: "default" | "local";
-};
+type DecisionAssistParseOk = { ok: true; value: DecisionAssistResult };
+type DecisionAssistParseFail = { ok: false; error: string };
+type DecisionAssistParseResult = DecisionAssistParseOk | DecisionAssistParseFail;
 
 export type DecisionMaterialsSummary = {
   decision: {
@@ -45,17 +38,11 @@ export type DecisionMaterialsSummary = {
     kind: "tool" | "skill";
     label: string;
     text: string;
-    paramsNote: string;
+    paramsNote?: string;
     usedInStep: boolean;
     usedInRound: boolean;
   }>;
   stepUsedTools: string[];
-};
-
-export type PromptStorage = {
-  getItem(key: string): string | null;
-  setItem(key: string, value: string): void;
-  removeItem(key: string): void;
 };
 
 export {
@@ -72,6 +59,3 @@ export function applyDecisionAssistToForm(result: DecisionAssistResult | null | 
   note: string;
   applied: boolean;
 };
-export function readDecisionPromptConfig(storage?: PromptStorage | null): DecisionPromptConfig;
-export function writeDecisionPromptConfig(storage: PromptStorage, input: { system: string; userTemplate: string }): void;
-export function restoreDecisionPromptConfig(storage: PromptStorage): DecisionPromptConfig;

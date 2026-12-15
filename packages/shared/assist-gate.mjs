@@ -9,8 +9,6 @@ import {
   buildContextVars,
   fillTemplate,
   parseAssistVerdict,
-  readVersionedPromptConfig,
-  writeVersionedPromptConfig,
 } from "./assist-verdict.mjs";
 
 export {
@@ -19,8 +17,7 @@ export {
   requireLocateIssue,
 } from "./assist-locate-trace.mjs";
 
-export const ASSIST_GATE_PROMPT_KEY = "agent-tuning-assist-gate-prompt";
-export const ASSIST_GATE_SCHEMA_VERSION = ASSIST_VERDICT_SCHEMA_VERSION;
+const ASSIST_GATE_SCHEMA_VERSION = ASSIST_VERDICT_SCHEMA_VERSION;
 
 export const DEFAULT_GATE_CRITERIA_TEXT = `1. 齐全：该有的任务、规则、历史相关、Skill/工具说明、反馈，是否已进入本步输入。
 2. 精准：已出现内容是否正确、相关，有无失效、冗余或干扰。
@@ -43,6 +40,7 @@ export const DEFAULT_GATE_SYSTEM = `你是协助用户核对的助手。用户�
    - **名称对照（必做）**：打开「Skill与工具说明」目录，逐条核对说明正文里提到的工具名/参数名/备选工具名，是否与该条目录的真实 label、以及本步决策里实际调用的 name **逐字一致**（含大小写与分隔符；不得凭语义近似放过）。
    - 下列均属不一致（倾向 no）：说明正文名与目录 label 或调用名不一致；正文引用了目录中不存在的工具/参数；说明指向的能力与「问题与预期」要求的方式互相打架。
    - 不要只扫一眼说明摘要；至少对「本步用过 / 本轮用过」及与问题相关的工具条目做名称核对。
+   - 目录条目只有名字+描述是常态：完整参数 Schema 只随本条 Trace 用到过的工具出现，其余工具没有 Schema 不代表缺失。
 
 三个都成立 → yes；任一明显不成立 → no；关键块看不见/对不上 → unknown。
 口诀：先问缺不缺，再问对不对、打不打架；说明里的名字要和目录、调用名对得上。
@@ -220,7 +218,9 @@ export function summarizeGateMaterials(
             kind: item.kind === "skill" ? "skill" : "tool",
             label,
             text: normalizeAssistPreviewText(item.text),
-            ...(item.schema ? { schema: item.schema } : {}),
+            // 目录全量保留名字+描述（判断缺不缺工具、说明够不够靠它）；
+            // 完整参数 Schema 只给本条 Trace 用到过的工具（含本步）——核对参数说明只需对着用过的看。
+            ...(item.schema && (item.usedInRound || stepUsedNames.has(label)) ? { schema: item.schema } : {}),
             ...sourceOrigin(item),
             usedInRound: !!item.usedInRound,
             usedInStep: stepUsedNames.has(label),
@@ -341,25 +341,4 @@ export function applyGateAssistToForm(result) {
     gateNote: result.reason || "",
     applied: true,
   };
-}
-
-export function readGatePromptConfig(storage) {
-  return readVersionedPromptConfig(storage, ASSIST_GATE_PROMPT_KEY, {
-    system: DEFAULT_GATE_SYSTEM,
-    userTemplate: DEFAULT_GATE_USER_TEMPLATE,
-    schemaVersion: ASSIST_GATE_SCHEMA_VERSION,
-  });
-}
-
-export function writeGatePromptConfig(storage, { system, userTemplate }) {
-  writeVersionedPromptConfig(storage, ASSIST_GATE_PROMPT_KEY, {
-    system,
-    userTemplate,
-    schemaVersion: ASSIST_GATE_SCHEMA_VERSION,
-  });
-}
-
-export function restoreGatePromptConfig(storage) {
-  storage.removeItem(ASSIST_GATE_PROMPT_KEY);
-  return readGatePromptConfig(storage);
 }

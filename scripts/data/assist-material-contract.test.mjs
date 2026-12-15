@@ -2,7 +2,6 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "../../apps/web/node_modules/vite/dist/node/index.js";
 import { summarizeGateMaterials } from "@agent-optimize/shared/assist-gate.mjs";
-import { summarizeSelectionMaterials } from "@agent-optimize/shared/assist-selection.mjs";
 import { summarizeDecisionMaterials } from "@agent-optimize/shared/assist-decision.mjs";
 import { summarizeExecutionMaterials } from "@agent-optimize/shared/assist-execution.mjs";
 import { summarizeAssemblyMaterials } from "@agent-optimize/shared/assist-assembly.mjs";
@@ -59,24 +58,72 @@ const output = {
   ],
 };
 
-test("公共材料：顶层工具定义与完整 JSON Schema 到达三个判断节点", () => {
+test("公共材料：目录全量到达判断节点，完整 Schema 只随本条 Trace 用到的工具；装配节点只给本步用到的工具带 Schema", () => {
   const b = desk.deskInputBreakdown(input);
   assert.equal(b.tools[0].label, "save_config");
   assert.deepEqual(b.tools[0].schema, schema);
   assert.equal(b.tools[0].sourcePath, "input.tools[0]");
-  assert.deepEqual(summarizeGateMaterials(b).tools[0].schema, schema);
-  assert.deepEqual(summarizeAssemblyMaterials(b).tools[0].schema, schema);
-  assert.deepEqual(
-    summarizeSelectionMaterials(
-      desk.deskDirectToolSelectionBreakdown({ input, output }),
-    ).tools[0].schema,
-    schema,
-  );
+  // 总问（模型输入）：没用到的工具只留名字+描述（不截断描述），不带 Schema
+  const gateUnused = summarizeGateMaterials(b).tools[0];
+  assert.equal(gateUnused.label, "save_config");
+  assert.equal(gateUnused.text, "保存配置");
+  assert.equal("schema" in gateUnused, false);
+  // 本步用到过的工具保留完整 Schema
+  const gateUsed = summarizeGateMaterials(b, {
+    stepOutput: { decisions: [{ name: "save_config", argsText: '{"mode":"list"}' }] },
+  }).tools[0];
+  assert.equal(gateUsed.usedInStep, true);
+  assert.deepEqual(gateUsed.schema, schema);
+  // 装配节点：未用到的工具不重复带完整 Schema（名字+描述全文仍在，不是截断）
+  const assemblyUnused = summarizeAssemblyMaterials(b).tools[0];
+  assert.equal(assemblyUnused.label, "save_config");
+  assert.equal(assemblyUnused.text, "保存配置");
+  assert.equal("schema" in assemblyUnused, false);
+  // 本步用到的工具保留完整 Schema
+  const usedInput = {
+    ...input,
+    messages: [
+      ...input.messages,
+      {
+        role: "assistant",
+        content: "",
+        tool_calls: [
+          { id: "call-a", function: { name: "save_config", arguments: '{"mode":"list"}' } },
+        ],
+      },
+    ],
+  };
+  const assemblyUsed = summarizeAssemblyMaterials(
+    desk.deskInputBreakdown(usedInput),
+  ).tools[0];
+  assert.equal(assemblyUsed.usedInRound, true);
+  assert.deepEqual(assemblyUsed.schema, schema);
+  // 模型判断：本步调用过的工具（usedInStep）保留完整 Schema
   assert.deepEqual(
     summarizeDecisionMaterials(desk.deskDecisionBreakdown({ input, output }))
       .tools[0].schema,
     schema,
   );
+  // 模型判断：参数摘要与 Schema 同规则——没用过的工具只有名字+描述，用过的才带
+  const twoTools = {
+    ...input,
+    tools: [
+      ...input.tools,
+      {
+        type: "function",
+        function: { name: "other_tool", description: "另一个工具", parameters: schema },
+      },
+    ],
+  };
+  const decisionTools = summarizeDecisionMaterials(
+    desk.deskDecisionBreakdown({ input: twoTools, output }),
+  ).tools;
+  const decisionUsed = decisionTools.find((item) => item.label === "save_config");
+  const decisionUnused = decisionTools.find((item) => item.label === "other_tool");
+  assert.equal("paramsNote" in decisionUsed, true);
+  assert.deepEqual(decisionUsed.schema, schema);
+  assert.equal("paramsNote" in decisionUnused, false);
+  assert.equal("schema" in decisionUnused, false);
   assert.deepEqual(
     summarizeExecutionMaterials(desk.deskExecutionBreakdown({ input, output }))
       .calls[0].catalogSchema,

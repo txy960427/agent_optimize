@@ -167,8 +167,6 @@ export function defaultAssistSettings(base = {}) {
         "缺少必要记录时说明缺口，不默认通过，也不补造调用、参数或返回。判断节点使用本节点允许的证据不足结论；定位辅助无法确认任务或位置时，通过 askUser 澄清。候选结论仍需核实。",
       citationRules: DEFAULT_SOURCE_REFERENCE_RULES,
       referenceMode: base.referenceMode ?? "short_quote",
-      traceSummaryLimit: 180,
-      stepSummaryLimit: 160,
     },
     nodes: Object.fromEntries(
       ASSIST_CAPABILITIES.map((c) => {
@@ -190,7 +188,7 @@ export function defaultAssistSettings(base = {}) {
     ),
   };
 }
-export function migrateAssistSettings(value) {
+function migrateAssistSettings(value) {
   let input = structuredClone(value);
   // 旧配置里实际存在的节点：只有这些才需要套旧公共区；新增节点直接用新默认模板。
   const legacyNodeIds = new Set(
@@ -209,14 +207,12 @@ export function migrateAssistSettings(value) {
     const next = defaultAssistSettings(input.global);
     next.version = 2;
     next.global = { ...next.global, ...input.global };
-    for (const key of [
-      "referenceMode",
-      "traceSummaryLimit",
-      "stepSummaryLimit",
-    ]) {
-      if (input.global?.[key] != null) next.common[key] = input.global[key];
+    if (input.global?.referenceMode != null)
+      next.common.referenceMode = input.global.referenceMode;
+    delete next.global.referenceMode;
+    // 已下线设置：摘要字数上限（材料改为全文，不再截断），旧值直接丢弃
+    for (const key of ["traceSummaryLimit", "stepSummaryLimit"])
       delete next.global[key];
-    }
     next.common = {
       ...next.common,
       ...legacyCommonUserDefaults(),
@@ -246,7 +242,13 @@ export function migrateAssistSettings(value) {
           input.nodes[c.id].userTemplate,
           c.id,
         );
-    for (const key of ["contextTemplate", "priorTemplate", "backgroundNote"])
+    for (const key of [
+      "contextTemplate",
+      "priorTemplate",
+      "backgroundNote",
+      "traceSummaryLimit",
+      "stepSummaryLimit",
+    ])
       delete input.common[key];
     input.version = 3;
   }
@@ -258,6 +260,11 @@ export function migrateAssistSettings(value) {
         input.nodes[c.id] = structuredClone(defaults.nodes[c.id]);
       }
     }
+  }
+  // 已保存的版本 3 配置里可能还带着已下线的摘要字数上限，统一丢弃
+  if (input?.common && typeof input.common === "object") {
+    delete input.common.traceSummaryLimit;
+    delete input.common.stepSummaryLimit;
   }
   return input;
 }
@@ -312,13 +319,6 @@ export function validateAssistSettings(settings) {
       !settings.common[module.key].trim()
     )
       invalid(`common.${module.key}`, "不能为空");
-  for (const key of ["traceSummaryLimit", "stepSummaryLimit"])
-    if (
-      !Number.isInteger(settings.common[key]) ||
-      settings.common[key] < 1 ||
-      settings.common[key] > 100000
-    )
-      invalid(`common.${key}`, "需要 1–100000 的整数");
   if (
     Object.keys(settings.nodes ?? {})
       .sort()
@@ -395,7 +395,8 @@ export function assistVariableDescription(name) {
     historyRelatedJson: "实际进入本步输入的更早轮次对话与反馈",
     stepUsedToolsCsv: "本步模型输出中出现的工具／能力名称列表",
     usedToolsCsv: "本轮前序步骤中出现的工具／能力名称列表",
-    toolsCatalogJson: "本步输入中的工具与 Skill 说明、完整参数约束和来源位置",
+    toolsCatalogJson:
+      "本步输入中的工具与 Skill 目录：全量名字+描述；参数摘要与完整参数 Schema 只随本条 Trace 用到过的工具出现",
     historyJson: "历史取回节点：本步输入中实际带入的更早对话记录",
     knowledgeJson: "历史取回节点：本步输入中实际带入的记忆与检索内容",
     taskStateJson: "历史取回节点：本步输入中可识别的任务状态；缺失时明确为空",
@@ -426,7 +427,7 @@ export function assistVariableDescription(name) {
     decisionJson:
       "模型判断节点：本步模型发言、调用名称与参数，能力说明及执行后的对照返回",
     inputPreviewJson:
-      "harness是否有优化空间节点：任务/系统提示词/工具说明的裁剪预览，用于找可改的文本点",
+      "harness是否有优化空间节点：任务/系统提示词的裁剪预览与工具条数，用于找可改的文本点；工具说明全文在工具目录",
     taskFeedbackSummaryJson:
       "旧别名：与 taskFeedbackJson 相同，来自本步任务与反馈材料",
     rulesSummary: "旧别名：与 rulesText 相同，来自本步实际系统提示词",

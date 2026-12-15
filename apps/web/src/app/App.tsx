@@ -25,7 +25,7 @@ import { isReadingRoute, locateReadingRoute, normalizeReadingRoute, readingFollo
 import { Button, Modal } from '../components/ui';
 
 const PREFS_KEY='agent-tuning-real-export-v1';
-interface Prefs {selectedObject:string;returnTo:string|null;positions:Record<string,number>}
+interface Prefs {selectedObject:string;positions:Record<string,number>}
 declare global {
   interface Window {
     /** 页面测试一次性注入排查草稿；正式产品只缓存已生成的排查记录（每 Trace 最新一次），草稿不落盘。 */
@@ -40,12 +40,11 @@ function readPrefs():Prefs{
     if(data&&typeof data==='object'){
       return {
         selectedObject:typeof data.selectedObject==='string'?data.selectedObject:'system',
-        returnTo:typeof data.returnTo==='string'?data.returnTo:null,
         positions:data.positions&&typeof data.positions==='object'?data.positions:{},
       };
     }
   }catch{/* Empty storage is a valid first visit. */}
-  return {selectedObject:'system',returnTo:null,positions:{}};
+  return {selectedObject:'system',positions:{}};
 }
 function readSeedInvestigations():Investigation[]{
   const seeded=window.__AGENT_TUNING_SEED_INVESTIGATIONS__;
@@ -62,7 +61,7 @@ function loadInitialInvestigations():Investigation[]{
 }
 const initialPrefs=readPrefs();
 export function App(){
- const [route,setRoute]=useState(normalizeReadingRoute(location.hash.slice(1)||'/'));const [investigations,setInvestigations]=useState(loadInitialInvestigations);const [selectedObject,setSelectedObject]=useState(initialPrefs.selectedObject);const [returnTo,setReturnTo]=useState(initialPrefs.returnTo);const [menu,setMenu]=useState(false);const [toast,setToast]=useState('');
+ const [route,setRoute]=useState(normalizeReadingRoute(location.hash.slice(1)||'/'));const [investigations,setInvestigations]=useState(loadInitialInvestigations);const [selectedObject,setSelectedObject]=useState(initialPrefs.selectedObject);const [menu,setMenu]=useState(false);const [toast,setToast]=useState('');
  const [navigationRequest,setNavigationRequest]=useState(0);
  const currentPath=route.split('?')[0];
  // 实操台保持与指南一致的固定目录；只有首页仍用抽屉式目录。
@@ -80,9 +79,9 @@ export function App(){
  useLayoutEffect(()=>{const skip=skipLocate.current;skipLocate.current=false;if(skip)return;const frame=requestAnimationFrame(()=>{const section=new URLSearchParams(route.split('?')[1]??'').get('section');if(isReadingRoute(route)||section)locateReadingRoute(route);else window.scrollTo({top:positions.current[route]??0,behavior:'instant'})});return()=>cancelAnimationFrame(frame)},[route,navigationRequest]);
  useEffect(()=>{const pathname=routeRef.current.split('?')[0];if(!isReadingRoute(pathname))return;let frame=0;const update=()=>{if(readingFollowPaused()){frame=requestAnimationFrame(update);return;}const main=document.getElementById('main');if(!main)return;const header=document.querySelector('.site-header')?.getBoundingClientRect().bottom??60;const atBottom=window.scrollY+window.innerHeight>=document.documentElement.scrollHeight-2;const id=activeReadingSection(readingSectionMarkers(main),header+READING_FOLLOW_SLACK,{atBottom,viewportBottom:window.innerHeight});const next=id?`${pathname}?section=${id}`:pathname;if(next===routeRef.current)return;skipLocate.current=true;history.replaceState(null,'','#'+next);routeRef.current=next;setRoute(next)};const onScroll=()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(update)};window.addEventListener('scroll',onScroll,{passive:true});return()=>{cancelAnimationFrame(frame);window.removeEventListener('scroll',onScroll)}},[route.split('?')[0]]);
  useEffect(()=>{
-  try{localStorage.setItem(PREFS_KEY,JSON.stringify({selectedObject,returnTo,positions:positions.current}))}catch{/* Prefs are optional; investigation drafts stay in memory only. */}
- },[selectedObject,returnTo,route]);
- useEffect(()=>{const flush=()=>{positions.current[routeRef.current]=window.scrollY;try{localStorage.setItem(PREFS_KEY,JSON.stringify({selectedObject,returnTo,positions:positions.current}))}catch{/* Prefs are optional. */}};window.addEventListener('pagehide',flush);return()=>window.removeEventListener('pagehide',flush)},[selectedObject,returnTo]);
+  try{localStorage.setItem(PREFS_KEY,JSON.stringify({selectedObject,positions:positions.current}))}catch{/* Prefs are optional; investigation drafts stay in memory only. */}
+ },[selectedObject,route]);
+ useEffect(()=>{const flush=()=>{positions.current[routeRef.current]=window.scrollY;try{localStorage.setItem(PREFS_KEY,JSON.stringify({selectedObject,positions:positions.current}))}catch{/* Prefs are optional. */}};window.addEventListener('pagehide',flush);return()=>window.removeEventListener('pagehide',flush)},[selectedObject]);
  useEffect(()=>{window.__AGENT_TUNING_INVESTIGATIONS__=investigations;return()=>{if(window.__AGENT_TUNING_INVESTIGATIONS__===investigations)delete window.__AGENT_TUNING_INVESTIGATIONS__}},[investigations]);
  useEffect(()=>{if(!toast)return;const timer=setTimeout(()=>setToast(''),3500);return()=>clearTimeout(timer)},[toast]);
  useEffect(()=>bindInvestigationStore(setInvestigations),[]);
@@ -94,8 +93,8 @@ export function App(){
   if(link&&link.getAttribute('href')===`#${route}`){event.preventDefault();setMenu(false);positions.current[route]=0;setNavigationRequest(value=>value+1)}
  }
  function update(id:string,patch:Partial<Investigation>){setInvestigations(prev=>prev.map(inv=>{if(inv.id!==id)return inv;const next={...inv,...patch,updatedAt:new Date().toISOString()};if(next.stage>=3)saveTraceRecord(next);return next}))}
- function start(traceId:string,contrast:string[],symptom:string,expected:string){const inv=newInvestigation(traceId,contrast,symptom,expected);inv.assistCitations=readLocatorCitations(traceId,sourceQuery());const trace=cachedTrace(traceId);inv.sourceVersion=trace?.source.version;inv.sourceFingerprint=trace?.source.fingerprint;setInvestigations(prev=>[inv,...prev]);setReturnTo(`/work/${inv.id}`);go(`/work/${inv.id}`)}
- function learn(course:string,inv?:Investigation){if(inv)setReturnTo(`/work/${inv.id}`);go(`/learn/${course}`)}
+ function start(traceId:string,contrast:string[],symptom:string,expected:string){const inv=newInvestigation(traceId,contrast,symptom,expected);inv.assistCitations=readLocatorCitations(traceId,sourceQuery());const trace=cachedTrace(traceId);inv.sourceVersion=trace?.source.version;inv.sourceFingerprint=trace?.source.fingerprint;setInvestigations(prev=>[inv,...prev]);go(`/work/${inv.id}`)}
+ function learn(course:string){go(`/learn/${course}`)}
  const [pathname,query='']=route.split('?');const params=new URLSearchParams(query);const parts=pathname.split('/').filter(Boolean);const page=parts[0]??'home';const active=page==='cases'||page==='work'||page==='findings'||page==='assist-settings'?'cases':parts[1]==='model'?'model':'guide';const inv=investigations.find(i=>i.id===parts[1]);
  const isPractice=active==='cases';
  const isDesk=isPractice||page==='agent-runtime';
@@ -109,10 +108,10 @@ export function App(){
  {page==='preface'&&<Preface go={go}/>}
  {page==='agent-runtime'&&<AgentRuntimePage/>}
  {page==='guide'&&<OutlineOverview selectedObject={selectedObject} setSelectedObject={setSelectedObject} go={go} onLearn={learn}/>}
- {page==='learn'&&<Course key={parts[1]} id={parts[1]??'runtime'} sectionId={params.get('section')??undefined} go={go} returnTo={returnTo}/>}
+ {page==='learn'&&<Course key={parts[1]} id={parts[1]??'runtime'} sectionId={params.get('section')??undefined} go={go}/>}
  {page==='cases'&&<Cases go={go} params={params} onStart={start}/>}
- {page==='work'&&inv&&<Workbench key={inv.id} inv={inv} update={patch=>update(inv.id,patch)} go={go} onLearn={course=>learn(course,inv)} notify={setToast}/>}
- {page==='findings'&&inv&&<Workbench key={inv.id} inv={inv} update={patch=>update(inv.id,patch)} go={go} onLearn={course=>learn(course,inv)} notify={setToast} autoSettleOpen/>}
+ {page==='work'&&inv&&<Workbench key={inv.id} inv={inv} update={patch=>update(inv.id,patch)} go={go} notify={setToast}/>}
+ {page==='findings'&&inv&&<Workbench key={inv.id} inv={inv} update={patch=>update(inv.id,patch)} go={go} notify={setToast} autoSettleOpen/>}
  {page==='proto'&&parts[1]==='decision-b'&&<DecisionBasketProto go={go}/>}
  {(page==='work'||page==='findings')&&!inv&&<main id="main" className="not-found"><CircleHelp size={32}/><h1>没有找到这份排查记录</h1><p>未完成的排查草稿只留在当前页会话里；每条 Trace 最新一次已生成的排查记录保存在本浏览器，刷新后仍可从原链接打开。</p><Button onClick={()=>go('/cases')}>查找案例</Button></main>}
  </div></div>

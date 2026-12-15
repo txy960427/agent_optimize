@@ -55,4 +55,4 @@
 
 - 修改前快照已于 2026-11-26 移出仓库。
 - [原始截图及哈希](../../design/sources/preface-source-manifest.json)、[可读文字转录](../../design/sources/preface-readable-20261125.md)、[理解及转述档案](PREFACE-READING-NOTES.md)。
-- `scripts/pages/home-sop-check.mjs`：完整自动播放顺序与循环、暂停/手动/键盘、示例来源、条件归因、章节状态、维护与目录入口、两版首页、320—1920px及各阶段高度稳定、减少动态效果、源图哈希。
+- `scripts/pages/home-check.mjs`：完整自动播放顺序与循环、暂停/手动/键盘、示例来源、条件归因、章节状态、维护与目录入口、两版首页、320—1920px及各阶段高度稳定、减少动态效果、源图哈希。

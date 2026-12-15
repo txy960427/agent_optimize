@@ -1,7 +1,7 @@
 /** Sits just below the 24px anchor clearance, so a section opened from the directory stays current. */
 export const READING_FOLLOW_SLACK = 40;
 
-export type ReadingMarker = { id: string; top: number };
+type ReadingMarker = { id: string; top: number };
 
 /** The last section whose heading has reached the reading line. At the page bottom, the last heading still on screen wins. */
 export function activeReadingSection(

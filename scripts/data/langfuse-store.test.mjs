@@ -199,6 +199,37 @@ test('会话聚合保留完整轮次，无Session的Trace独立成组', async ()
   assert.equal(await store.session('no-such-session'), null);
 });
 
+test('sessionForLocate：按type=GENERATION过滤补工具名链，缓存命中不重复拉取', async () => {
+  const { store, client } = await makeStore();
+  const located = await store.sessionForLocate('s1');
+  assert.deepEqual(located.traces.map((t) => t.id), ['t1', 't2']);
+  // t1 的生成记录带 open_app 调用；t2 的生成输出无 tool_calls，链为空（空数组下游不渲染 toolChain）。
+  assert.deepEqual(located.traces.find((t) => t.id === 't1').toolNames, ['open_app']);
+  assert.deepEqual(located.traces.find((t) => t.id === 't2').toolNames, []);
+  // 首次：会话根记录1次 + GENERATION过滤1次。
+  const fetched = client.calls.list;
+  assert.equal(fetched >= 2, true);
+  // ttl内二次调用：会话缓存与链缓存都命中，不再发请求，结果一致。
+  const again = await store.sessionForLocate('s1');
+  assert.deepEqual(again.traces.find((t) => t.id === 't1').toolNames, ['open_app']);
+  assert.equal(client.calls.list, fetched);
+  assert.equal(await store.sessionForLocate('no-such-session'), null);
+});
+
+test('sessionForLocate：生成记录拉取失败时降级为无链，不阻断定位', async () => {
+  const client = fakeClient();
+  const baseList = client.listObservations.bind(client);
+  client.listObservations = async (params = {}) => {
+    if (params.filter) throw new LangfuseApiError('过滤拉取失败', { kind: 'unavailable', status: 503, retryable: true });
+    return baseList(params);
+  };
+  const store = createLangfuseStore({ client, dataDirectory: await fixtureCases(), now: () => NOW });
+  const located = await store.sessionForLocate('s1');
+  assert.deepEqual(located.traces.map((t) => t.id), ['t1', 't2']);
+  // 降级：链为空数组（根记录里没有生成调用），但会话与其余信号照常返回。
+  assert.deepEqual(located.traces[0].toolNames, []);
+});
+
 test('Trace详情：原文归一化、映射守恒、来源指纹与同Session关联', async () => {
   const { store } = await makeStore();
   const trace = await store.detail('t1');

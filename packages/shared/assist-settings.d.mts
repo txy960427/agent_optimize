@@ -23,12 +23,10 @@ export type AssistSettings = {
   };
   common: Record<AssistCommonKey, string> & {
     referenceMode: string;
-    traceSummaryLimit: number;
-    stepSummaryLimit: number;
   };
   nodes: Record<string, AssistSettingsNode>;
 };
-export type AssistCompositionBlock = {
+type AssistCompositionBlock = {
   id: string;
   title: string;
   source: "common" | "node" | "protocol";
@@ -57,7 +55,7 @@ export const ASSIST_COMMON_MODULES: {
 export function defaultAssistSettings(
   base?: Record<string, unknown>,
 ): AssistSettings;
-export function migrateAssistSettings(value: unknown): AssistSettings;
+function migrateAssistSettings(value: unknown): AssistSettings;
 export function validateAssistSettings(settings: unknown): AssistSettings;
 export function compileAssistSettingsPrompt(
   settings: AssistSettings,

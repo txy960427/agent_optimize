@@ -1,10 +1,9 @@
 import type { SourceReference } from "./assist-sources.mjs";
-export const ASSIST_LOCATE_PROMPT_KEY: string;
-export const ASSIST_LOCATE_SCHEMA_VERSION: number;
+const ASSIST_LOCATE_SCHEMA_VERSION: number;
 export const DEFAULT_LOCATE_SYSTEM: string;
 export const DEFAULT_LOCATE_USER_TEMPLATE: string;
 
-export type AssistTraceSummary = {
+type AssistTraceSummary = {
   index: number;
   id: string;
   startTime: string;
@@ -15,14 +14,14 @@ export type AssistTraceSummary = {
   output: string;
 };
 
-export type LocateTask = {
+type LocateTask = {
   id: string;
   title: string;
   traceIndexes: number[];
   summary: string;
 };
 
-export type LocateCandidate = {
+type LocateCandidate = {
   rank: number;
   traceIndex: number;
   traceId: string;
@@ -33,7 +32,7 @@ export type LocateCandidate = {
   references?: SourceReference[];
 };
 
-export type LocateFocus = {
+type LocateFocus = {
   traceIndex: number;
   traceId: string;
   action: string;
@@ -49,21 +48,9 @@ export type LocateResult = {
   notes: string;
 };
 
-export type LocateParseOk = { ok: true; value: LocateResult };
-export type LocateParseFail = { ok: false; error: string };
-export type LocateParseResult = LocateParseOk | LocateParseFail;
-
-export type LocatePromptConfig = {
-  system: string;
-  userTemplate: string;
-  source: "default" | "local";
-};
-
-export type PromptStorage = {
-  getItem(key: string): string | null;
-  setItem(key: string, value: string): void;
-  removeItem(key: string): void;
-};
+type LocateParseOk = { ok: true; value: LocateResult };
+type LocateParseFail = { ok: false; error: string };
+type LocateParseResult = LocateParseOk | LocateParseFail;
 
 export function summarizeTracesForAssist(
   traces?: Array<{
@@ -75,7 +62,6 @@ export function summarizeTracesForAssist(
     duration?: number | null;
     observationCount?: number;
   }>,
-  limit?: number,
 ): AssistTraceSummary[];
 
 export function extractJsonObject(text: unknown): unknown;
@@ -94,7 +80,6 @@ export function normalizeLocateIssue(value: unknown): string;
 export function requireLocateIssue(value: unknown): string;
 
 export function buildLocatePrompt(input?: {
-  summaryLimit?:number;
   issue?: string;
   symptom?: string;
   expected?: string;
@@ -111,10 +96,3 @@ export function buildLocatePrompt(input?: {
   system?: string;
   userTemplate?: string;
 }): { system: string; user: string };
-
-export function readLocatePromptConfig(storage?: PromptStorage | null): LocatePromptConfig;
-export function writeLocatePromptConfig(
-  storage: PromptStorage,
-  value: { system: string; userTemplate: string },
-): void;
-export function restoreLocatePromptConfig(storage: PromptStorage): LocatePromptConfig;

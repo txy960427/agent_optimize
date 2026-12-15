@@ -267,7 +267,7 @@ export function formatCascadePriorJson(items = []) {
       nodeId: asString(item.nodeId).trim(),
       label: asString(item.label).trim() || undefined,
       decision: asString(item.decision).trim(),
-      reason: asString(item.reason).trim().slice(0, 400),
+      reason: asString(item.reason).trim(),
     };
     const fault = asString(item.selectionFault).trim();
     if (fault === "skill" || fault === "tool") {
@@ -349,46 +349,3 @@ export function buildContextVars({
 }
 
 export const fillTemplate = fillAssistTemplate;
-
-/** localStorage 提示词：version < expected 则回退默认。minStoredVersion 可抬高下限（输出合同变更时丢弃旧存量）。 */
-export function readVersionedPromptConfig(
-  storage,
-  key,
-  { system, userTemplate, schemaVersion, minStoredVersion },
-) {
-  try {
-    const raw = storage?.getItem?.(key);
-    if (!raw) {
-      return { system, userTemplate, source: "default" };
-    }
-    const data = JSON.parse(raw);
-    const storedVersion = Number(data.version) || 0;
-    if (storedVersion < (minStoredVersion ?? Math.min(2, schemaVersion))) {
-      return { system, userTemplate, source: "default" };
-    }
-    const nextSystem = asString(data.system).trim();
-    const nextUser = asString(data.userTemplate).trim();
-    if (!nextSystem || !nextUser) {
-      return { system, userTemplate, source: "default" };
-    }
-    return { system: nextSystem, userTemplate: nextUser, source: "local" };
-  } catch {
-    return { system, userTemplate, source: "default" };
-  }
-}
-
-export function writeVersionedPromptConfig(
-  storage,
-  key,
-  { system, userTemplate, schemaVersion },
-) {
-  storage.setItem(
-    key,
-    JSON.stringify({
-      version: schemaVersion,
-      system: asString(system).trim(),
-      userTemplate: asString(userTemplate).trim(),
-      updatedAt: new Date().toISOString(),
-    }),
-  );
-}

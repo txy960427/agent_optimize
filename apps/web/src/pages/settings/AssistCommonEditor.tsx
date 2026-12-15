@@ -5,7 +5,6 @@ import {
   FileText,
   Folder,
   RotateCcw,
-  Settings2,
   SquareArrowOutUpRight,
 } from "lucide-react";
 import {
@@ -116,40 +115,6 @@ export function AssistCommonEditor({
             ))}
           </div>
         </nav>
-        <details className="ai-common-options">
-          <summary>
-            <Settings2 size={13} />
-            材料选项
-          </summary>
-          <div>
-            {[
-              { key: "traceSummaryLimit", label: "Trace 摘要字数" },
-              { key: "stepSummaryLimit", label: "步骤摘要字数" },
-            ].map((field) => (
-              <label key={field.key}>
-                {field.label}
-                <input
-                  type="number"
-                  min={1}
-                  max={100000}
-                  value={
-                    settings.common[
-                      field.key as "traceSummaryLimit" | "stepSummaryLimit"
-                    ]
-                  }
-                  onChange={(e) =>
-                    onChange((v) => {
-                      Object.assign(v.common, {
-                        [field.key]: Number(e.target.value),
-                      });
-                    })
-                  }
-                />
-              </label>
-            ))}
-            <p>仅影响定位概览的摘要长度。</p>
-          </div>
-        </details>
       </aside>
       <div className="ai-common-main ai-node-main">
         <header className="ai-common-editor-toolbar">

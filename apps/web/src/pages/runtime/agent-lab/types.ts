@@ -28,7 +28,7 @@ export interface NodeDef {
   failure: string      // 典型失败模式
 }
 
-export interface EdgeDef {
+interface EdgeDef {
   id: string
   from: string
   to: string

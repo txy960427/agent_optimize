@@ -1,17 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  ASSIST_LOCATE_PROMPT_KEY,
   DEFAULT_LOCATE_SYSTEM,
   DEFAULT_LOCATE_USER_TEMPLATE,
   buildLocatePrompt,
   extractJsonObject,
   parseLocateResult,
-  readLocatePromptConfig,
   resolveLocateFocus,
-  restoreLocatePromptConfig,
   summarizeTracesForAssist,
-  writeLocatePromptConfig,
   normalizeLocateIssue,
   requireLocateIssue,
 } from '@agent-optimize/shared/assist-locate-trace.mjs';
@@ -120,16 +116,57 @@ test("traceId 对不上时回退 traceIndex；都对不上则解析失败", () =
   assert.match(bad.error, /无法对应/);
 });
 
-test("摘要列表带 1-based 序号并截断过长正文", () => {
+test("摘要列表带 1-based 序号与轻量信号字段，过长正文不截断", () => {
   const long = "字".repeat(400);
-  const rows = summarizeTracesForAssist([{ id: "x", input: long, output: long, errorCount: 2 }]);
+  const rows = summarizeTracesForAssist([
+    {
+      id: "x",
+      input: long,
+      output: long,
+      errorCount: 2,
+      warningCount: 1,
+      loopCount: 3,
+      duration: 4.5,
+      toolNames: ["open_app", "open_app", "read_file"],
+    },
+  ]);
   assert.equal(rows[0].index, 1);
   assert.equal(rows[0].id, "x");
-  assert.ok(rows[0].input.length < 400);
-  assert.ok(rows[0].output.length < 400);
-  assert.equal(rows[0].duration, undefined);
+  assert.equal(rows[0].input, long);
+  assert.equal(rows[0].output, long);
+  assert.equal("truncation" in rows[0], false);
+  assert.equal(rows[0].errorCount, 2);
+  assert.equal(rows[0].warningCount, 1);
+  assert.equal(rows[0].loopCount, 3);
+  assert.equal(rows[0].duration, 4.5);
+  assert.equal(rows[0].toolChain, "open_app ×2 → read_file");
+  // 埋点总数仍不进摘要
   assert.equal(rows[0].observationCount, undefined);
-  assert.equal(rows[0].errorCount, undefined);
+});
+
+test("缺信号字段时给零值不伪造；无工具调用不带 toolChain", () => {
+  const rows = summarizeTracesForAssist([{ id: "y", input: "问", output: "答" }]);
+  assert.equal(rows[0].errorCount, 0);
+  assert.equal(rows[0].warningCount, 0);
+  assert.equal(rows[0].loopCount, 0);
+  assert.equal(rows[0].duration, null);
+  assert.equal("toolChain" in rows[0], false);
+});
+
+test("摘要行再进一次摘要原样透传：工具链与材料编号不丢，序号重排", () => {
+  const first = summarizeTracesForAssist([
+    { id: "a", input: "问", output: "答", toolNames: ["open_app", "open_app"] },
+    { id: "b", input: "问2", output: "答2", toolNames: ["read_file"] },
+  ]);
+  // 模拟定位流程：绑定材料编号后再装配（会再调一次摘要）。
+  const bound = first.map((row) => ({ ...row, sourceId: "Rxxx_0001" }));
+  const second = summarizeTracesForAssist([bound[1], bound[0]]);
+  assert.equal(second[0].id, "b");
+  assert.equal(second[0].index, 1, "重排后序号按新位置修正");
+  assert.equal(second[0].toolChain, "read_file");
+  assert.equal(second[0].sourceId, "Rxxx_0001");
+  assert.equal(second[1].toolChain, "open_app ×2");
+  assert.equal(second[1].sourceId, "Rxxx_0001");
 });
 
 test("默认提示词把概念与步骤分层放在 system，实例数据放在 user，JSON 约束单独成节", () => {
@@ -175,31 +212,4 @@ test("空的要查的问题不能组装进有效请求", () => {
   assert.equal(normalizeLocateIssue("选中不对"), "选中不对");
   assert.equal(requireLocateIssue(""), "请填写要查的问题：哪里不对，以及你期望怎样。");
   assert.equal(requireLocateIssue("选中不对"), "");
-});
-
-test("提示词配置读写与恢复默认", () => {
-  const store = new Map();
-  const storage = {
-    getItem: (key) => (store.has(key) ? store.get(key) : null),
-    setItem: (key, value) => store.set(key, String(value)),
-    removeItem: (key) => store.delete(key),
-  };
-  assert.deepEqual(readLocatePromptConfig(storage), {
-    system: DEFAULT_LOCATE_SYSTEM,
-    userTemplate: DEFAULT_LOCATE_USER_TEMPLATE,
-    source: "default",
-  });
-  writeLocatePromptConfig(storage, { system: "S", userTemplate: "U {{symptom}}" });
-  assert.equal(storage.getItem(ASSIST_LOCATE_PROMPT_KEY).includes("S"), true);
-  assert.deepEqual(readLocatePromptConfig(storage), {
-    system: "S",
-    userTemplate: "U {{symptom}}",
-    source: "local",
-  });
-  restoreLocatePromptConfig(storage);
-  assert.deepEqual(readLocatePromptConfig(storage), {
-    system: DEFAULT_LOCATE_SYSTEM,
-    userTemplate: DEFAULT_LOCATE_USER_TEMPLATE,
-    source: "default",
-  });
 });

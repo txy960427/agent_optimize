@@ -12,7 +12,7 @@ export type Chapter = {
 export const chapters: Chapter[] = [
   {id:'preface',number:0,title:'前言',navTitle:'前言',description:'明确指南背景、目标、范围、职责与使用路径，建立团队的调优共识。',topics:['背景与目标','范围与职责','使用路径'],href:'/preface',status:'available'},
   {id:'outline',number:1,title:'Agent 调优技术总纲',navTitle:'调优技术总纲',description:'用三层职责与运行记录明确异常位置、归因依据和责任边界，再决定优化方向。',topics:['三层归因','定位方法','决策框架'],href:'/guide',status:'available'},
-  {id:'harness',number:2,title:'Harness 调优技术',navTitle:'Harness 调优',description:'围绕提示词、上下文与记忆、工具与Skill、多Agent编排和安全护栏开展工程改进。',topics:['上下文与记忆','工具与Skill','编排与护栏'],status:'planned'},
+  {id:'harness',number:2,title:'Harness 调优技术',navTitle:'Harness 调优',description:'用任务状态、阶段编排与执行控制建立整体框架，再展开上下文优化十六问与工具/Skill 的分层契约治理。',topics:['编排与护栏','上下文与记忆','工具与Skill'],href:'/learn/harness-overview',status:'available'},
   {id:'model',number:3,title:'模型调优技术',navTitle:'模型调优',description:'面向明确的能力缺口，逐步展开训练、蒸馏与端云协同；当前提供模型基础内容。',topics:['训练与适配','蒸馏与压缩','端云协同'],href:'/learn/model',status:'intro'},
   {id:'environment',number:4,title:'运行环境优化技术',navTitle:'运行环境优化',description:'用沙箱与环境框架搭建边界可信、可复现、全过程留痕的运行环境，配合运行状态观测与旁路安全监测，守住闭环运行。',topics:['沙箱与环境构建','运行状态观测','安全监测'],href:'/learn/environment',status:'available'},
   {id:'personalization',number:5,title:'个性化与自进化技术',navTitle:'个性化与自进化',description:'辨析个性化、自进化与递归自我改进，用受约束的个性化自进化与个性化平台，在安全可控的前提下贴合本地合理差异。',topics:['概念与边界','个性化平台'],href:'/learn/personalization',status:'available'},
@@ -20,7 +20,7 @@ export const chapters: Chapter[] = [
   {id:'conclusion',number:7,title:'总结',navTitle:'总结',description:'复盘技术与业务之间的鸿沟，沉淀五条思考：调优对象是任务系统，测评是判断机制，资产决定上限，自进化以安全为界。',topics:['复盘与鸿沟','五条思考','结语'],href:'/learn/conclusion',status:'available'},
 ];
 
-export type PrefaceSection = {id:string;title:string;children?:{id:string;title:string}[]};
+type PrefaceSection = {id:string;title:string;children?:{id:string;title:string}[]};
 export const prefaceSections:PrefaceSection[] = [
   {id:'background',title:'编写背景',children:[
     {id:'industry',title:'行业背景'},
@@ -44,6 +44,7 @@ export const prefaceSections:PrefaceSection[] = [
 
 export function chapterForPath(pathname:string){
   if(pathname.startsWith('/preface'))return 'preface';
+  if(pathname==='/learn/harness-overview'||pathname==='/learn/harness-context'||pathname==='/learn/harness-tools')return 'harness';
   if(pathname==='/learn/model')return 'model';
   if(pathname==='/learn/environment'||pathname==='/learn/observation'||pathname==='/learn/supervision')return 'environment';
   if(pathname==='/learn/personalization'||pathname==='/learn/personalization-platform')return 'personalization';

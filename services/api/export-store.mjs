@@ -3,14 +3,13 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { deriveSemanticTree } from './derive-semantic-tree.mjs';
 import { fileURLToPath } from 'node:url';
-import { contentText, messagesOf, roleOf } from './message-text.mjs';
+import { contentText, messagesOf, roleOf, toolNamesOfTrace } from './message-text.mjs';
 import { filterSummaries, paginate, groupSessions, autoMode, withoutTime } from './trace-queries.mjs';
 export { contentText, messagesOf, roleOf };
 
 export const defaultDataDirectory=fileURLToPath(new URL('../../data/',import.meta.url));
 const hash=value=>createHash('sha256').update(value).digest('hex');
 const str=value=>typeof value==='string'?value:JSON.stringify(value)??'';
-const clip=(value,max=900)=>value.length>max?value.slice(0,max)+'…':value;
 function latest(value,role){const messages=messagesOf(value);for(let i=messages.length-1;i>=0;i--){const m=messages[i];if(roleOf(m)===role){const text=contentText(m.content??m.kwargs?.content??m.data?.content);if(text.trim())return text.trim();const calls=m.tool_calls??m.kwargs?.tool_calls;if(calls?.length)return '工具调用：'+calls.map(c=>c.name??c.function?.name??'未命名').join('、');}}return typeof value==='string'?value:'';}
 function timestamp(o){return new Date(o.startTime??0).getTime()||0;}
 export function mapTrace(trace){
@@ -65,7 +64,7 @@ export function createExportStore(dataDirectory=defaultDataDirectory){
    }
    const summaries=[...records.values()].map(entry=>{
     const t=entry.raw;const input=latest(t.input,'user');const output=latest(t.output,'assistant');const errors=t.observations.filter(o=>o.level==='ERROR').length;const warnings=t.observations.filter(o=>o.level==='WARNING').length;
-    return {id:t.id,sessionId:t.sessionId??'',name:t.name??'',startTime:t.timestamp??t.observations[0]?.startTime??'',duration:Number.isFinite(t.latency)?t.latency:null,input:clip(input),output:clip(output),inputSummaryTruncated:input.length>900,outputSummaryTruncated:output.length>900,userId:t.userId??'',observationCount:t.observations.length,loopCount:entry.mapping.loops.length,generationCount:t.observations.filter(o=>o.type==='GENERATION').length,errorCount:errors,warningCount:warnings,caseIds:cases.filter(c=>c.traceIds.includes(t.id)).map(c=>c.id),sources:entry.origins.map(o=>o.file)};
+    return {id:t.id,sessionId:t.sessionId??'',name:t.name??'',startTime:t.timestamp??t.observations[0]?.startTime??'',duration:Number.isFinite(t.latency)?t.latency:null,input,output,toolNames:toolNamesOfTrace(t),userId:t.userId??'',observationCount:t.observations.length,loopCount:entry.mapping.loops.length,generationCount:t.observations.filter(o=>o.type==='GENERATION').length,errorCount:errors,warningCount:warnings,caseIds:cases.filter(c=>c.traceIds.includes(t.id)).map(c=>c.id),sources:entry.origins.map(o=>o.file)};
    }).sort((a,b)=>b.startTime.localeCompare(a.startTime));
    const manifest={version:nextSignature,traceCount:records.size,sessionCount:new Set(summaries.map(t=>t.sessionId).filter(Boolean)).size,tracesWithoutSession:summaries.filter(t=>!t.sessionId).length,observationCount:[...records.values()].reduce((n,t)=>n+t.raw.observations.length,0),errorCount:summaries.reduce((n,t)=>n+t.errorCount,0),earliest:summaries.at(-1)?.startTime,latest:summaries[0]?.startTime,sources,conflicts,caseCount:cases.length,mode:'local-export'};
    cached={records,summaries,cases,manifest};signature=nextSignature;return cached;
@@ -88,6 +87,8 @@ export function createExportStore(dataDirectory=defaultDataDirectory){
   return page;
  }
  async function session(id){const store=await load(),traces=store.summaries.filter(t=>t.sessionId===id&&id).sort((a,b)=>a.startTime.localeCompare(b.startTime));return traces.length?{id,traces,coverage:'当前导出中的完整会话；不代表内网全部运行'}:null;}
+ // 定位用会话：导出摘要构建时已带 toolNames（toolNamesOfTrace），直接复用 session 即可。
+ async function sessionForLocate(id){return session(id);}
  async function detail(id){const store=await load();const entry=store.records.get(id);if(!entry)return null;const t=entry.raw;const summary=store.summaries.find(x=>x.id===id);let semanticTree=null;try{semanticTree=deriveSemanticTree(t.observations);}catch{semanticTree=null;}return {...summary,rawInput:t.input,rawOutput:t.output,observations:t.observations,loops:entry.mapping.loops,requestId:entry.mapping.requestIds[0]??entry.mapping.containerIds[0]??'',deliveryId:entry.mapping.deliveryIds.at(-1)??entry.mapping.containerIds[0]??'',mapping:entry.mapping,semanticTree,source:{version:store.manifest.version,fingerprint:entry.fingerprint,origins:entry.origins,observationCount:t.observationCount??null,platform:'Langfuse JSON导出'},related:summary.sessionId?store.summaries.filter(x=>x.sessionId===summary.sessionId&&x.id!==id):[],caseReferences:store.cases.filter(c=>c.traceIds.includes(id))};}
  async function guideExample(){
   const store=await load();const c=store.cases.find(item=>item.file.includes('tool-arg-mismatch'));
@@ -99,5 +100,5 @@ export function createExportStore(dataDirectory=defaultDataDirectory){
    }
   }return null;
  }
- return {load,list,sessions,session,detail,guideExample};
+ return {load,list,sessions,session,sessionForLocate,detail,guideExample};
 }

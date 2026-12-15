@@ -10,7 +10,6 @@ import {
   judgeEnvironmentInput,
   judgeGateInput,
   judgeSelectionInput,
-  judgeToolSelectionInput,
   locateSessionTrace,
   mockLocateCompletion,
 } from "../../services/api/assist-locate.mjs";
@@ -104,6 +103,23 @@ test("locateSessionTrace 用 mock 返回可聚焦结果", async () => {
   assert.equal(result.ok, true);
   assert.equal(result.value.focus.traceId, "t-b");
   assert.equal(result.value.candidates[0].role, "first_unexpected");
+});
+
+test("locateSessionTrace 的提示词带工具名链：二次摘要不丢 toolChain（回归）", async () => {
+  // 材料绑定先摘要一次、装配再摘要一次；摘要行若不透传，toolNames→toolChain 会在第二遍丢失。
+  const traces = sessionTraces.map((trace) => ({
+    ...trace,
+    toolNames: trace.id === "t-b" ? ["open_app", "open_app", "read_file"] : ["get_workspace_status"],
+  }));
+  const result = await locateSessionTrace({
+    config: loadConfig(credentials),
+    sessionId: "s1",
+    issue: "选中检查不对，应返回当前选中",
+    traces,
+  });
+  assert.equal(result.ok, true);
+  assert.match(result.prompt.user, /"toolChain": "open_app ×2 → read_file"/);
+  assert.match(result.prompt.user, /"toolChain": "get_workspace_status"/);
 });
 
 function harness(plugin) {
@@ -357,28 +373,6 @@ test("judgeSelectionInput mock 可灌入 no，并走通 HTTP", async () => {
   assert.equal(response.json.ok, true);
   assert.equal(response.json.result.decision, "no");
   assert.equal(response.json.result.selectionFault, null);
-});
-
-test("judgeToolSelectionInput mock 目录已提供前台工具、模型仍调后台时判是", async () => {
-  const judged = await judgeToolSelectionInput({
-    config: loadConfig(credentials),
-    issueBrief: "应前台打开",
-    traceId: "t-b3",
-    materials: {
-      selection: {
-        calls: [{ index: 1, name: "open_viewer_background", argsText: "uid=1" }],
-        empty: false,
-      },
-      tools: [
-        { kind: "tool", label: "open_app", text: "前台打开", paramsNote: "", usedInStep: false, usedInRound: false },
-        { kind: "tool", label: "open_viewer_background", text: "后台打开 Viewer；否则使用 open_app 前台加载", paramsNote: "", usedInStep: true, usedInRound: false },
-      ],
-      stepUsedTools: ["open_viewer_background"],
-    },
-  });
-  assert.equal(judged.ok, true);
-  assert.equal(judged.value.decision, "yes");
-  assert.match(judged.value.reason, /模型判断/);
 });
 
 test("judgeAssemblyInput mock 可灌入 unknown，并走通 HTTP", async () => {

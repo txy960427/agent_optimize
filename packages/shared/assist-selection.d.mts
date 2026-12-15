@@ -1,6 +1,5 @@
 import type { SourceReference } from "./assist-sources.mjs";
 import type { AssistCheck } from "./assist-verdict.mjs";
-export const ASSIST_SELECTION_PROMPT_KEY: string;
 export const ASSIST_SELECTION_SCHEMA_VERSION: number;
 export const DEFAULT_SELECTION_CRITERIA_TEXT: string;
 export const DEFAULT_SELECTION_SYSTEM: string;
@@ -16,15 +15,9 @@ export type SelectionAssistResult = {
   references?: SourceReference[];
 };
 
-export type SelectionAssistParseOk = { ok: true; value: SelectionAssistResult };
-export type SelectionAssistParseFail = { ok: false; error: string };
-export type SelectionAssistParseResult = SelectionAssistParseOk | SelectionAssistParseFail;
-
-export type SelectionPromptConfig = {
-  system: string;
-  userTemplate: string;
-  source: "default" | "local";
-};
+type SelectionAssistParseOk = { ok: true; value: SelectionAssistResult };
+type SelectionAssistParseFail = { ok: false; error: string };
+type SelectionAssistParseResult = SelectionAssistParseOk | SelectionAssistParseFail;
 
 export type SelectionMaterialsSummary = {
   selection: {
@@ -45,12 +38,6 @@ export type SelectionMaterialsSummary = {
   stepUsedTools: string[];
 };
 
-export type PromptStorage = {
-  getItem(key: string): string | null;
-  setItem(key: string, value: string): void;
-  removeItem(key: string): void;
-};
-
 export {
   extractJsonObject,
   normalizeLocateIssue,
@@ -66,6 +53,3 @@ export function applySelectionAssistToForm(result: SelectionAssistResult | null 
   selectionFault: "" | "skill" | "tool";
   applied: boolean;
 };
-export function readSelectionPromptConfig(storage?: PromptStorage | null): SelectionPromptConfig;
-export function writeSelectionPromptConfig(storage: PromptStorage, input: { system: string; userTemplate: string }): void;
-export function restoreSelectionPromptConfig(storage: PromptStorage): SelectionPromptConfig;

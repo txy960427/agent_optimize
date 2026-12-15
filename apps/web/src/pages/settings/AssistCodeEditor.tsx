@@ -6,7 +6,7 @@ import {
   useState,
 } from "react";
 
-export function promptTokens(text: string) {
+function promptTokens(text: string) {
   return text.split(/(\{\{[A-Za-z_][\w]*\}\})/g).map((part, index) =>
     /^\{\{/.test(part) ? (
       <span className="ai-code-token" key={index}>

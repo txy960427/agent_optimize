@@ -5,7 +5,7 @@ import {
   type Answer,
 } from "./data";
 
-export type CascadeStepStatus =
+type CascadeStepStatus =
   | "queued"
   | "running"
   | "done"
@@ -36,7 +36,7 @@ export type CascadeStepRecord = {
   detail?: CascadeStepDetail;
 };
 
-export type CascadeFinding = {
+type CascadeFinding = {
   id: string;
   objectId: string;
   nodeId: string;
@@ -45,7 +45,7 @@ export type CascadeFinding = {
   primary: boolean;
 };
 
-export type CascadeThread = {
+type CascadeThread = {
   id: string;
   label: string;
   /** 线程假设，会进入下一步 cascadeContext */
@@ -55,7 +55,7 @@ export type CascadeThread = {
 };
 
 /** 旁挂判定：模型判断判否后自动多跑一次的 harness是否有优化空间判断；不进 threads/steps、不占 maxSteps。 */
-export type CascadeSideJudgment = {
+type CascadeSideJudgment = {
   decision: "yes" | "no" | "unknown";
   secondary: "prompt" | "skill" | "tool" | "memory" | null;
   reason: string;
@@ -79,7 +79,7 @@ export type CascadeRun = {
   sideJudgment?: CascadeSideJudgment;
 };
 
-export type CascadeVerdictInput = {
+type CascadeVerdictInput = {
   threadId: string;
   nodeId: string;
   decision: Answer;
@@ -124,7 +124,7 @@ export function createCascadeRun(input?: {
   };
 }
 
-export type CascadePriorItem = {
+type CascadePriorItem = {
   nodeId: string;
   label: string;
   decision: Answer;
@@ -151,7 +151,7 @@ export function cascadePriorReasons(
         nodeId: step.nodeId,
         label: decisionQuestionShortLabel(step.nodeId),
         decision: step.decision!,
-        reason: String(step.reason || "").slice(0, 400),
+        reason: String(step.reason || ""),
       };
       if (
         step.nodeId === "H3" &&
@@ -293,6 +293,18 @@ export function cascadeMarkRunning(
         : thread,
     ),
   };
+}
+
+/**
+ * 收尾成「已停止」：剔除仍在「判断中」的步骤（没出结论的步骤不留在列表）。
+ * 三处共用：点「停止」、排查循环收尾、恢复缓存时复位刷新残留的假 running 状态。
+ * done/paused 等终态原样返回；已停止且无残留时同引用返回。
+ */
+export function stopCascadeRun(run: CascadeRun): CascadeRun {
+  if (run.status !== "running" && run.status !== "stopped") return run;
+  const steps = run.steps.filter((step) => step.status !== "running");
+  if (run.status === "stopped" && steps.length === run.steps.length) return run;
+  return { ...run, status: "stopped", steps };
 }
 
 /**
@@ -454,12 +466,7 @@ export function applyCascadeVerdict(
   }
 
   const active = threads.filter((item) => item.status === "active" && item.currentNodeId);
-  const status =
-    active.length > 0
-      ? "running"
-      : findings.length > 0 || Object.keys(answers).length > 0
-        ? "done"
-        : "done";
+  const status = active.length > 0 ? "running" : "done";
 
   return {
     ...run,
@@ -517,18 +524,4 @@ export function applyCascadeSideJudgment(
       ...(input.detail ? { detail: input.detail } : {}),
     },
   };
-}
-
-export function formatCascadeContext(
-  prior: { nodeId: string; decision: Answer; reason: string }[],
-  hypothesis: string,
-): string {
-  const lines = [
-    hypothesis ? `线程假设：${hypothesis}` : "",
-    ...prior.map(
-      (item) =>
-        `「${decisionQuestionShortLabel(item.nodeId)}」→ ${item.decision}：${item.reason.slice(0, 400)}`,
-    ),
-  ].filter(Boolean);
-  return lines.join("\n").slice(0, 2600);
 }

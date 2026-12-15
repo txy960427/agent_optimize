@@ -769,8 +769,8 @@ export function TraceTimeline({
                 traceId={trace.id}
                 sessionId={trace.sessionId || ""}
                 steps={assistSteps}
-                requestPreview={clipLine(String(trace.input ?? ""), 160, "")}
-                outputPreview={clipLine(String(trace.output ?? ""), 160, "")}
+                requestPreview={String(trace.input ?? "").replace(/\s+/g, " ").trim()}
+                outputPreview={String(trace.output ?? "").replace(/\s+/g, " ").trim()}
                 onIssueChange={setAssistIssueLive}
                 onRecommendStep={({
                   positionKey,

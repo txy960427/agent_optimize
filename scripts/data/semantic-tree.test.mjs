@@ -156,7 +156,7 @@ test('场景10 空model容器：保留一个无决策模型的步骤（异常运
 });
 
 // 场景11：内联tools批次——tools容器无TOOL子记录，input=tool_calls数组、output=ToolMessage列表（现网15处此形态）
-export function inlineToolsBatch() {
+function inlineToolsBatch() {
   const t = 'inlinetools';
   const T = (s) => `2026-11-20T02:00:${String(s).padStart(2, '0')}.000Z`;
   const base = (over) => ({ projectId: 'p1', environment: 'default', userId: '', version: '', statusMessage: '', level: 'DEFAULT', sessionId: 's-' + t, endTime: over.startTime, latency: 1, isRootObservation: false, metadata: {}, parentObservationId: null, traceId: t, ...over });

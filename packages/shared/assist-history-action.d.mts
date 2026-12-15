@@ -1,5 +1,4 @@
 import type { SourceReference } from "./assist-sources.mjs";
-export const ASSIST_HISTORY_ACTION_PROMPT_KEY: string;
 export const ASSIST_HISTORY_ACTION_SCHEMA_VERSION: number;
 export const DEFAULT_HISTORY_ACTION_CRITERIA_TEXT: string;
 export const DEFAULT_HISTORY_ACTION_SYSTEM: string;
@@ -14,17 +13,11 @@ export type HistoryActionAssistResult = {
   references?: SourceReference[];
 };
 
-export type HistoryActionAssistParseOk = { ok: true; value: HistoryActionAssistResult };
-export type HistoryActionAssistParseFail = { ok: false; error: string };
-export type HistoryActionAssistParseResult =
+type HistoryActionAssistParseOk = { ok: true; value: HistoryActionAssistResult };
+type HistoryActionAssistParseFail = { ok: false; error: string };
+type HistoryActionAssistParseResult =
   | HistoryActionAssistParseOk
   | HistoryActionAssistParseFail;
-
-export type HistoryActionPromptConfig = {
-  system: string;
-  userTemplate: string;
-  source: "default" | "local";
-};
 
 export type HistoryActionMaterialsSummary = {
   calls: Array<{
@@ -39,12 +32,6 @@ export type HistoryActionMaterialsSummary = {
   historyEmpty: boolean;
   hasRetrievalCall: boolean;
   empty: boolean;
-};
-
-export type PromptStorage = {
-  getItem(key: string): string | null;
-  setItem(key: string, value: string): void;
-  removeItem(key: string): void;
 };
 
 export {
@@ -67,9 +54,4 @@ export function applyHistoryActionAssistToForm(
   note: string;
   applied: boolean;
 };
-export function readHistoryActionPromptConfig(storage?: PromptStorage | null): HistoryActionPromptConfig;
-export function writeHistoryActionPromptConfig(
-  storage: PromptStorage,
-  input: { system: string; userTemplate: string },
-): void;
-export function restoreHistoryActionPromptConfig(storage: PromptStorage): HistoryActionPromptConfig;
+export function mockHistoryActionCompletion(options?: { materials?: unknown }): string;

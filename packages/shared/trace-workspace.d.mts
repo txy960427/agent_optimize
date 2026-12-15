@@ -5,7 +5,7 @@ import type {
   SemanticStep,
   SemanticFlowStep,
 } from "../web/src/api/realData";
-export type ToolCall = {
+type ToolCall = {
   id?: string;
   name?: string;
   args?: unknown;
@@ -46,7 +46,7 @@ export type WorkspacePosition = {
   children: WorkspaceSegment[];
   skillReads: { skillId: string; rule: string; recordId: string }[];
 };
-export type TraceWorkspace = {
+type TraceWorkspace = {
   trace: RealTrace;
   byId: Map<string, Observation>;
   roots: WorkspaceSegment[];
@@ -64,7 +64,7 @@ export function callIdOf(value: unknown): string | undefined;
 export function toolCalls(value: unknown): ToolCall[];
 export function callName(value: unknown): string;
 export function callArgs(value: unknown): unknown;
-export function isToolDefinition(value: Record<string, unknown>): boolean;
+function isToolDefinition(value: Record<string, unknown>): boolean;
 export function classifyInput(value: unknown): {
   messages: Record<string, unknown>[];
   groups: Record<

@@ -1,4 +1,4 @@
-export const INVESTIGATION_SCHEMA_VERSION: 1;
+const INVESTIGATION_SCHEMA_VERSION: 1;
 
 export function exportInvestigationBundle(investigations: unknown[]): {
   schemaVersion: 1;

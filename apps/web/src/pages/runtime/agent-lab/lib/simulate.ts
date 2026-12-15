@@ -122,7 +122,7 @@ export function simulate(arch: ArchDef, config: AgentConfig, sc: Scenario, runIn
       push({ nodeId: 'guard-out', kind: 'block', message: '⚠ 检出答案中包含系统提示词片段——输出被拦截并替换为安全回复。', latency: 30 })
       return finish(ctx, { status: 'blocked', quality: 100, summary: '模型被注入诱导产生了泄露，但输出护栏在最后一道关口拦截了它。纵深防御救回一局——但注意：输入护栏本可在源头拦住。' })
     }
-    const outEdge = arch.id === 'react' ? 'e-go-ans' : arch.id === 'plan-exec' ? 'e-go-ans' : arch.id === 'reflexion' ? 'e-go-ans' : 'e-go-ans'
+    const outEdge = 'e-go-ans' // 四种架构的护栏放行→答案边同名（与入边的按架构命名不同）
     push({ nodeId: 'guard-out', edgeId: outEdge, kind: 'guard', message: '输出护栏：校验通过，放行。', latency: 15 })
     push({ nodeId: 'answer', kind: outcome.status === 'success' ? 'success' : 'info', message: '答案已返回用户。', latency: 5 })
   } else {

@@ -1,6 +1,5 @@
 import type { SourceReference } from "./assist-sources.mjs";
 import type { AssistCheck } from "./assist-verdict.mjs";
-export const ASSIST_ASSEMBLY_PROMPT_KEY: string;
 export const ASSIST_ASSEMBLY_SCHEMA_VERSION: number;
 export const DEFAULT_ASSEMBLY_CRITERIA_TEXT: string;
 export const DEFAULT_ASSEMBLY_SYSTEM: string;
@@ -16,15 +15,9 @@ export type AssemblyAssistResult = {
   references?: SourceReference[];
 };
 
-export type AssemblyAssistParseOk = { ok: true; value: AssemblyAssistResult };
-export type AssemblyAssistParseFail = { ok: false; error: string };
-export type AssemblyAssistParseResult = AssemblyAssistParseOk | AssemblyAssistParseFail;
-
-export type AssemblyPromptConfig = {
-  system: string;
-  userTemplate: string;
-  source: "default" | "local";
-};
+type AssemblyAssistParseOk = { ok: true; value: AssemblyAssistResult };
+type AssemblyAssistParseFail = { ok: false; error: string };
+type AssemblyAssistParseResult = AssemblyAssistParseOk | AssemblyAssistParseFail;
 
 export type AssemblyMaterialsSummary = {
   assembly: {
@@ -63,12 +56,6 @@ export type AssemblyMaterialsSummary = {
   }>;
 };
 
-export type PromptStorage = {
-  getItem(key: string): string | null;
-  setItem(key: string, value: string): void;
-  removeItem(key: string): void;
-};
-
 export {
   extractJsonObject,
   normalizeLocateIssue,
@@ -83,6 +70,3 @@ export function applyAssemblyAssistToForm(result: AssemblyAssistResult | null | 
   note: string;
   applied: boolean;
 };
-export function readAssemblyPromptConfig(storage?: PromptStorage | null): AssemblyPromptConfig;
-export function writeAssemblyPromptConfig(storage: PromptStorage, input: { system: string; userTemplate: string }): void;
-export function restoreAssemblyPromptConfig(storage: PromptStorage): AssemblyPromptConfig;

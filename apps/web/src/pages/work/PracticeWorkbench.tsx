@@ -11,7 +11,6 @@ type Props = {
   inv: Investigation;
   update: (patch: Partial<Investigation>) => void;
   go: (path: string) => void;
-  onLearn: (course: string) => void;
   notify: (message: string) => void;
   /** 从 /findings 进入时自动打开结案弹窗 */
   autoSettleOpen?: boolean;

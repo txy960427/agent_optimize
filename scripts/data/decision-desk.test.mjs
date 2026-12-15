@@ -24,12 +24,10 @@ try {
     deskStepOutput,
     deskInputBreakdown,
     deskAssemblyStructure,
-    expectedRetrievalLines,
     deskHistoryBreakdown,
     deskDecisionBreakdown,
     deskExecutionBreakdown,
     deskEnvironmentBreakdown,
-    deskSelectionBreakdown,
     deskSkillSelectionBreakdown,
     selectionMaterialParts,
     normalizeStepResults,
@@ -37,7 +35,6 @@ try {
     EMPTY_ENVIRONMENT,
     ENVIRONMENT_INDIRECT_NOTE,
     EMPTY_ASSEMBLY_SPEC,
-    EMPTY_CONTRAST,
     EMPTY_TASK_STATE,
   } = await server.ssrLoadModule("/src/domain/decision-desk.ts");
 
@@ -377,10 +374,6 @@ try {
   });
 
   test("H1 左栏：会话历史 / 记忆 / 任务状态 Tab，不再贴应当取回", () => {
-    assert.deepEqual(expectedRetrievalLines("应看见选中状态；应带回登记号"), [
-      "应看见选中状态",
-      "应带回登记号",
-    ]);
     const blank = deskHistoryBreakdown({});
     assert.ok(blank.history.every((item) => item.empty));
     assert.ok(blank.knowledge.every((item) => item.empty));
@@ -433,11 +426,6 @@ try {
       ["selection", "skills", "tools"],
     );
     assert.deepEqual(deskEvidence("H3", { input, output, tools: [], environment: [] }), []);
-    const none = deskSelectionBreakdown({
-      input,
-      output: { messages: [{ role: "assistant", content: "只有回复" }] },
-    });
-    assert.equal(none.calls.length, 0);
   });
 
   test("H4 左栏：按调用配对说明/入参/返回；deskEvidence 空列表", () => {

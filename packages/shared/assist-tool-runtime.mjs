@@ -13,8 +13,6 @@ import {
   buildContextVars,
   fillTemplate,
   parseAssistVerdict,
-  readVersionedPromptConfig,
-  writeVersionedPromptConfig,
 } from "./assist-verdict.mjs";
 
 export {
@@ -23,8 +21,6 @@ export {
   requireLocateIssue,
 } from "./assist-locate-trace.mjs";
 
-export const ASSIST_TOOL_RUNTIME_PROMPT_KEY =
-  "agent-tuning-assist-tool-runtime-prompt";
 /** v4：判是的 reason 合同变更（第一句先引上游否因，再写归因），旧存量提示词回退默认。 */
 export const ASSIST_TOOL_RUNTIME_SCHEMA_VERSION = 4;
 
@@ -135,7 +131,7 @@ function asString(value) {
 const RUNTIME_HINT_RE =
   /permission|denied|forbidden|unauthorized|timeout|timed?\s*out|sandbox|quota|oom|out of memory|network|ECONN|ENOTFOUND|403|401|429|503|安全拦截|权限|超时|沙箱|配额|资源/i;
 
-export function looksLikeRuntimeFailure(text = "") {
+function looksLikeRuntimeFailure(text = "") {
   return RUNTIME_HINT_RE.test(asString(text));
 }
 
@@ -268,27 +264,6 @@ export function applyToolRuntimeAssistToForm(result) {
   };
 }
 
-export function readToolRuntimePromptConfig(storage) {
-  return readVersionedPromptConfig(storage, ASSIST_TOOL_RUNTIME_PROMPT_KEY, {
-    system: DEFAULT_TOOL_RUNTIME_SYSTEM,
-    userTemplate: DEFAULT_TOOL_RUNTIME_USER_TEMPLATE,
-    schemaVersion: ASSIST_TOOL_RUNTIME_SCHEMA_VERSION,
-    minStoredVersion: ASSIST_TOOL_RUNTIME_SCHEMA_VERSION,
-  });
-}
-
-export function writeToolRuntimePromptConfig(storage, { system, userTemplate }) {
-  writeVersionedPromptConfig(storage, ASSIST_TOOL_RUNTIME_PROMPT_KEY, {
-    system,
-    userTemplate,
-    schemaVersion: ASSIST_TOOL_RUNTIME_SCHEMA_VERSION,
-  });
-}
-
-export function restoreToolRuntimePromptConfig(storage) {
-  storage.removeItem(ASSIST_TOOL_RUNTIME_PROMPT_KEY);
-  return readToolRuntimePromptConfig(storage);
-}
 
 export function mockToolRuntimeCompletion({ materials = null } = {}) {
   const summary =

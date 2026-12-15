@@ -14,8 +14,6 @@ import {
   buildContextVars,
   fillTemplate,
   parseAssistVerdict,
-  readVersionedPromptConfig,
-  writeVersionedPromptConfig,
 } from "./assist-verdict.mjs";
 
 export {
@@ -24,7 +22,6 @@ export {
   requireLocateIssue,
 } from "./assist-locate-trace.mjs";
 
-export const ASSIST_SELECTION_PROMPT_KEY = "agent-tuning-assist-selection-prompt";
 export const ASSIST_SELECTION_SCHEMA_VERSION = ASSIST_CHECKS_SCHEMA_VERSION;
 
 export const DEFAULT_SELECTION_CRITERIA_TEXT = `1. 意图：本步 Skill 选用及顺序（含 Skill 点名工具链）是否对准问题与预期。
@@ -294,26 +291,4 @@ export function applySelectionAssistToForm(result) {
     selectionFault: "",
     applied: true,
   };
-}
-
-export function readSelectionPromptConfig(storage) {
-  return readVersionedPromptConfig(storage, ASSIST_SELECTION_PROMPT_KEY, {
-    system: DEFAULT_SELECTION_SYSTEM,
-    userTemplate: DEFAULT_SELECTION_USER_TEMPLATE,
-    schemaVersion: ASSIST_SELECTION_SCHEMA_VERSION,
-    minStoredVersion: ASSIST_CHECKS_SCHEMA_VERSION,
-  });
-}
-
-export function writeSelectionPromptConfig(storage, input) {
-  writeVersionedPromptConfig(storage, ASSIST_SELECTION_PROMPT_KEY, {
-    system: input.system,
-    userTemplate: input.userTemplate,
-    schemaVersion: ASSIST_SELECTION_SCHEMA_VERSION,
-  });
-}
-
-export function restoreSelectionPromptConfig(storage) {
-  storage.removeItem(ASSIST_SELECTION_PROMPT_KEY);
-  return readSelectionPromptConfig(storage);
 }

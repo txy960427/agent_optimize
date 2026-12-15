@@ -72,7 +72,7 @@ test("traceSteps / neighbors / cascadePrior 组包", () => {
   const prior = formatCascadePriorJson([
     { nodeId: "D1", label: "模型输入", decision: "yes", reason: "x".repeat(500) },
   ]);
-  assert.equal(prior[0].reason.length, 400);
+  assert.equal(prior[0].reason.length, 500);
 });
 
 test("情境步骤/邻 Trace 压成一行，不塞 JSON 数组", () => {

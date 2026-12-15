@@ -131,7 +131,7 @@ export async function loadCitationSnapshot(snapshotId:string,factory:IDBFactory|
   return context;
 }
 
-export type CitationBundle={version:1;kind:"assist-citation-bundle";traceId:string;records:CitationArchive;contexts:CitationContext[]};
+type CitationBundle={version:1;kind:"assist-citation-bundle";traceId:string;records:CitationArchive;contexts:CitationContext[]};
 export function parseCitationBundle(value:unknown,traceId:string):CitationBundle{
   if(!value || typeof value!=="object") throw new Error("引用导入文件格式无效。");
   const data=value as CitationBundle;

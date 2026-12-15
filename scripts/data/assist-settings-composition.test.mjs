@@ -24,7 +24,8 @@ test("公共提示词按实际用途归组，模型配置不再混入引用和�
     assert.equal(typeof s.common[key], "string", key);
   assert.ok(!Object.hasOwn(s.global, "referenceMode"));
   assert.ok(!Object.hasOwn(s.global, "stepSummaryLimit"));
-  assert.equal(s.common.stepSummaryLimit, 160);
+  assert.ok(!Object.hasOwn(s.common, "traceSummaryLimit"));
+  assert.ok(!Object.hasOwn(s.common, "stepSummaryLimit"));
 });
 test("System/User组装可追溯到公共、节点和只读协议；定位节点保留自己的输入结构", () => {
   const s = defaultAssistSettings();

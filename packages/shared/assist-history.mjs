@@ -13,8 +13,6 @@ import {
   buildContextVars,
   fillTemplate,
   parseAssistVerdict,
-  readVersionedPromptConfig,
-  writeVersionedPromptConfig,
 } from "./assist-verdict.mjs";
 
 export {
@@ -23,8 +21,7 @@ export {
   requireLocateIssue,
 } from "./assist-locate-trace.mjs";
 
-export const ASSIST_HISTORY_PROMPT_KEY = "agent-tuning-assist-history-prompt";
-export const ASSIST_HISTORY_SCHEMA_VERSION = ASSIST_VERDICT_SCHEMA_VERSION;
+const ASSIST_HISTORY_SCHEMA_VERSION = ASSIST_VERDICT_SCHEMA_VERSION;
 
 export const DEFAULT_HISTORY_CRITERIA_TEXT = `1. 依赖：对照问题与预期及本步背景，本步是否需要历史对话 / 记忆 / 任务状态。
 2. 取回：若需要，对照取回侧旁证（取回/检索类调用的返回）核有无漏取、错取、过期；取回对了但没装进输入不算本题问题。
@@ -294,25 +291,4 @@ export function applyHistoryAssistToForm(result) {
     note: result.reason || "",
     applied: true,
   };
-}
-
-export function readHistoryPromptConfig(storage) {
-  return readVersionedPromptConfig(storage, ASSIST_HISTORY_PROMPT_KEY, {
-    system: DEFAULT_HISTORY_SYSTEM,
-    userTemplate: DEFAULT_HISTORY_USER_TEMPLATE,
-    schemaVersion: ASSIST_HISTORY_SCHEMA_VERSION,
-  });
-}
-
-export function writeHistoryPromptConfig(storage, { system, userTemplate }) {
-  writeVersionedPromptConfig(storage, ASSIST_HISTORY_PROMPT_KEY, {
-    system,
-    userTemplate,
-    schemaVersion: ASSIST_HISTORY_SCHEMA_VERSION,
-  });
-}
-
-export function restoreHistoryPromptConfig(storage) {
-  storage.removeItem(ASSIST_HISTORY_PROMPT_KEY);
-  return readHistoryPromptConfig(storage);
 }

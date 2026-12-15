@@ -14,8 +14,6 @@ import {
   buildContextVars,
   fillTemplate,
   parseAssistVerdict,
-  readVersionedPromptConfig,
-  writeVersionedPromptConfig,
 } from "./assist-verdict.mjs";
 
 export {
@@ -24,7 +22,6 @@ export {
   requireLocateIssue,
 } from "./assist-locate-trace.mjs";
 
-export const ASSIST_ASSEMBLY_PROMPT_KEY = "agent-tuning-assist-assembly-prompt";
 export const ASSIST_ASSEMBLY_SCHEMA_VERSION = ASSIST_CHECKS_SCHEMA_VERSION;
 
 export const DEFAULT_ASSEMBLY_CRITERIA_TEXT = `1. 齐全：常见装配块（系统提示词、任务、Skill/工具说明等）是否已装入；有书面规范时再按规范必选块核对。
@@ -181,8 +178,18 @@ export function summarizeAssemblyMaterials(breakdown = {}, { structure = null } 
           filled: Array.isArray(breakdown.tools) && breakdown.tools.some((item) => item && !item.empty),
         },
       ];
+  // 装配结构只留结构信号（角色/分组/顺序/每条长度）：全文已在下方四块材料各就各位，
+  // 此处不再重复整段消息文本；未用到的工具不重复带完整 JSON Schema（名字+描述足够核对装配，
+  // 本步用到的工具保留全文 Schema）。均为去重复，不是截断——四块材料里的文本仍是全文。
+  const rawMessages = structure?.actualMessages ?? breakdown.actualMessages ?? [];
+  const actualMessages = rawMessages.map((message) => ({
+    role: asString(message?.role).trim() || "unknown",
+    group: asString(message?.group).trim() || "unknown",
+    sourcePath: asString(message?.sourcePath).trim(),
+    textLength: String(message?.text ?? "").length,
+  }));
   const assembly = {
-    actualMessages: structure?.actualMessages ?? breakdown.actualMessages ?? [],
+    actualMessages,
     summary: asString(structure?.summary).trim() || slots.map((slot) => slot.short).join(" → "),
     slots,
     specPending: structure?.specPending !== false,
@@ -237,7 +244,7 @@ export function summarizeAssemblyMaterials(breakdown = {}, { structure = null } 
           kind: item.kind === "skill" ? "skill" : "tool",
           label: asString(item.label).trim(),
           text: normalizeAssistPreviewText(item.text),
-          ...(item.schema ? {schema:item.schema}:{}),
+          ...(item.schema && item.usedInRound ? {schema:item.schema}:{}),
             ...sourceOrigin(item),
           usedInRound: !!item.usedInRound,
         }))
@@ -358,26 +365,4 @@ export function applyAssemblyAssistToForm(result) {
     note: result.reason || "",
     applied: true,
   };
-}
-
-export function readAssemblyPromptConfig(storage) {
-  return readVersionedPromptConfig(storage, ASSIST_ASSEMBLY_PROMPT_KEY, {
-    system: DEFAULT_ASSEMBLY_SYSTEM,
-    userTemplate: DEFAULT_ASSEMBLY_USER_TEMPLATE,
-    schemaVersion: ASSIST_ASSEMBLY_SCHEMA_VERSION,
-    minStoredVersion: ASSIST_CHECKS_SCHEMA_VERSION,
-  });
-}
-
-export function writeAssemblyPromptConfig(storage, { system, userTemplate }) {
-  writeVersionedPromptConfig(storage, ASSIST_ASSEMBLY_PROMPT_KEY, {
-    system,
-    userTemplate,
-    schemaVersion: ASSIST_ASSEMBLY_SCHEMA_VERSION,
-  });
-}
-
-export function restoreAssemblyPromptConfig(storage) {
-  storage.removeItem(ASSIST_ASSEMBLY_PROMPT_KEY);
-  return readAssemblyPromptConfig(storage);
 }

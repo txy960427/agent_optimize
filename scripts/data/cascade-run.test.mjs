@@ -15,10 +15,12 @@ try {
     applyCascadeVerdict,
     cascadeActiveWork,
     cascadeFindingSource,
+    cascadeMarkRunning,
     cascadePriorReasons,
     cascadeRecordDue,
     cascadeRunKey,
     createCascadeRun,
+    stopCascadeRun,
   } = await server.ssrLoadModule("/src/domain/cascade-run.ts");
 
   test("createCascadeRun 从 D1 主线程开始", () => {
@@ -423,6 +425,34 @@ try {
   test("cascadeRecordDue：stopped 终态带 findings 也生成（与原写入按钮同口径）", () => {
     const stopped = { status: "stopped", findings: [{ id: "f1" }] };
     assert.equal(cascadeRecordDue(stopped, {}), true);
+  });
+
+  test("stopCascadeRun：running 复位 stopped 并剔除判断中步骤；终态原样", () => {
+    let run = createCascadeRun();
+    run = cascadeMarkRunning(run, "main", "D1");
+    run = applyCascadeVerdict(run, { threadId: "main", nodeId: "D1", decision: "yes", reason: "输入没问题" });
+    run = cascadeMarkRunning(run, "main", "H1");
+    assert.equal(run.status, "running");
+    assert.ok(run.steps.some((s) => s.status === "running"));
+
+    const stopped = stopCascadeRun(run);
+    assert.equal(stopped.status, "stopped");
+    assert.equal(stopped.steps.some((s) => s.status === "running"), false);
+    assert.equal(stopped.steps.filter((s) => s.nodeId === "D1").length, 1);
+    // 线程不动：停在哪一问仍可从 currentNodeId 看出
+    assert.equal(stopped.threads.find((t) => t.id === "main")?.currentNodeId, "H1");
+
+    // 已停止且无进行中步骤 → 同引用原样返回
+    assert.equal(stopCascadeRun(stopped), stopped);
+    // done / paused 终态不被改写
+    assert.equal(stopCascadeRun({ ...stopped, status: "done" }).status, "done");
+    assert.equal(stopCascadeRun({ ...stopped, status: "paused" }).status, "paused");
+    // 旧缓存：stopped 但残留「判断中」步骤 → 一并清掉
+    const legacy = {
+      ...stopped,
+      steps: [...stopped.steps, { id: "s-x", threadId: "main", nodeId: "H2", status: "running" }],
+    };
+    assert.equal(stopCascadeRun(legacy).steps.some((s) => s.status === "running"), false);
   });
 } finally {
   await server.close();

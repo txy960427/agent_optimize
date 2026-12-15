@@ -47,7 +47,7 @@ export function practiceState(inv: Investigation): PracticeState {
 }
 // 语义步骤索引：旧 loop.index ↔ 语义树 step（含子运行跳转线索）。
 // 语义树存在时以它为准（步骤隔离/派发下钻）；不存在时回退旧 mapping，行为不变。
-export type ChildSegmentLink = {
+type ChildSegmentLink = {
   name: string;
   kind: "agent" | "workflow";
   containerId: string;
@@ -195,46 +195,7 @@ export function associatedModels(trace: RealTrace, inv: Investigation) {
   // 子 agent 的决策不混入父步骤，通过跳转线索下钻。
   return step.models.map((model) => ({ model, step: inv.loop, own: true }));
 }
-// —— C 跨trace关联线索 ——
-// 同Session的其他运行按时间升序作为对照候选；已加入对照的不再推荐。
-export function contrastCandidates(trace: RealTrace, inv: Investigation) {
-  const chosen = new Set(inv.contrastIds ?? []);
-  return (trace.related ?? [])
-    .filter((r) => r.id !== trace.id && !chosen.has(r.id))
-    .sort((a, b) => (a.startTime ?? "").localeCompare(b.startTime ?? ""));
-}
 // —— SOP 语义规则（A4）——
-// 规则2：定位到的步骤没有决策模型（workflow 流程节点/空 model 容器）时，
-// D1 三判据无对象可评，短路进入 H4（工具/流程执行检查）。
-export type StepTarget =
-  | { kind: "step"; step: ReturnType<typeof stepsFor>[number] }
-  | { kind: "flow-step"; segment: SemanticSegment; step: SemanticFlowStep };
-export function decisionRoute(
-  trace: RealTrace,
-  inv: Investigation,
-  target?: StepTarget,
-): { skipD1: boolean; entry: "D1" | "H4"; reason: string } {
-  if(inv.location?.entry==='H4')return {skipD1:true,entry:'H4',reason:'当前定位位置无已选决策模型，检查本位置的执行与返回记录。'};
-  if (target?.kind === "flow-step") {
-    return {
-      skipD1: true,
-      entry: "H4",
-      reason: `「${target.step.name}」是代码流程节点，无模型决策可评；直接检查工具是否按约定完成执行并返回。`,
-    };
-  }
-  const step =
-    target?.kind === "step"
-      ? target.step
-      : stepsFor(trace, inv).find((s) => s.loop.index === inv.loop);
-  if (step && !step.model) {
-    return {
-      skipD1: true,
-      entry: "H4",
-      reason: "当前步骤没有决策模型记录（流程执行或记录缺失）；无模型输入可评，直接检查工具执行。",
-    };
-  }
-  return { skipD1: false, entry: "D1", reason: "当前步骤有决策模型，按模型输入三判据评估。" };
-}
 // 规则3：H4 工具证据严格限定当前步骤——只取本步骤动作记录（含其包装），
 // 不倒全 trace 工具；workflow 流程步骤取该节点容器及其子记录。
 export function stepToolEvidence(

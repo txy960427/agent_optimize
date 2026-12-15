@@ -56,7 +56,7 @@ export function updateAssistRuntimeStatus(data: {
       mode: data.mode ?? "off",
     });
 }
-export function getAssistRuntime() {
+function getAssistRuntime() {
   return runtime;
 }
 export function useAssistRuntime() {

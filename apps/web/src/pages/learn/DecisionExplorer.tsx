@@ -469,8 +469,6 @@ type DiagramProps = {
   selected?: string[];
   onPick?: (id: string) => void;
   answers?: Record<string, Answer>;
-  /** @deprecated 拆分 Skill/工具侧后不再影响边；保留 props 兼容调用方 */
-  selectionFault?: "skill" | "tool" | "";
   candidate?: string | null;
   /** 已发现的待优化对象 id（叶子角标） */
   findings?: string[];
@@ -487,7 +485,6 @@ export function DecisionDiagram({
   selected = [],
   onPick,
   answers = {},
-  selectionFault = "",
   candidate,
   findings = [],
   inspected,

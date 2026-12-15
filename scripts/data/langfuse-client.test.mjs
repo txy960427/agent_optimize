@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createLangfuseClient, parseIo, normalizeObservation, buildTrace, traceSummary } from '../../services/api/langfuse-client.mjs';
+import { toolNamesOfTrace } from '../../services/api/message-text.mjs';
 
 const options = { baseUrl: 'http://langfuse.test', publicKey: 'pk-lf-test', secretKey: 'sk-lf-test', timeoutMs: 500, retries: 1, retryDelayMs: 1 };
 
@@ -161,16 +162,21 @@ test('没有根记录时退回最早observation，缺失字段不伪造', () => 
   assert.equal(trace.input, undefined);
 });
 
-test('traceSummary与导出摘要同构：截断标记、错误计数、时间倒序键', () => {
+test('traceSummary与导出摘要同构：正文全文保留、错误计数、时间倒序键、工具名链', () => {
   const long = 'x'.repeat(1000);
   const root = normalizeObservation({ ...rootRow, input: { messages: [{ type: 'human', content: long }] }, output: { messages: [{ type: 'ai', content: '短答复' }] } });
-  const trace = buildTrace([root, normalizeObservation(childRow)]);
+  const generation = normalizeObservation({
+    ...childRow,
+    output: '{"role":"assistant","content":"","tool_calls":[{"name":"open_app","args":{"appName":"Viewer"}}]}',
+  });
+  const trace = buildTrace([root, generation]);
   const summary = traceSummary(trace, { loops: [{ id: 'l1' }], unclassifiedIds: [] }, ['anomaly-x']);
   assert.equal(summary.id, 't-1');
   assert.equal(summary.sessionId, 's-1');
-  assert.equal(summary.input.length, 901);
-  assert.equal(summary.inputSummaryTruncated, true);
-  assert.equal(summary.outputSummaryTruncated, false);
+  assert.equal(summary.input, long);
+  assert.equal('inputSummaryTruncated' in summary, false);
+  assert.equal('outputSummaryTruncated' in summary, false);
+  assert.deepEqual(summary.toolNames, ['open_app']);
   assert.equal(summary.observationCount, 2);
   assert.equal(summary.loopCount, 1);
   assert.equal(summary.generationCount, 1);
@@ -179,4 +185,31 @@ test('traceSummary与导出摘要同构：截断标记、错误计数、时间�
   assert.deepEqual(summary.caseIds, ['anomaly-x']);
   assert.deepEqual(summary.sources, ['langfuse']);
   assert.equal(summary.duration, 9.413);
+});
+
+test('toolNamesOfTrace：认内网顶层与导出 messages 两种 tool_calls 形态，按时间排序，TOOL 记录兜底', () => {
+  const base = { traceId: 't-9', parentObservationId: null, isRootObservation: true, sessionId: 's-9', environment: 'default', projectId: 'p-1' };
+  // 内网形态：GENERATION 输出顶层 tool_calls（{name,args}）
+  const liveShape = toolNamesOfTrace({
+    observations: [
+      { ...base, id: 'g-2', type: 'GENERATION', startTime: '2026-12-01T00:00:02Z', output: { role: 'assistant', content: '', tool_calls: [{ name: 'open_app', args: {} }] } },
+      { ...base, id: 'g-1', type: 'GENERATION', startTime: '2026-12-01T00:00:01Z', output: { role: 'assistant', content: '', tool_calls: [{ name: 'read_file', args: {} }] } },
+    ],
+  });
+  assert.deepEqual(liveShape, ['read_file', 'open_app']);
+  // 导出形态：GENERATION 输出 messages[].tool_calls（{function:{name}}）
+  const exportShape = toolNamesOfTrace({
+    observations: [
+      { ...base, id: 'g-3', type: 'GENERATION', startTime: '2026-12-01T00:00:03Z', output: { messages: [{ role: 'assistant', content: '', tool_calls: [{ id: 'c1', function: { name: 'save_config', arguments: '{}' } }] }] } },
+    ],
+  });
+  assert.deepEqual(exportShape, ['save_config']);
+  // 无生成调用时回退 TOOL 记录名
+  const fallback = toolNamesOfTrace({
+    observations: [
+      { ...base, id: 't-1', type: 'TOOL', name: 'mcp__pa__search_patients', startTime: '2026-12-01T00:00:01Z' },
+    ],
+  });
+  assert.deepEqual(fallback, ['mcp__pa__search_patients']);
+  assert.deepEqual(toolNamesOfTrace({ observations: [] }), []);
 });

@@ -3,7 +3,7 @@ import type { SourceReference } from "./assist-sources.mjs";
 export const ASSIST_VERDICT_SCHEMA_VERSION: number;
 export const ASSIST_CHECKS_SCHEMA_VERSION: number;
 
-export type AssistDecision = "yes" | "no" | "unknown" | "na";
+type AssistDecision = "yes" | "no" | "unknown" | "na";
 
 export type AssistCheck = {
   id: string;
@@ -12,7 +12,7 @@ export type AssistCheck = {
   note: string;
 };
 
-export type AssistCheckDef = { id: string; label: string };
+type AssistCheckDef = { id: string; label: string };
 
 export const NODE_CHECKS: Record<"H2" | "H3" | "H4" | "D2", AssistCheckDef[]>;
 
@@ -28,7 +28,7 @@ export type AssistContextProps = {
   cascadePriorJson?: unknown;
 };
 
-export type AssistVerdict = {
+type AssistVerdict = {
   version: number;
   decision: AssistDecision;
   reason: string;
@@ -38,9 +38,9 @@ export type AssistVerdict = {
   references?: SourceReference[];
 };
 
-export type AssistVerdictParseOk = { ok: true; value: AssistVerdict };
-export type AssistVerdictParseFail = { ok: false; error: string };
-export type AssistVerdictParseResult = AssistVerdictParseOk | AssistVerdictParseFail;
+type AssistVerdictParseOk = { ok: true; value: AssistVerdict };
+type AssistVerdictParseFail = { ok: false; error: string };
+type AssistVerdictParseResult = AssistVerdictParseOk | AssistVerdictParseFail;
 
 export function parseAssistVerdict(
   raw: unknown,
@@ -122,17 +122,5 @@ export function fillTemplate(
   template: string,
   vars: Record<string, string | number | null | undefined>,
 ): string;
-
-export function readVersionedPromptConfig(
-  storage: {
-    getItem(key: string): string | null;
-  } | null | undefined,
-  key: string,
-  defaults: { system: string; userTemplate: string; schemaVersion: number; minStoredVersion?: number },
-): { system: string; userTemplate: string; source: "default" | "local" };
-
-export function writeVersionedPromptConfig(
-  storage: { setItem(key: string, value: string): void },
-  key: string,
-  input: { system: string; userTemplate: string; schemaVersion: number },
-): void;
+export function formatSessionNeighborsBrief(sessionNeighborsJson?: unknown): string;
+export function formatTraceStepsBrief(traceStepsJson?: unknown, stepIndex?: string | number, stepCount?: string | number): string;

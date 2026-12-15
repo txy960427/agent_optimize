@@ -14,8 +14,6 @@ import {
   buildContextVars,
   fillTemplate,
   parseAssistVerdict,
-  readVersionedPromptConfig,
-  writeVersionedPromptConfig,
 } from "./assist-verdict.mjs";
 
 export {
@@ -24,7 +22,6 @@ export {
   requireLocateIssue,
 } from "./assist-locate-trace.mjs";
 
-export const ASSIST_DECISION_PROMPT_KEY = "agent-tuning-assist-decision-prompt";
 export const ASSIST_DECISION_SCHEMA_VERSION = ASSIST_CHECKS_SCHEMA_VERSION;
 
 export const DEFAULT_DECISION_CRITERIA_TEXT = `1. 决策：对照问题与预期，本步发言与调用是否选对、说对。
@@ -62,7 +59,7 @@ export const DEFAULT_DECISION_SYSTEM = `你是协助用户核对的助手。用�
 # 材料怎么读
 0. 本步背景（通用只读）：本轮任务与本步输出摘要；「问题与预期」≠ 本轮用户原话
 1. 本步决策：发言 / 调用意图 / 入参 / 对照用的工具结果
-2. 工具目录：「本步用过」只是标记，不代表选对
+2. 工具目录：「本步用过」只是标记，不代表选对；条目只有名字+描述是常态，参数摘要与完整参数 Schema 只随本条 Trace 用到过的工具出现，其余没有不代表缺失
 情境只作位置参考；工具结果只作对照线索。只根据下方材料里真实出现的内容作答。
 
 # 排查步骤
@@ -178,8 +175,14 @@ export function summarizeDecisionMaterials(decisionBreakdown = {}) {
             label,
             text: normalizeAssistPreviewText(item.text),
             ...sourceOrigin(item),
-            paramsNote: paramNote(item.parameters),
-            ...(item.schema ? { schema: item.schema } : {}),
+            // 目录全量保留名字+描述（判断有没有更合适的工具靠它们）；
+            // 参数摘要与完整参数 Schema 只给本条 Trace 用到过的工具（含本步）——核对参数只需对着用过的看。
+            ...((item.usedInRound || item.usedInStep)
+              ? {
+                  paramsNote: paramNote(item.parameters),
+                  ...(item.schema ? { schema: item.schema } : {}),
+                }
+              : {}),
             usedInStep: !!item.usedInStep,
             usedInRound: !!item.usedInRound,
           };
@@ -291,26 +294,4 @@ export function applyDecisionAssistToForm(result) {
     note: result.reason || "",
     applied: true,
   };
-}
-
-export function readDecisionPromptConfig(storage) {
-  return readVersionedPromptConfig(storage, ASSIST_DECISION_PROMPT_KEY, {
-    system: DEFAULT_DECISION_SYSTEM,
-    userTemplate: DEFAULT_DECISION_USER_TEMPLATE,
-    schemaVersion: ASSIST_DECISION_SCHEMA_VERSION,
-    minStoredVersion: ASSIST_CHECKS_SCHEMA_VERSION,
-  });
-}
-
-export function writeDecisionPromptConfig(storage, { system, userTemplate }) {
-  writeVersionedPromptConfig(storage, ASSIST_DECISION_PROMPT_KEY, {
-    system,
-    userTemplate,
-    schemaVersion: ASSIST_DECISION_SCHEMA_VERSION,
-  });
-}
-
-export function restoreDecisionPromptConfig(storage) {
-  storage.removeItem(ASSIST_DECISION_PROMPT_KEY);
-  return readDecisionPromptConfig(storage);
 }

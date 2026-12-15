@@ -9,8 +9,3 @@ export function bindInvestigationStore(fn: Replace) {
     if (replace === fn) replace = null;
   };
 }
-
-export function replaceInvestigations(next: Investigation[]) {
-  if (!replace) throw new Error('当前页面还不能写入排查记录。');
-  replace(next);
-}

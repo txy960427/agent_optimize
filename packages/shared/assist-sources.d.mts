@@ -4,17 +4,17 @@ export type SourceEntry = {
   origin: { traceId?: string; positionKey?: string; path?: string; project?: string; [key: string]: unknown };
   sourceFingerprint: string; contentHash: string; coverage: string;
 };
-export type ResolvedReference = SourceReference & { candidateIndex?: number; status: string; ranges: Array<{start:number;end:number}> };
-export type CitationState = "ready" | "needs_review" | "pending" | "legacy";
+type ResolvedReference = SourceReference & { candidateIndex?: number; status: string; ranges: Array<{start:number;end:number}> };
+type CitationState = "ready" | "needs_review" | "pending" | "legacy";
 export type CitationContext = {
   version: number; requestId: string; snapshotId: string; mode: string; state: CitationState;
   sources: SourceEntry[]; resolutions: ResolvedReference[]; groups: Array<{candidateIndex?:number;state:CitationState}>;
 };
 export type CitationIndex = Omit<CitationContext,"sources"> & { sources: Array<Omit<SourceEntry,"text">> };
-export type SourceBundle = CitationContext & { nodeId:string; materials:Record<string,unknown>; issueBrief:string; criteriaText?:string };
-export const CITATION_VERSION: number;
-export const REFERENCE_MODES: string[];
-export function sourceText(value:unknown):string;
+type SourceBundle = CitationContext & { nodeId:string; materials:Record<string,unknown>; issueBrief:string; criteriaText?:string };
+const CITATION_VERSION: number;
+const REFERENCE_MODES: string[];
+function sourceText(value:unknown):string;
 export function sourceOrigin(item:unknown):Record<string,string>;
 export function callFieldOrigins(item:unknown):Record<string,string>;
 export function prepareSourceBundle(input?:Record<string,unknown>):SourceBundle;

@@ -15,8 +15,6 @@ import {
   buildContextVars,
   fillTemplate,
   parseAssistVerdict,
-  readVersionedPromptConfig,
-  writeVersionedPromptConfig,
 } from "./assist-verdict.mjs";
 import { summarizeDecisionMaterials } from "./assist-decision.mjs";
 
@@ -26,8 +24,7 @@ export {
   requireLocateIssue,
 } from "./assist-locate-trace.mjs";
 
-export const ASSIST_HARNESS_SPACE_PROMPT_KEY = "agent-tuning-assist-harness-space-prompt";
-export const ASSIST_HARNESS_SPACE_SCHEMA_VERSION = ASSIST_VERDICT_SCHEMA_VERSION;
+const ASSIST_HARNESS_SPACE_SCHEMA_VERSION = ASSIST_VERDICT_SCHEMA_VERSION;
 
 /** 次优化对象只落在 harness 侧四对象之一 */
 export const HARNESS_SPACE_OBJECTS = ["prompt", "skill", "tool", "memory"];
@@ -75,8 +72,8 @@ export const DEFAULT_HARNESS_SPACE_SYSTEM = `你是协助用户核对的助手�
 # 材料怎么读
 0. 本步背景（通用只读）：本轮任务与本步输出摘要；「问题与预期」≠ 本轮用户原话
 1. 本步决策：模型这次怎么错的（发言/调用/入参）
-2. 输入预览：任务/系统提示词/工具说明的裁剪预览（找可改的文本点）
-3. 工具目录：「本步用过」只是标记，不代表选对
+2. 输入预览：任务/系统提示词的裁剪预览（找可改的文本点）；工具/Skill 说明全文在下方工具目录，不在此重复
+3. 工具目录：「本步用过」只是标记，不代表选对；条目只有名字+描述是常态，参数摘要与完整参数 Schema 只随本条 Trace 用到过的工具出现，其余没有不代表缺失
 情境只作位置参考。只根据下方材料里真实出现的内容作答。
 
 # 排查步骤
@@ -167,9 +164,10 @@ export function summarizeHarnessSpaceMaterials({
     rules: (Array.isArray(inputBreakdown?.rules) ? inputBreakdown.rules : [])
       .filter((item) => item && !item.empty)
       .map((item) => ({ text: normalizeAssistPreviewText(item.text) })),
-    tools: (Array.isArray(inputBreakdown?.tools) ? inputBreakdown.tools : [])
-      .filter((item) => item && !item.empty)
-      .map((item) => ({ text: normalizeAssistPreviewText(item.text) })),
+    // 工具/Skill 说明全文就在下方目录（同源同文），输入预览只留条数，不重复带描述。
+    toolCount: Array.isArray(inputBreakdown?.tools)
+      ? inputBreakdown.tools.filter((item) => item && !item.empty).length
+      : 0,
     priorSteps: Array.isArray(inputBreakdown?.priorSteps)
       ? inputBreakdown.priorSteps.length
       : 0,
@@ -303,24 +301,3 @@ export function applyHarnessSpaceAssistToForm(result) {
   };
 }
 
-export function readHarnessSpacePromptConfig(storage) {
-  return readVersionedPromptConfig(storage, ASSIST_HARNESS_SPACE_PROMPT_KEY, {
-    system: DEFAULT_HARNESS_SPACE_SYSTEM,
-    userTemplate: DEFAULT_HARNESS_SPACE_USER_TEMPLATE,
-    schemaVersion: ASSIST_HARNESS_SPACE_SCHEMA_VERSION,
-    minStoredVersion: ASSIST_VERDICT_SCHEMA_VERSION,
-  });
-}
-
-export function writeHarnessSpacePromptConfig(storage, { system, userTemplate }) {
-  writeVersionedPromptConfig(storage, ASSIST_HARNESS_SPACE_PROMPT_KEY, {
-    system,
-    userTemplate,
-    schemaVersion: ASSIST_HARNESS_SPACE_SCHEMA_VERSION,
-  });
-}
-
-export function restoreHarnessSpacePromptConfig(storage) {
-  storage.removeItem(ASSIST_HARNESS_SPACE_PROMPT_KEY);
-  return readHarnessSpacePromptConfig(storage);
-}

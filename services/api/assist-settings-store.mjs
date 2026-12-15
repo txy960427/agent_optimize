@@ -7,7 +7,7 @@ import {
   assistValueFingerprint,
 } from "@agent-optimize/shared/assist-settings.mjs";
 
-export const defaultAssistSettingsPath = fileURLToPath(
+const defaultAssistSettingsPath = fileURLToPath(
   new URL("../../data/assist-settings/config.json", import.meta.url),
 );
 export function createAssistSettingsStore({

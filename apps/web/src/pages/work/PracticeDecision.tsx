@@ -5,17 +5,9 @@ import { useCitationArchive } from "../../components/useCitationArchive";
 import { useEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import { ArrowLeft, ArrowRight, Quote } from "lucide-react";
-import { AssemblyAssist } from "./AssemblyAssist";
-import { DecisionAssist } from "./DecisionAssist";
-import { EnvironmentAssist } from "./EnvironmentAssist";
-import { GateAssist } from "./GateAssist";
-import { HarnessSpaceAssist } from "./HarnessSpaceAssist";
-import { ExecutionAssist } from "./ExecutionAssist";
-import { HistoryActionAssist } from "./HistoryActionAssist";
-import { HistoryAssist } from "./HistoryAssist";
-import { ToolRuntimeAssist } from "./ToolRuntimeAssist";
+import { AssistJudgePanel } from "./AssistJudgePanel";
+import { assistJudgeSpecs, type AssistJudgeDeps } from "./assist-judge-specs";
 import { LlmCascadeDesk } from "./LlmCascadeDesk";
-import { SelectionAssist } from "./SelectionAssist";
 import { SettleRecordModal } from "./SettleRecordModal";
 import { fixRouteForCandidate } from "../../domain/fix-route";
 import { loadDebugHealth } from "../../api/debugConsole";
@@ -89,11 +81,6 @@ const gateLabels: Record<string, string> = {
   no: "否",
   unknown: "证据不足",
 };
-const gateChoiceLabels: Record<string, string> = {
-  yes: "是",
-  no: "否",
-  unknown: "证据不足",
-};
 
 function verdictsFromGate(gate: Verdict): Investigation["verdicts"] {
   if (gate === "yes") return { complete: "yes", precise: "yes", consistent: "yes" };
@@ -102,6 +89,17 @@ function verdictsFromGate(gate: Verdict): Investigation["verdicts"] {
   return { complete: "", precise: "", consistent: "" };
 }
 const decisionIds = new Set(["D1", ...decisionNodes.map((node) => node.id)]);
+/** 实操台辅助判断接线行：slot 区分渲染位（根题/节点题），visible 决定是否渲染；落库通道按规格三选一。 */
+type AssistJudgeRow = {
+  slot: "root" | "node";
+  nodeId: keyof typeof assistJudgeSpecs;
+  visible: boolean;
+  onApplyGate?: (next: { gateDraft: string; gateNote: string }) => void;
+  onApplyDraft?: (next: { draft: string; note: string }) => void;
+  onApplySecondary?: (next: {
+    secondary: { object: string; note: string } | null;
+  }) => void;
+};
 
 function ContrastStrip({ contrast }: { contrast: DeskContrast }) {
   return (
@@ -1465,20 +1463,17 @@ export function PracticeDecision({
   trace,
   inv,
   update,
-  go: _go,
   notify,
   autoSettleOpen = false,
 }: {
   trace: RealTrace;
   inv: Investigation;
   update: (p: Partial<Investigation>) => void;
-  go: (p: string) => void;
   notify: (s: string) => void;
   /** 从 /findings 进入时自动打开排查记录弹窗 */
   autoSettleOpen?: boolean;
 }) {
   const [locatedSource, setLocatedSource] = useState<SourceEntry | null>(null);
-  void _go;
   const practice = practiceState(inv),
     submitted = practice.rootSubmitted ?? inv.stage >= 3;
   const gateDraft: Verdict =
@@ -1679,6 +1674,20 @@ export function PracticeDecision({
   };
   const skillSelectionBreakdown = deskSkillSelectionBreakdown(selectionSource);
   const stepOutput = deskStepOutput(evidenceSource.output);
+  // 10 个辅助面板共用的一次性材料入参（各面板规格按需取用）
+  const assistJudgeDeps: AssistJudgeDeps = {
+    inputBreakdown,
+    stepOutput,
+    stepResults: evidenceSource.tools,
+    historyBreakdown,
+    historyActionBreakdown,
+    skillSelectionBreakdown,
+    decisionBreakdown,
+    executionBreakdown,
+    toolRuntimeBreakdown,
+    environmentRecords: evidenceSource.environment,
+    assemblyStructure,
+  };
   const showPendingSettlement =
     settlement.kind === "pending" &&
     (inspected === settlement.stoppedNodeId || !decisionIds.has(inspected));
@@ -1831,6 +1840,83 @@ export function PracticeDecision({
     ),
     cascadePriorJson: surface.trail.filter(item=>item.answer&&item.id!==surface.nodeId).map(item=>({nodeId:item.id,label:item.title,decision:item.answer,reason:item.id==="D1"?(inv.practice?.gateNote??""):(inv.decisionNotes[item.id]??"")})),
   };
+  /** 草稿型落库通道工厂：8 个节点只差 drafts/draftNotes 的字段键。 */
+  const applyDraftTo =
+    (id: "H1" | "H1A" | "H2" | "H3" | "H4" | "H4E" | "E1" | "D2") =>
+    ({ draft: nextDraft, note: nextNote }: { draft: string; note: string }) => {
+      update({
+        practice: {
+          ...practice,
+          drafts: { ...practice.drafts, [id]: nextDraft as Answer },
+          draftNotes: { ...practice.draftNotes, [id]: nextNote },
+        },
+      });
+      setError("");
+    };
+  /** 辅助判断接线表：10 个在用节点的可见条件与落库通道收在这一处，渲染只走 renderAssistJudgeRow。 */
+  const assistJudgeRows: AssistJudgeRow[] = [
+    {
+      slot: "root",
+      nodeId: "D1",
+      visible: isRoot,
+      onApplyGate: ({ gateDraft: nextGate, gateNote: nextNote }) => {
+        update({
+          practice: {
+            ...practice,
+            gateDraft: (nextGate === "na" ? "unknown" : nextGate) as Verdict,
+            gateHint: "",
+            gateNote: nextNote,
+          },
+        });
+        setError("");
+      },
+    },
+    { slot: "node", nodeId: "H3", visible: inspected === "H3", onApplyDraft: applyDraftTo("H3") },
+    { slot: "node", nodeId: "D2", visible: inspected === "D2", onApplyDraft: applyDraftTo("D2") },
+    {
+      slot: "node",
+      nodeId: "D2S",
+      visible: inspected === "D2" && draft === "no",
+      onApplySecondary: ({ secondary }) => {
+        update({
+          secondary: secondary
+            ? {
+                object: secondary.object as NonNullable<Investigation["secondary"]>["object"],
+                note: secondary.note,
+              }
+            : undefined,
+        });
+      },
+    },
+    { slot: "node", nodeId: "H2", visible: inspected === "H2", onApplyDraft: applyDraftTo("H2") },
+    { slot: "node", nodeId: "H4", visible: inspected === "H4", onApplyDraft: applyDraftTo("H4") },
+    { slot: "node", nodeId: "H1", visible: inspected === "H1", onApplyDraft: applyDraftTo("H1") },
+    { slot: "node", nodeId: "H1A", visible: inspected === "H1A", onApplyDraft: applyDraftTo("H1A") },
+    { slot: "node", nodeId: "H4E", visible: inspected === "H4E", onApplyDraft: applyDraftTo("H4E") },
+    { slot: "node", nodeId: "E1", visible: inspected === "E1", onApplyDraft: applyDraftTo("E1") },
+  ];
+  function renderAssistJudgeRow(row: AssistJudgeRow) {
+    return (
+      <AssistJudgePanel
+        key={row.nodeId}
+        spec={assistJudgeSpecs[row.nodeId]}
+        enabled={editable}
+        issueBrief={brief}
+        sessionId={trace.sessionId}
+        traceId={trace.id}
+        stepLabel={stepLabel}
+        stepKey={assistStepKey}
+        stepIndex={inv.loop}
+        stepCount={trace.loopCount || trace.generationCount || ""}
+        observationName={modelLabel}
+        {...assistContext}
+        deps={assistJudgeDeps}
+        onApplyGate={row.onApplyGate}
+        onApplyDraft={row.onApplyDraft}
+        onApplySecondary={row.onApplySecondary}
+      />
+    );
+  }
   const titleText = isRoot
     ? "本步模型输入是否齐全、精准、一致？"
     : outcome
@@ -2184,32 +2270,9 @@ export function PracticeDecision({
                     </ol>
                   </div>
                   <div className="pt-judge-choice-row">
-                    <GateAssist
-                      enabled={editable}
-                      issueBrief={brief}
-                      sessionId={trace.sessionId}
-                      traceId={trace.id}
-                      stepLabel={stepLabel}
-                      stepKey={assistStepKey}
-                      stepIndex={inv.loop}
-                      stepCount={trace.loopCount || trace.generationCount || ""}
-                      observationName={modelLabel}
-                      {...assistContext}
-                      breakdown={inputBreakdown}
-                      stepOutput={stepOutput}
-                      stepResults={evidenceSource.tools}
-                      onApply={({ gateDraft: nextGate, gateNote: nextNote }) => {
-                        update({
-                          practice: {
-                            ...practice,
-                            gateDraft: nextGate === "na" ? "unknown" : nextGate,
-                            gateHint: "",
-                            gateNote: nextNote,
-                          },
-                        });
-                        setError("");
-                      }}
-                    />
+                    {assistJudgeRows
+                      .filter((row) => row.slot === "root" && row.visible)
+                      .map(renderAssistJudgeRow)}
                     <div role="radiogroup" aria-label="总问" className="pt-gate-choices">
                       {(["yes", "no", "unknown"] as Verdict[]).map((value) => (
                         <label key={value} className={gateDraft === value ? "chosen" : ""}>
@@ -2229,7 +2292,7 @@ export function PracticeDecision({
                               setError("");
                             }}
                           />
-                          {gateChoiceLabels[value]}
+                          {gateLabels[value]}
                         </label>
                       ))}
                     </div>
@@ -2275,265 +2338,9 @@ export function PracticeDecision({
                     </div>
                   ) : null}
                   <div className="pt-judge-choice-row">
-                    {inspected === "H3" ? (
-                      <SelectionAssist
-                        enabled={editable}
-                        issueBrief={brief}
-                        sessionId={trace.sessionId}
-                        traceId={trace.id}
-                        stepLabel={stepLabel}
-                        stepKey={assistStepKey}
-                        stepIndex={inv.loop}
-                        stepCount={trace.loopCount || trace.generationCount || ""}
-                        observationName={modelLabel}
-                        {...assistContext}
-                        selectionBreakdown={skillSelectionBreakdown}
-                        inputBreakdown={inputBreakdown}
-                        stepOutput={stepOutput}
-                        onApply={({ draft: nextDraft, note: nextNote }) => {
-                          update({
-                            practice: {
-                              ...practice,
-                              drafts: { ...practice.drafts, H3: nextDraft },
-                              draftNotes: { ...practice.draftNotes, H3: nextNote },
-                            },
-                          });
-                          setError("");
-                        }}
-                      />
-                    ) : null}
-                    {inspected === "D2" ? (
-                      <DecisionAssist
-                        enabled={editable}
-                        issueBrief={brief}
-                        sessionId={trace.sessionId}
-                        traceId={trace.id}
-                        stepLabel={stepLabel}
-                        stepKey={assistStepKey}
-                        stepIndex={inv.loop}
-                        stepCount={trace.loopCount || trace.generationCount || ""}
-                        observationName={modelLabel}
-                        {...assistContext}
-                        decisionBreakdown={decisionBreakdown}
-                        inputBreakdown={inputBreakdown}
-                        stepOutput={stepOutput}
-                        onApply={({ draft: nextDraft, note: nextNote }) => {
-                          update({
-                            practice: {
-                              ...practice,
-                              drafts: { ...practice.drafts, D2: nextDraft },
-                              draftNotes: { ...practice.draftNotes, D2: nextNote },
-                            },
-                          });
-                          setError("");
-                        }}
-                      />
-                    ) : null}
-                    {inspected === "D2" && draft === "no" ? (
-                      <HarnessSpaceAssist
-                        enabled={editable}
-                        issueBrief={brief}
-                        sessionId={trace.sessionId}
-                        traceId={trace.id}
-                        stepLabel={stepLabel}
-                        stepKey={assistStepKey}
-                        stepIndex={inv.loop}
-                        stepCount={trace.loopCount || trace.generationCount || ""}
-                        observationName={modelLabel}
-                        {...assistContext}
-                        decisionBreakdown={decisionBreakdown}
-                        inputBreakdown={inputBreakdown}
-                        stepOutput={stepOutput}
-                        onApply={({ secondary }) => {
-                          update({
-                            secondary: secondary
-                              ? { object: secondary.object, note: secondary.note }
-                              : undefined,
-                          });
-                        }}
-                      />
-                    ) : null}
-                    {inspected === "H2" ? (
-                      <AssemblyAssist
-                        enabled={editable}
-                        issueBrief={brief}
-                        sessionId={trace.sessionId}
-                        traceId={trace.id}
-                        stepLabel={stepLabel}
-                        stepKey={assistStepKey}
-                        stepIndex={inv.loop}
-                        stepCount={trace.loopCount || trace.generationCount || ""}
-                        observationName={modelLabel}
-                        {...assistContext}
-                        breakdown={inputBreakdown}
-                        structure={assemblyStructure}
-                        stepOutput={stepOutput}
-                        onApply={({ draft: nextDraft, note: nextNote }) => {
-                          update({
-                            practice: {
-                              ...practice,
-                              drafts: {
-                                ...practice.drafts,
-                                H2: nextDraft as Answer,
-                              },
-                              draftNotes: { ...practice.draftNotes, H2: nextNote },
-                            },
-                          });
-                          setError("");
-                        }}
-                      />
-                    ) : null}
-                    {inspected === "H4" ? (
-                      <ExecutionAssist
-                        enabled={editable}
-                        issueBrief={brief}
-                        sessionId={trace.sessionId}
-                        traceId={trace.id}
-                        stepLabel={stepLabel}
-                        stepKey={assistStepKey}
-                        stepIndex={inv.loop}
-                        stepCount={trace.loopCount || trace.generationCount || ""}
-                        observationName={modelLabel}
-                        {...assistContext}
-                        executionBreakdown={executionBreakdown}
-                        inputBreakdown={inputBreakdown}
-                        stepOutput={stepOutput}
-                        onApply={({ draft: nextDraft, note: nextNote }) => {
-                          update({
-                            practice: {
-                              ...practice,
-                              drafts: {
-                                ...practice.drafts,
-                                H4: nextDraft as Answer,
-                              },
-                              draftNotes: { ...practice.draftNotes, H4: nextNote },
-                            },
-                          });
-                          setError("");
-                        }}
-                      />
-                    ) : null}
-                    {inspected === "H1" ? (
-                      <HistoryAssist
-                        enabled={editable}
-                        issueBrief={brief}
-                        sessionId={trace.sessionId}
-                        traceId={trace.id}
-                        stepLabel={stepLabel}
-                        stepKey={assistStepKey}
-                        stepIndex={inv.loop}
-                        stepCount={trace.loopCount || trace.generationCount || ""}
-                        observationName={modelLabel}
-                        {...assistContext}
-                        historyBreakdown={historyBreakdown}
-                        historyActionBreakdown={historyActionBreakdown}
-                        inputBreakdown={inputBreakdown}
-                        stepOutput={stepOutput}
-                        onApply={({ draft: nextDraft, note: nextNote }) => {
-                          update({
-                            practice: {
-                              ...practice,
-                              drafts: {
-                                ...practice.drafts,
-                                H1: nextDraft as Answer,
-                              },
-                              draftNotes: { ...practice.draftNotes, H1: nextNote },
-                            },
-                          });
-                          setError("");
-                        }}
-                      />
-                    ) : null}
-                    {inspected === "H1A" ? (
-                      <HistoryActionAssist
-                        enabled={editable}
-                        issueBrief={brief}
-                        sessionId={trace.sessionId}
-                        traceId={trace.id}
-                        stepLabel={stepLabel}
-                        stepKey={assistStepKey}
-                        stepIndex={inv.loop}
-                        stepCount={trace.loopCount || trace.generationCount || ""}
-                        observationName={modelLabel}
-                        {...assistContext}
-                        historyActionBreakdown={historyActionBreakdown}
-                        inputBreakdown={inputBreakdown}
-                        stepOutput={stepOutput}
-                        onApply={({ draft: nextDraft, note: nextNote }) => {
-                          update({
-                            practice: {
-                              ...practice,
-                              drafts: {
-                                ...practice.drafts,
-                                H1A: nextDraft as Answer,
-                              },
-                              draftNotes: { ...practice.draftNotes, H1A: nextNote },
-                            },
-                          });
-                          setError("");
-                        }}
-                      />
-                    ) : null}
-                    {inspected === "H4E" ? (
-                      <ToolRuntimeAssist
-                        enabled={editable}
-                        issueBrief={brief}
-                        sessionId={trace.sessionId}
-                        traceId={trace.id}
-                        stepLabel={stepLabel}
-                        stepKey={assistStepKey}
-                        stepIndex={inv.loop}
-                        stepCount={trace.loopCount || trace.generationCount || ""}
-                        observationName={modelLabel}
-                        {...assistContext}
-                        toolRuntimeBreakdown={toolRuntimeBreakdown}
-                        inputBreakdown={inputBreakdown}
-                        stepOutput={stepOutput}
-                        onApply={({ draft: nextDraft, note: nextNote }) => {
-                          update({
-                            practice: {
-                              ...practice,
-                              drafts: {
-                                ...practice.drafts,
-                                H4E: nextDraft as Answer,
-                              },
-                              draftNotes: { ...practice.draftNotes, H4E: nextNote },
-                            },
-                          });
-                          setError("");
-                        }}
-                      />
-                    ) : null}
-                    {inspected === "E1" ? (
-                      <EnvironmentAssist
-                        enabled={editable}
-                        issueBrief={brief}
-                        sessionId={trace.sessionId}
-                        traceId={trace.id}
-                        stepLabel={stepLabel}
-                        stepKey={assistStepKey}
-                        stepIndex={inv.loop}
-                        stepCount={trace.loopCount || trace.generationCount || ""}
-                        observationName={modelLabel}
-                        {...assistContext}
-                        environmentRecords={evidenceSource.environment}
-                        inputBreakdown={inputBreakdown}
-                        stepOutput={stepOutput}
-                        onApply={({ draft: nextDraft, note: nextNote }) => {
-                          update({
-                            practice: {
-                              ...practice,
-                              drafts: {
-                                ...practice.drafts,
-                                E1: nextDraft as Answer,
-                              },
-                              draftNotes: { ...practice.draftNotes, E1: nextNote },
-                            },
-                          });
-                          setError("");
-                        }}
-                      />
-                    ) : null}
+                    {assistJudgeRows
+                      .filter((row) => row.slot === "node" && row.visible)
+                      .map(renderAssistJudgeRow)}
                     <div role="radiogroup" aria-label="节点判断">
                       {(["yes", "no", ...(node?.na ? ["na"] : []), "unknown"] as Answer[]).map((answer) => (
                         <label key={answer} className={draft === answer ? "chosen" : ""}>

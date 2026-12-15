@@ -9,6 +9,13 @@ playwright-report/
 .vite/
 *.tsbuildinfo
 
+# 代码审查/测量工具产物（jscpd 报告、删前删后基线快照）
+scripts/jscpd-report/
+scripts/audit-baseline/
+
+# 调试临时配置转储
+.tmp-cfg*.json
+
 data/*
 !data/README.md
 

@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import * as service from "../../services/api/assist-locate.mjs";
 import { loadConfig } from "../../services/api/config.mjs";
-import { readNodePromptOverride } from "@agent-optimize/shared/assist-node-prompt.mjs";
 
 const config = loadConfig({
   DATA_SOURCE: "export", ASSIST_LLM_MODE: "mock", ASSIST_LLM_MODEL: "contract-test",
@@ -73,35 +72,6 @@ for (const [nodeId, name, file] of nodes) {
       assert.match(captured.user, /## 本步背景（通用只读）/);
       assert.match(captured.system, /本步背景（通用只读）/);
     }
-  });
-
-  test(`${nodeId} 单点配置可供级联读取，且覆盖实际 system/user`, async () => {
-    const storage = {
-      values: new Map(),
-      getItem(key) { return this.values.get(key) ?? null; },
-      setItem(key, value) { this.values.set(key, value); },
-      removeItem(key) { this.values.delete(key); },
-    };
-    assert.equal(readNodePromptOverride(storage, nodeId), undefined);
-    mod[`write${name}PromptConfig`](storage, {
-      system: `${nodeId} 自定义 SOP`,
-      userTemplate: "{{issueBrief}}\n{{traceStepsJson}}\n{{sessionNeighborsJson}}\n{{cascadePriorJson}}",
-    });
-    const override = readNodePromptOverride(storage, nodeId);
-    assert.equal(override.system, `${nodeId} 自定义 SOP`);
-    await judge({
-      config, ...context, materials: {}, ...override,
-      chat: async (_config, prompt) => {
-        assert.ok(prompt.system.startsWith(override.system));
-        assert.match(prompt.system, /# 来源引用说明/);
-        assert.ok(prompt.user.includes(context.issueBrief));
-        assert.match(prompt.user, /同 Session|trace-before/);
-        assert.ok(prompt.user.includes("缺少必要约束"));
-        return { mock: false, text: JSON.stringify({ decision: "unknown", reason: "需补充材料" }) };
-      },
-    });
-    mod[`restore${name}PromptConfig`](storage);
-    assert.equal(readNodePromptOverride(storage, nodeId), undefined);
   });
 
   test(`${nodeId} 追问不灌表单；拆掉「不适用」后各节点均不再接受 na`, () => {

@@ -34,7 +34,7 @@ export function callArgs(call) {
   }
 }
 
-export function isToolDefinition(message) {
+function isToolDefinition(message) {
   if (callIdOf(message)) return false;
   const content = messageContent(message);
   return Boolean(

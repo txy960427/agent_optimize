@@ -2,9 +2,9 @@
 // 可修 = Harness 层载体（prompt/skill/tool 描述），给「开始进行 debug」入口；
 // 不可修 = 超出 DEBUG 责任边界，不给死入口（模型/记忆/环境/架构）。
 
-export type FixKind = 'prompt' | 'skill' | 'tool';
+type FixKind = 'prompt' | 'skill' | 'tool';
 
-export interface FixRoute {
+interface FixRoute {
   /** 归一后的候选 id（无 @ 前缀），与 deriveDecision().candidate 一致。 */
   candidateId: string;
   /** 是否给「在 DEBUG 中修复」入口。 */

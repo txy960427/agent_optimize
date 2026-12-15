@@ -1,21 +1,20 @@
-export type PhaseNumber = 1 | 2 | 3 | 4 | 5 | 6;
+type PhaseNumber = 1 | 2 | 3 | 4 | 5 | 6;
 export type Verdict = '' | 'yes' | 'no' | 'unknown';
 export type Answer = Exclude<Verdict, ''> | 'na';
 export type Criterion = 'complete' | 'precise' | 'consistent';
-export type Message = { role: string; content: string };
-export interface ObjectDef { id: string; name: string; definition: string; purpose: string; course: string; group?: boolean }
+interface ObjectDef { id: string; name: string; definition: string; purpose: string; course: string; group?: boolean }
 export const objects: ObjectDef[] = [
   {id:'system', name:'智能体系统', definition:'由模型、组织与执行机制及运行环境共同构成的任务系统。', purpose:'把用户请求转化为可执行的任务，并根据执行反馈完成交付。',course:'runtime',group:true},
   {id:'model',name:'模型',definition:'根据实际收到的上下文，生成判断、回答或动作建议的模型。',purpose:'理解任务、选择下一步，并组织输出。',course:'model',group:true},
   {id:'selection',name:'选型与替换',definition:'在统一任务和约束下比较候选模型。',purpose:'找到基础能力、响应速度和部署成本合适的模型。',course:'model'},
   {id:'training',name:'训练与能力提升',definition:'通过训练调整模型参数，适配任务能力或业务判断习惯。',purpose:'在基础能力已确认的前提下，改善特定任务表现。',course:'model'},
   {id:'quantization',name:'量化压缩',definition:'通过降低数值精度或压缩模型降低推理资源需求。',purpose:'在可接受的效果范围内改善速度、内存和部署成本。',course:'model'},
-  {id:'harness',name:'Harness',definition:'围绕模型组织信息、调度动作并管理任务状态的机制。',purpose:'准备输入、校验和执行动作，把结果反馈给后续调用。',course:'context',group:true},
-  {id:'prompt',name:'Prompt',definition:'为当前任务提供的角色、规则、约束和指令。',purpose:'让模型清楚任务要求及行为边界。',course:'context'},
-  {id:'skill',name:'Skill',definition:'具有适用条件、操作步骤和所需资源的任务说明。',purpose:'把业务流程组织成可以选择和执行的工作方法。',course:'decisions'},
-  {id:'tool',name:'工具',definition:'供智能体调用的接口、函数或执行能力。',purpose:'查询信息、执行操作，并返回可核对的结果或错误。',course:'locate'},
-  {id:'memory',name:'记忆',definition:'管理可在后续交互中使用的信息的机制。',purpose:'保存和取回任务历史、关键信息或偏好，为后续任务提供所需信息。',course:'context'},
-  {id:'architecture',name:'架构设计',definition:'组件之间的信息组织、状态传递和执行控制方式。',purpose:'协调上下文组装、任务编排、重试与结束条件。',course:'runtime'},
+  {id:'harness',name:'Harness',definition:'围绕模型组织信息、调度动作并管理任务状态的机制。',purpose:'准备输入、校验和执行动作，把结果反馈给后续调用。',course:'harness-overview',group:true},
+  {id:'prompt',name:'Prompt',definition:'为当前任务提供的角色、规则、约束和指令。',purpose:'让模型清楚任务要求及行为边界。',course:'harness-context'},
+  {id:'skill',name:'Skill',definition:'具有适用条件、操作步骤和所需资源的任务说明。',purpose:'把业务流程组织成可以选择和执行的工作方法。',course:'harness-tools'},
+  {id:'tool',name:'工具',definition:'供智能体调用的接口、函数或执行能力。',purpose:'查询信息、执行操作，并返回可核对的结果或错误。',course:'harness-tools'},
+  {id:'memory',name:'记忆',definition:'管理可在后续交互中使用的信息的机制。',purpose:'保存和取回任务历史、关键信息或偏好，为后续任务提供所需信息。',course:'harness-context'},
+  {id:'architecture',name:'架构设计',definition:'组件之间的信息组织、状态传递和执行控制方式。',purpose:'协调上下文组装、任务编排、重试与结束条件。',course:'harness-overview'},
   {id:'environment',name:'运行环境与安全监测',definition:'任务执行所依赖的资源、环境和监测机制。',purpose:'提供执行条件，观察异常，并在需要时预警或拦截。',course:'decisions',group:true},
   {id:'sandbox',name:'仿真与沙箱',definition:'可控制条件的运行与验证环境。',purpose:'隔离影响、复现行为，检验资源与配置。',course:'verify'},
   {id:'monitoring',name:'运行状态观测',definition:'对执行过程、资源和异常状态的记录与展示。',purpose:'让过程可见、异常可追溯。',course:'runtime'},
@@ -26,16 +25,14 @@ export const objects: ObjectDef[] = [
   {id:'evaluation',name:'测评与数据飞轮',definition:'在明确任务、指标和环境条件下，验证整套智能体系统效果并积累反馈数据的体系。',purpose:'比较具体改动对完整任务的影响，回流样本与判据，为下一轮归因和优化提供依据。',course:'evaluation'},
 ];
 export const objectById = (id: string) => objects.find(o=>o.id===id) ?? objects[0];
-export const phaseNames: Record<PhaseNumber,string> = {1:'请求接收与任务状态读取',2:'上下文准备与组装',3:'模型调用与返回',4:'动作校验、调度与执行',5:'结果处理与状态更新',6:'输出处理与交付'};
-export const numerals: Record<PhaseNumber,string> = {1:'①',2:'②',3:'③',4:'④',5:'⑤',6:'⑥'};
 
 // Source observations stay unchanged; loops and phase assignments are a separate reading map.
 export interface Observation { id:string; traceId:string; parentObservationId:string|null; type:string; name:string; startTime:string; endTime:string|null; level:string; input:unknown; output:unknown; model?:string; statusMessage?:string|null; metadata:Record<string,unknown>; [key:string]:unknown }
 export interface Loop {id:string;index:number;title:string;summary:string;phaseRecords:Partial<Record<PhaseNumber,string[]>>;anchorId?:string;owner?:string;modelIds?:string[];startTime?:string;endTime?:string|null}
 
-export interface DecisionNode {id:string;title:string;description:string;yes:string;no:string;na?:string}
+interface DecisionNode {id:string;title:string;description:string;yes:string;no:string;na?:string}
 /** 总问 D1：不在 decisionNodes 循环里，但图与台子共用此标题。 */
-export const gateQuestionTitle = '本步模型输入是否齐全、精准、一致？';
+const gateQuestionTitle = '本步模型输入是否齐全、精准、一致？';
 export const decisionNodes:DecisionNode[]=[
  {id:'H1',title:'历史相关信息是否正确取回？',description:'本步依赖的历史对话、记忆/检索与任务相关状态，取回侧是否取对：漏取、错取、过期都算否。只判取回不判装入——取回对了但没进输入属装配问题，本题仍算通过，留给下一题。不依赖历史且材料为空也算通过。否 → 下一题核是否已发起取回。',yes:'H2',no:'H1A'},
  {id:'H1A',title:'本步是否已发起历史取回？',description:'上游已判定依赖历史但结果不对/缺失。本题只核有没有发起取回类调用：已发起 → 记忆；未见发起 → 模型判断。不再重判要不要历史。',yes:'@memory',no:'D2'},
@@ -52,7 +49,7 @@ export const decisionBranches: Pick<DecisionNode, 'id' | 'yes' | 'no' | 'na'>[] 
 ];
 
 /** 旁挂节点：不在 decisionBranches、不占题号、无出口；模型判断答否后默认多跑一次，主因归属不变。 */
-export type DecisionSideJudgment = {
+type DecisionSideJudgment = {
   id: 'D2S';
   trigger: string;
   title: string;

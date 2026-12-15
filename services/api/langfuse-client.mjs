@@ -1,9 +1,7 @@
 // 内网 Langfuse v4 observations-first API 适配层。
 // v4 已移除 GET /traces、/sessions、/observations（404），读取统一走 /api/public/v2/observations，
 // 按 traceId / sessionId 分组重建 Trace 与 Session。凭据只保存在服务端，绝不进入URL或报错文本。
-import { contentText, messagesOf, roleOf } from './message-text.mjs';
-
-const clip = (value, max = 900) => value.length > max ? value.slice(0, max) + '…' : value;
+import { contentText, messagesOf, roleOf, toolNamesOfTrace } from './message-text.mjs';
 
 function latest(value, role) {
   const messages = messagesOf(value);
@@ -89,8 +87,7 @@ export function traceSummary(trace, mapping, caseIds = [], sourceName = 'langfus
   return {
     id: trace.id, sessionId: trace.sessionId ?? '', name: trace.name ?? '', startTime: trace.timestamp ?? '',
     duration: Number.isFinite(trace.latency) ? trace.latency : null,
-    input: clip(input), output: clip(output),
-    inputSummaryTruncated: input.length > 900, outputSummaryTruncated: output.length > 900,
+    input, output, toolNames: toolNamesOfTrace(trace),
     userId: trace.observations.find(o => o.userId)?.userId ?? '',
     observationCount: trace.observations.length, loopCount: mapping.loops.length,
     generationCount: trace.observations.filter(o => o.type === 'GENERATION').length,

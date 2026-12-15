@@ -77,17 +77,128 @@ function readAssistPrompt(data: unknown): AssistPromptPayload | undefined {
   return undefined;
 }
 
-export type LocateTraceResponse =
+// 12 个辅助客户端（10 判断 + 2 定位）的通用响应/请求骨架：
+// 响应都是同一信封（成功带 result/raw/prompt/citationContext，失败带 code/error/raw），
+// 请求都是「requestId + 业务体 + sourceQuery 展开」，差异只有路由名、材料类型、
+// 结果类型与兜底文案——由 assistPostRequest 统一收口。
+type AssistPostResponse<TResult> =
   | {
       ok: true;
       mode: string;
       model: string;
-      result: LocateResult;
+      result: TResult;
       raw: string;
       prompt?: AssistPromptPayload;
       citationContext?: CitationContext;
     }
   | { ok: false; code?: string; error: string; raw?: string };
+
+type JudgeAssistInput<TMaterials> = {
+  issueBrief: string;
+  sessionId?: string;
+  traceId: string;
+  stepLabel?: string;
+  stepIndex?: string | number;
+  stepCount?: string | number;
+  observationName?: string;
+  traceStepsJson?: unknown;
+  sessionNeighborsJson?: unknown;
+  cascadePriorJson?: unknown;
+  criteriaText?: string;
+  materials: TMaterials;
+  sourceContext?: Record<string, unknown>;
+  promptOverride?: { system: string; userTemplate: string };
+  configRevision?: string;
+  signal?: AbortSignal;
+};
+
+function judgeRequestBody<TMaterials>(
+  input: JudgeAssistInput<TMaterials>,
+): Record<string, unknown> {
+  return {
+    configRevision: input.configRevision,
+    issueBrief: input.issueBrief,
+    sessionId: input.sessionId,
+    traceId: input.traceId,
+    stepLabel: input.stepLabel,
+    stepIndex: input.stepIndex,
+    stepCount: input.stepCount,
+    observationName: input.observationName,
+    traceStepsJson: input.traceStepsJson,
+    sessionNeighborsJson: input.sessionNeighborsJson,
+    cascadePriorJson: input.cascadePriorJson,
+    criteriaText: input.criteriaText,
+    materials: input.materials,
+    sourceContext: input.sourceContext,
+    promptOverride: input.promptOverride,
+  };
+}
+
+async function assistPostRequest<TResult>(
+  route: string,
+  body: Record<string, unknown>,
+  fallbackError: string,
+  signal?: AbortSignal,
+): Promise<AssistPostResponse<TResult>> {
+  const requestId =
+    globalThis.crypto?.randomUUID?.() ??
+    `assist-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const response = await assistRequestFetch(
+    apiUrl(`/api/assist/${route}?` + sourceQuery()),
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        requestId,
+        ...body,
+        ...Object.fromEntries(new URLSearchParams(sourceQuery())),
+      }),
+      signal,
+    },
+  );
+  const data = await response.json().catch(() => ({}));
+  if (data.citationContext && data.citationContext.requestId !== requestId)
+    return { ok: false, error: "引用结果与本次请求不一致，请重新判断。" };
+  if (!response.ok || data.ok === false) {
+    return {
+      ok: false,
+      code: data.code,
+      error: String(data.error ?? fallbackError),
+      ...(typeof data.raw === "string" ? { raw: data.raw } : {}),
+    };
+  }
+  return {
+    ok: true,
+    mode: String(data.mode ?? ""),
+    model: String(data.model ?? ""),
+    citationContext: data.citationContext as CitationContext | undefined,
+    result: data.result as TResult,
+    prompt: readAssistPrompt(data),
+    raw: typeof data.raw === "string" ? data.raw : JSON.stringify(data.result ?? {}, null, 2),
+  };
+}
+
+export async function locateSessionTrace(input: {
+  sessionId: string;
+  issue: string;
+  sourceContext?: Record<string, unknown>;
+  promptOverride?: { system: string; userTemplate: string };
+  configRevision?:string;
+  signal?: AbortSignal;
+}): Promise<AssistPostResponse<LocateResult>> {
+  return assistPostRequest(
+    "locate-trace",
+    {
+      configRevision: input.configRevision,
+      sessionId: input.sessionId,
+      issue: input.issue,
+      sourceContext: input.sourceContext,
+      promptOverride: input.promptOverride,
+    },
+    "辅助定位失败",
+    input.signal,
+  );
+}
 
 export async function fetchAssistStatus(signal?: AbortSignal): Promise<AssistStatus> {
   const response = await fetch(apiUrl("/api/assist/status"), { signal });
@@ -106,62 +217,6 @@ export async function fetchAssistStatus(signal?: AbortSignal): Promise<AssistSta
   };
 }
 
-export async function locateSessionTrace(input: {
-  sessionId: string;
-  issue: string;
-  sourceContext?: Record<string, unknown>;
-  promptOverride?: { system: string; userTemplate: string };
-  configRevision?:string;
-  signal?: AbortSignal;
-}): Promise<LocateTraceResponse> {
-  const requestId = globalThis.crypto?.randomUUID?.() ?? `assist-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  const response = await assistRequestFetch(apiUrl("/api/assist/locate-trace?" + sourceQuery()), {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      requestId,
-      configRevision:input.configRevision,
-      sessionId: input.sessionId,
-      issue: input.issue,
-      sourceContext: input.sourceContext,
-      promptOverride: input.promptOverride,
-      ...Object.fromEntries(new URLSearchParams(sourceQuery())),
-    }),
-    signal: input.signal,
-  });
-  const data = await response.json().catch(() => ({}));
-  if (data.citationContext && data.citationContext.requestId !== requestId) return { ok: false, error: "引用结果与本次请求不一致，请重新判断。" };
-  if (!response.ok || data.ok === false) {
-    return {
-      ok: false,
-      code: data.code,
-      error: String(data.error ?? "辅助定位失败"),
-      ...(typeof data.raw === "string" ? { raw: data.raw } : {}),
-    };
-  }
-  return {
-    ok: true,
-    mode: String(data.mode ?? ""),
-    model: String(data.model ?? ""),
-    citationContext: data.citationContext as CitationContext | undefined,
-    result: data.result as LocateResult,
-    prompt: readAssistPrompt(data),
-    raw: typeof data.raw === "string" ? data.raw : JSON.stringify(data.result ?? {}, null, 2),
-  };
-}
-
-export type LocateStepResponse =
-  | {
-      ok: true;
-      mode: string;
-      model: string;
-      result: LocateStepResult;
-      raw: string;
-      prompt?: AssistPromptPayload;
-      citationContext?: CitationContext;
-    }
-  | { ok: false; code?: string; error: string; raw?: string };
-
 export async function locateTraceStep(input: {
   traceId: string;
   issue: string;
@@ -172,14 +227,11 @@ export async function locateTraceStep(input: {
   promptOverride?: { system: string; userTemplate: string };
   configRevision?:string;
   signal?: AbortSignal;
-}): Promise<LocateStepResponse> {
-  const requestId = globalThis.crypto?.randomUUID?.() ?? `assist-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  const response = await assistRequestFetch(apiUrl("/api/assist/locate-step?" + sourceQuery()), {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      requestId,
-      configRevision:input.configRevision,
+}): Promise<AssistPostResponse<LocateStepResult>> {
+  return assistPostRequest(
+    "locate-step",
+    {
+      configRevision: input.configRevision,
       traceId: input.traceId,
       issue: input.issue,
       steps: input.steps,
@@ -187,814 +239,134 @@ export async function locateTraceStep(input: {
       outputPreview: input.outputPreview,
       sourceContext: input.sourceContext,
       promptOverride: input.promptOverride,
-      ...Object.fromEntries(new URLSearchParams(sourceQuery())),
-    }),
-    signal: input.signal,
-  });
-  const data = await response.json().catch(() => ({}));
-  if (data.citationContext && data.citationContext.requestId !== requestId) return { ok: false, error: "引用结果与本次请求不一致，请重新判断。" };
-  if (!response.ok || data.ok === false) {
-    return {
-      ok: false,
-      code: data.code,
-      error: String(data.error ?? "辅助定位步骤失败"),
-      ...(typeof data.raw === "string" ? { raw: data.raw } : {}),
-    };
-  }
-  return {
-    ok: true,
-    mode: String(data.mode ?? ""),
-    model: String(data.model ?? ""),
-    citationContext: data.citationContext as CitationContext | undefined,
-    result: data.result as LocateStepResult,
-    prompt: readAssistPrompt(data),
-    raw: typeof data.raw === "string" ? data.raw : JSON.stringify(data.result ?? {}, null, 2),
-  };
-}
-
-export type JudgeGateResponse =
-  | {
-      ok: true;
-      mode: string;
-      model: string;
-      result: GateAssistResult;
-      raw: string;
-      prompt?: AssistPromptPayload;
-      citationContext?: CitationContext;
-    }
-  | { ok: false; code?: string; error: string; raw?: string };
-
-export async function judgeGateInput(input: {
-  issueBrief: string;
-  sessionId?: string;
-  traceId: string;
-  stepLabel?: string;
-  stepIndex?: string | number;
-  stepCount?: string | number;
-  observationName?: string;
-  traceStepsJson?: unknown;
-  sessionNeighborsJson?: unknown;
-  cascadePriorJson?: unknown;
-  criteriaText?: string;
-  materials: GateMaterialsSummary;
-  sourceContext?: Record<string, unknown>;
-  promptOverride?: { system: string; userTemplate: string };
-  configRevision?:string;
-  signal?: AbortSignal;
-}): Promise<JudgeGateResponse> {
-  const requestId = globalThis.crypto?.randomUUID?.() ?? `assist-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  const response = await assistRequestFetch(apiUrl("/api/assist/judge-gate?" + sourceQuery()), {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      requestId,
-      configRevision:input.configRevision,
-      issueBrief: input.issueBrief,
-      sessionId: input.sessionId,
-      traceId: input.traceId,
-      stepLabel: input.stepLabel,
-      stepIndex: input.stepIndex,
-      stepCount: input.stepCount,
-      observationName: input.observationName,
-      traceStepsJson: input.traceStepsJson,
-      sessionNeighborsJson: input.sessionNeighborsJson,
-      cascadePriorJson: input.cascadePriorJson,
-      criteriaText: input.criteriaText,
-      materials: input.materials,
-      sourceContext: input.sourceContext,
-      promptOverride: input.promptOverride,
-      ...Object.fromEntries(new URLSearchParams(sourceQuery())),
-    }),
-    signal: input.signal,
-  });
-  const data = await response.json().catch(() => ({}));
-  if (data.citationContext && data.citationContext.requestId !== requestId) return { ok: false, error: "引用结果与本次请求不一致，请重新判断。" };
-  if (!response.ok || data.ok === false) {
-    return {
-      ok: false,
-      code: data.code,
-      error: String(data.error ?? "辅助判断失败"),
-      ...(typeof data.raw === "string" ? { raw: data.raw } : {}),
-    };
-  }
-  return {
-    ok: true,
-    mode: String(data.mode ?? ""),
-    model: String(data.model ?? ""),
-    citationContext: data.citationContext as CitationContext | undefined,
-    result: data.result as GateAssistResult,
-    prompt: readAssistPrompt(data),
-    raw: typeof data.raw === "string" ? data.raw : JSON.stringify(data.result ?? {}, null, 2),
-  };
-}
-
-export async function judgeDecisionInput(input: {
-  issueBrief: string;
-  sessionId?: string;
-  traceId: string;
-  stepLabel?: string;
-  stepIndex?: string | number;
-  stepCount?: string | number;
-  observationName?: string;
-  traceStepsJson?: unknown;
-  sessionNeighborsJson?: unknown;
-  cascadePriorJson?: unknown;
-  criteriaText?: string;
-  materials: DecisionMaterialsSummary;
-  sourceContext?: Record<string, unknown>;
-  promptOverride?: { system: string; userTemplate: string };
-  configRevision?:string;
-  signal?: AbortSignal;
-}): Promise<JudgeDecisionResponse> {
-  const requestId = globalThis.crypto?.randomUUID?.() ?? `assist-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  const response = await assistRequestFetch(apiUrl("/api/assist/judge-decision?" + sourceQuery()), {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      requestId,
-      configRevision:input.configRevision,
-      issueBrief: input.issueBrief,
-      sessionId: input.sessionId,
-      traceId: input.traceId,
-      stepLabel: input.stepLabel,
-      stepIndex: input.stepIndex,
-      stepCount: input.stepCount,
-      observationName: input.observationName,
-      traceStepsJson: input.traceStepsJson,
-      sessionNeighborsJson: input.sessionNeighborsJson,
-      cascadePriorJson: input.cascadePriorJson,
-      criteriaText: input.criteriaText,
-      materials: input.materials,
-      sourceContext: input.sourceContext,
-      promptOverride: input.promptOverride,
-      ...Object.fromEntries(new URLSearchParams(sourceQuery())),
-    }),
-    signal: input.signal,
-  });
-  const data = await response.json().catch(() => ({}));
-  if (data.citationContext && data.citationContext.requestId !== requestId) return { ok: false, error: "引用结果与本次请求不一致，请重新判断。" };
-  if (!response.ok || data.ok === false) {
-    return {
-      ok: false,
-      code: data.code,
-      error: String(data.error ?? "辅助判断失败"),
-      ...(typeof data.raw === "string" ? { raw: data.raw } : {}),
-    };
-  }
-  return {
-    ok: true,
-    mode: String(data.mode ?? ""),
-    model: String(data.model ?? ""),
-    citationContext: data.citationContext as CitationContext | undefined,
-    result: data.result as DecisionAssistResult,
-    prompt: readAssistPrompt(data),
-    raw: typeof data.raw === "string" ? data.raw : JSON.stringify(data.result ?? {}, null, 2),
-  };
-}
-
-export type JudgeDecisionResponse =
-  | {
-      ok: true;
-      mode: string;
-      model: string;
-      result: DecisionAssistResult;
-      raw: string;
-      prompt?: AssistPromptPayload;
-      citationContext?: CitationContext;
-    }
-  | { ok: false; code?: string; error: string; raw?: string };
-
-export async function judgeHarnessSpaceInput(input: {
-  issueBrief: string;
-  sessionId?: string;
-  traceId: string;
-  stepLabel?: string;
-  stepIndex?: string | number;
-  stepCount?: string | number;
-  observationName?: string;
-  traceStepsJson?: unknown;
-  sessionNeighborsJson?: unknown;
-  cascadePriorJson?: unknown;
-  criteriaText?: string;
-  materials: HarnessSpaceMaterialsSummary;
-  sourceContext?: Record<string, unknown>;
-  promptOverride?: { system: string; userTemplate: string };
-  configRevision?: string;
-  signal?: AbortSignal;
-}): Promise<JudgeHarnessSpaceResponse> {
-  const requestId = globalThis.crypto?.randomUUID?.() ?? `assist-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  const response = await assistRequestFetch(apiUrl("/api/assist/judge-harness-space?" + sourceQuery()), {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      requestId,
-      configRevision: input.configRevision,
-      issueBrief: input.issueBrief,
-      sessionId: input.sessionId,
-      traceId: input.traceId,
-      stepLabel: input.stepLabel,
-      stepIndex: input.stepIndex,
-      stepCount: input.stepCount,
-      observationName: input.observationName,
-      traceStepsJson: input.traceStepsJson,
-      sessionNeighborsJson: input.sessionNeighborsJson,
-      cascadePriorJson: input.cascadePriorJson,
-      criteriaText: input.criteriaText,
-      materials: input.materials,
-      sourceContext: input.sourceContext,
-      promptOverride: input.promptOverride,
-      ...Object.fromEntries(new URLSearchParams(sourceQuery())),
-    }),
-    signal: input.signal,
-  });
-  const data = await response.json().catch(() => ({}));
-  if (data.citationContext && data.citationContext.requestId !== requestId) return { ok: false, error: "引用结果与本次请求不一致，请重新判断。" };
-  if (!response.ok || data.ok === false) {
-    return {
-      ok: false,
-      code: data.code,
-      error: String(data.error ?? "辅助判断失败"),
-      ...(typeof data.raw === "string" ? { raw: data.raw } : {}),
-    };
-  }
-  return {
-    ok: true,
-    mode: String(data.mode ?? ""),
-    model: String(data.model ?? ""),
-    citationContext: data.citationContext as CitationContext | undefined,
-    result: data.result as HarnessSpaceAssistResult,
-    prompt: readAssistPrompt(data),
-    raw: typeof data.raw === "string" ? data.raw : JSON.stringify(data.result ?? {}, null, 2),
-  };
-}
-
-export type JudgeHarnessSpaceResponse =
-  | {
-      ok: true;
-      mode: string;
-      model: string;
-      result: HarnessSpaceAssistResult;
-      raw: string;
-      prompt?: AssistPromptPayload;
-      citationContext?: CitationContext;
-    }
-  | { ok: false; code?: string; error: string; raw?: string };
-
-export type JudgeAssemblyResponse =
-  | {
-      ok: true;
-      mode: string;
-      model: string;
-      result: AssemblyAssistResult;
-      raw: string;
-      prompt?: AssistPromptPayload;
-      citationContext?: CitationContext;
-    }
-  | { ok: false; code?: string; error: string; raw?: string };
-
-export async function judgeAssemblyInput(input: {
-  issueBrief: string;
-  sessionId?: string;
-  traceId: string;
-  stepLabel?: string;
-  stepIndex?: string | number;
-  stepCount?: string | number;
-  observationName?: string;
-  traceStepsJson?: unknown;
-  sessionNeighborsJson?: unknown;
-  cascadePriorJson?: unknown;
-  criteriaText?: string;
-  materials: AssemblyMaterialsSummary;
-  sourceContext?: Record<string, unknown>;
-  promptOverride?: { system: string; userTemplate: string };
-  configRevision?:string;
-  signal?: AbortSignal;
-}): Promise<JudgeAssemblyResponse> {
-  const requestId = globalThis.crypto?.randomUUID?.() ?? `assist-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  const response = await assistRequestFetch(apiUrl("/api/assist/judge-assembly?" + sourceQuery()), {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      requestId,
-      configRevision:input.configRevision,
-      issueBrief: input.issueBrief,
-      sessionId: input.sessionId,
-      traceId: input.traceId,
-      stepLabel: input.stepLabel,
-      stepIndex: input.stepIndex,
-      stepCount: input.stepCount,
-      observationName: input.observationName,
-      traceStepsJson: input.traceStepsJson,
-      sessionNeighborsJson: input.sessionNeighborsJson,
-      cascadePriorJson: input.cascadePriorJson,
-      criteriaText: input.criteriaText,
-      materials: input.materials,
-      sourceContext: input.sourceContext,
-      promptOverride: input.promptOverride,
-      ...Object.fromEntries(new URLSearchParams(sourceQuery())),
-    }),
-    signal: input.signal,
-  });
-  const data = await response.json().catch(() => ({}));
-  if (data.citationContext && data.citationContext.requestId !== requestId) return { ok: false, error: "引用结果与本次请求不一致，请重新判断。" };
-  if (!response.ok || data.ok === false) {
-    return {
-      ok: false,
-      code: data.code,
-      error: String(data.error ?? "辅助判断失败"),
-      ...(typeof data.raw === "string" ? { raw: data.raw } : {}),
-    };
-  }
-  return {
-    ok: true,
-    mode: String(data.mode ?? ""),
-    model: String(data.model ?? ""),
-    citationContext: data.citationContext as CitationContext | undefined,
-    result: data.result as AssemblyAssistResult,
-    prompt: readAssistPrompt(data),
-    raw: typeof data.raw === "string" ? data.raw : JSON.stringify(data.result ?? {}, null, 2),
-  };
-}
-
-export type JudgeSelectionResponse =
-  | {
-      ok: true;
-      mode: string;
-      model: string;
-      result: SelectionAssistResult;
-      raw: string;
-      prompt?: AssistPromptPayload;
-      citationContext?: CitationContext;
-    }
-  | { ok: false; code?: string; error: string; raw?: string };
-
-export async function judgeSelectionInput(input: {
-  issueBrief: string;
-  sessionId?: string;
-  traceId: string;
-  stepLabel?: string;
-  stepIndex?: string | number;
-  stepCount?: string | number;
-  observationName?: string;
-  traceStepsJson?: unknown;
-  sessionNeighborsJson?: unknown;
-  cascadePriorJson?: unknown;
-  criteriaText?: string;
-  materials: SelectionMaterialsSummary;
-  sourceContext?: Record<string, unknown>;
-  promptOverride?: { system: string; userTemplate: string };
-  configRevision?:string;
-  signal?: AbortSignal;
-}): Promise<JudgeSelectionResponse> {
-  const requestId = globalThis.crypto?.randomUUID?.() ?? `assist-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  const response = await assistRequestFetch(apiUrl("/api/assist/judge-selection?" + sourceQuery()), {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      requestId,
-      configRevision:input.configRevision,
-      issueBrief: input.issueBrief,
-      sessionId: input.sessionId,
-      traceId: input.traceId,
-      stepLabel: input.stepLabel,
-      stepIndex: input.stepIndex,
-      stepCount: input.stepCount,
-      observationName: input.observationName,
-      traceStepsJson: input.traceStepsJson,
-      sessionNeighborsJson: input.sessionNeighborsJson,
-      cascadePriorJson: input.cascadePriorJson,
-      criteriaText: input.criteriaText,
-      materials: input.materials,
-      sourceContext: input.sourceContext,
-      promptOverride: input.promptOverride,
-      ...Object.fromEntries(new URLSearchParams(sourceQuery())),
-    }),
-    signal: input.signal,
-  });
-  const data = await response.json().catch(() => ({}));
-  if (data.citationContext && data.citationContext.requestId !== requestId) return { ok: false, error: "引用结果与本次请求不一致，请重新判断。" };
-  if (!response.ok || data.ok === false) {
-    return {
-      ok: false,
-      code: data.code,
-      error: String(data.error ?? "辅助判断失败"),
-      ...(typeof data.raw === "string" ? { raw: data.raw } : {}),
-    };
-  }
-  return {
-    ok: true,
-    mode: String(data.mode ?? ""),
-    model: String(data.model ?? ""),
-    citationContext: data.citationContext as CitationContext | undefined,
-    result: data.result as SelectionAssistResult,
-    prompt: readAssistPrompt(data),
-    raw: typeof data.raw === "string" ? data.raw : JSON.stringify(data.result ?? {}, null, 2),
-  };
-}
-
-export type JudgeExecutionResponse =
-  | {
-      ok: true;
-      mode: string;
-      model: string;
-      result: ExecutionAssistResult;
-      raw: string;
-      prompt?: AssistPromptPayload;
-      citationContext?: CitationContext;
-    }
-  | { ok: false; code?: string; error: string; raw?: string };
-
-export async function judgeExecutionInput(input: {
-  issueBrief: string;
-  sessionId?: string;
-  traceId: string;
-  stepLabel?: string;
-  stepIndex?: string | number;
-  stepCount?: string | number;
-  observationName?: string;
-  traceStepsJson?: unknown;
-  sessionNeighborsJson?: unknown;
-  cascadePriorJson?: unknown;
-  criteriaText?: string;
-  materials: ExecutionMaterialsSummary;
-  sourceContext?: Record<string, unknown>;
-  promptOverride?: { system: string; userTemplate: string };
-  configRevision?:string;
-  signal?: AbortSignal;
-}): Promise<JudgeExecutionResponse> {
-  const requestId = globalThis.crypto?.randomUUID?.() ?? `assist-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  const response = await assistRequestFetch(apiUrl("/api/assist/judge-execution?" + sourceQuery()), {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      requestId,
-      configRevision:input.configRevision,
-      issueBrief: input.issueBrief,
-      sessionId: input.sessionId,
-      traceId: input.traceId,
-      stepLabel: input.stepLabel,
-      stepIndex: input.stepIndex,
-      stepCount: input.stepCount,
-      observationName: input.observationName,
-      traceStepsJson: input.traceStepsJson,
-      sessionNeighborsJson: input.sessionNeighborsJson,
-      cascadePriorJson: input.cascadePriorJson,
-      criteriaText: input.criteriaText,
-      materials: input.materials,
-      sourceContext: input.sourceContext,
-      promptOverride: input.promptOverride,
-      ...Object.fromEntries(new URLSearchParams(sourceQuery())),
-    }),
-    signal: input.signal,
-  });
-  const data = await response.json().catch(() => ({}));
-  if (data.citationContext && data.citationContext.requestId !== requestId) return { ok: false, error: "引用结果与本次请求不一致，请重新判断。" };
-  if (!response.ok || data.ok === false) {
-    return {
-      ok: false,
-      code: data.code,
-      error: String(data.error ?? "辅助判断失败"),
-      ...(typeof data.raw === "string" ? { raw: data.raw } : {}),
-    };
-  }
-  return {
-    ok: true,
-    mode: String(data.mode ?? ""),
-    model: String(data.model ?? ""),
-    citationContext: data.citationContext as CitationContext | undefined,
-    result: data.result as ExecutionAssistResult,
-    prompt: readAssistPrompt(data),
-    raw: typeof data.raw === "string" ? data.raw : JSON.stringify(data.result ?? {}, null, 2),
-  };
-}
-
-export type JudgeHistoryResponse =
-  | {
-      ok: true;
-      mode: string;
-      model: string;
-      result: HistoryAssistResult;
-      raw: string;
-      prompt?: AssistPromptPayload;
-      citationContext?: CitationContext;
-    }
-  | { ok: false; code?: string; error: string; raw?: string };
-
-export async function judgeHistoryInput(input: {
-  issueBrief: string;
-  sessionId?: string;
-  traceId: string;
-  stepLabel?: string;
-  stepIndex?: string | number;
-  stepCount?: string | number;
-  observationName?: string;
-  traceStepsJson?: unknown;
-  sessionNeighborsJson?: unknown;
-  cascadePriorJson?: unknown;
-  criteriaText?: string;
-  materials: HistoryMaterialsSummary;
-  sourceContext?: Record<string, unknown>;
-  promptOverride?: { system: string; userTemplate: string };
-  configRevision?:string;
-  signal?: AbortSignal;
-}): Promise<JudgeHistoryResponse> {
-  const requestId = globalThis.crypto?.randomUUID?.() ?? `assist-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  const response = await assistRequestFetch(apiUrl("/api/assist/judge-history?" + sourceQuery()), {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      requestId,
-      configRevision:input.configRevision,
-      issueBrief: input.issueBrief,
-      sessionId: input.sessionId,
-      traceId: input.traceId,
-      stepLabel: input.stepLabel,
-      stepIndex: input.stepIndex,
-      stepCount: input.stepCount,
-      observationName: input.observationName,
-      traceStepsJson: input.traceStepsJson,
-      sessionNeighborsJson: input.sessionNeighborsJson,
-      cascadePriorJson: input.cascadePriorJson,
-      criteriaText: input.criteriaText,
-      materials: input.materials,
-      sourceContext: input.sourceContext,
-      promptOverride: input.promptOverride,
-      ...Object.fromEntries(new URLSearchParams(sourceQuery())),
-    }),
-    signal: input.signal,
-  });
-  const data = await response.json().catch(() => ({}));
-  if (data.citationContext && data.citationContext.requestId !== requestId) return { ok: false, error: "引用结果与本次请求不一致，请重新判断。" };
-  if (!response.ok || data.ok === false) {
-    return {
-      ok: false,
-      code: data.code,
-      error: String(data.error ?? "辅助判断失败"),
-      ...(typeof data.raw === "string" ? { raw: data.raw } : {}),
-    };
-  }
-  return {
-    ok: true,
-    mode: String(data.mode ?? ""),
-    model: String(data.model ?? ""),
-    citationContext: data.citationContext as CitationContext | undefined,
-    result: data.result as HistoryAssistResult,
-    prompt: readAssistPrompt(data),
-    raw: typeof data.raw === "string" ? data.raw : JSON.stringify(data.result ?? {}, null, 2),
-  };
-}
-
-export type JudgeHistoryActionResponse =
-  | {
-      ok: true;
-      mode: string;
-      model: string;
-      result: HistoryActionAssistResult;
-      raw: string;
-      prompt?: AssistPromptPayload;
-      citationContext?: CitationContext;
-    }
-  | { ok: false; code?: string; error: string; raw?: string };
-
-export async function judgeHistoryActionInput(input: {
-  issueBrief: string;
-  sessionId?: string;
-  traceId: string;
-  stepLabel?: string;
-  stepIndex?: string | number;
-  stepCount?: string | number;
-  observationName?: string;
-  traceStepsJson?: unknown;
-  sessionNeighborsJson?: unknown;
-  cascadePriorJson?: unknown;
-  criteriaText?: string;
-  materials: HistoryActionMaterialsSummary;
-  historyActionBreakdown?: Record<string, unknown>;
-  sourceContext?: Record<string, unknown>;
-  promptOverride?: { system: string; userTemplate: string };
-  configRevision?: string;
-  signal?: AbortSignal;
-}): Promise<JudgeHistoryActionResponse> {
-  const requestId =
-    globalThis.crypto?.randomUUID?.() ??
-    `assist-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  const response = await assistRequestFetch(
-    apiUrl("/api/assist/judge-history-action?" + sourceQuery()),
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        requestId,
-        configRevision: input.configRevision,
-        issueBrief: input.issueBrief,
-        sessionId: input.sessionId,
-        traceId: input.traceId,
-        stepLabel: input.stepLabel,
-        stepIndex: input.stepIndex,
-        stepCount: input.stepCount,
-        observationName: input.observationName,
-        traceStepsJson: input.traceStepsJson,
-        sessionNeighborsJson: input.sessionNeighborsJson,
-        cascadePriorJson: input.cascadePriorJson,
-        criteriaText: input.criteriaText,
-        materials: input.materials,
-        historyActionBreakdown: input.historyActionBreakdown,
-        sourceContext: input.sourceContext,
-        promptOverride: input.promptOverride,
-        ...Object.fromEntries(new URLSearchParams(sourceQuery())),
-      }),
-      signal: input.signal,
     },
+    "辅助定位步骤失败",
+    input.signal,
   );
-  const data = await response.json().catch(() => ({}));
-  if (data.citationContext && data.citationContext.requestId !== requestId)
-    return { ok: false, error: "引用结果与本次请求不一致，请重新判断。" };
-  if (!response.ok || data.ok === false) {
-    return {
-      ok: false,
-      code: data.code,
-      error: String(data.error ?? "辅助判断失败"),
-      ...(typeof data.raw === "string" ? { raw: data.raw } : {}),
-    };
-  }
-  return {
-    ok: true,
-    mode: String(data.mode ?? ""),
-    model: String(data.model ?? ""),
-    citationContext: data.citationContext as CitationContext | undefined,
-    result: data.result as HistoryActionAssistResult,
-    prompt: readAssistPrompt(data),
-    raw:
-      typeof data.raw === "string"
-        ? data.raw
-        : JSON.stringify(data.result ?? {}, null, 2),
-  };
 }
 
-export type JudgeToolRuntimeResponse =
-  | {
-      ok: true;
-      mode: string;
-      model: string;
-      result: ToolRuntimeAssistResult;
-      raw: string;
-      prompt?: AssistPromptPayload;
-      citationContext?: CitationContext;
-    }
-  | { ok: false; code?: string; error: string; raw?: string };
+export function judgeGateInput(
+  input: JudgeAssistInput<GateMaterialsSummary>,
+): Promise<AssistPostResponse<GateAssistResult>> {
+  return assistPostRequest(
+    "judge-gate",
+    judgeRequestBody(input),
+    "辅助判断失败",
+    input.signal,
+  );
+}
 
-export async function judgeToolRuntimeInput(input: {
-  issueBrief: string;
-  sessionId?: string;
-  traceId: string;
-  stepLabel?: string;
-  stepIndex?: string | number;
-  stepCount?: string | number;
-  observationName?: string;
-  traceStepsJson?: unknown;
-  sessionNeighborsJson?: unknown;
-  cascadePriorJson?: unknown;
-  criteriaText?: string;
-  materials: ToolRuntimeMaterialsSummary;
-  toolRuntimeBreakdown?: Record<string, unknown>;
-  sourceContext?: Record<string, unknown>;
-  promptOverride?: { system: string; userTemplate: string };
-  configRevision?: string;
-  signal?: AbortSignal;
-}): Promise<JudgeToolRuntimeResponse> {
-  const requestId =
-    globalThis.crypto?.randomUUID?.() ??
-    `assist-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  const response = await assistRequestFetch(
-    apiUrl("/api/assist/judge-tool-runtime?" + sourceQuery()),
+export function judgeDecisionInput(
+  input: JudgeAssistInput<DecisionMaterialsSummary>,
+): Promise<AssistPostResponse<DecisionAssistResult>> {
+  return assistPostRequest(
+    "judge-decision",
+    judgeRequestBody(input),
+    "辅助判断失败",
+    input.signal,
+  );
+}
+
+export function judgeHarnessSpaceInput(
+  input: JudgeAssistInput<HarnessSpaceMaterialsSummary>,
+): Promise<AssistPostResponse<HarnessSpaceAssistResult>> {
+  return assistPostRequest(
+    "judge-harness-space",
+    judgeRequestBody(input),
+    "辅助判断失败",
+    input.signal,
+  );
+}
+
+export function judgeAssemblyInput(
+  input: JudgeAssistInput<AssemblyMaterialsSummary>,
+): Promise<AssistPostResponse<AssemblyAssistResult>> {
+  return assistPostRequest(
+    "judge-assembly",
+    judgeRequestBody(input),
+    "辅助判断失败",
+    input.signal,
+  );
+}
+
+export function judgeSelectionInput(
+  input: JudgeAssistInput<SelectionMaterialsSummary>,
+): Promise<AssistPostResponse<SelectionAssistResult>> {
+  return assistPostRequest(
+    "judge-selection",
+    judgeRequestBody(input),
+    "辅助判断失败",
+    input.signal,
+  );
+}
+
+export function judgeExecutionInput(
+  input: JudgeAssistInput<ExecutionMaterialsSummary>,
+): Promise<AssistPostResponse<ExecutionAssistResult>> {
+  return assistPostRequest(
+    "judge-execution",
+    judgeRequestBody(input),
+    "辅助判断失败",
+    input.signal,
+  );
+}
+
+export function judgeHistoryInput(
+  input: JudgeAssistInput<HistoryMaterialsSummary>,
+): Promise<AssistPostResponse<HistoryAssistResult>> {
+  return assistPostRequest(
+    "judge-history",
+    judgeRequestBody(input),
+    "辅助判断失败",
+    input.signal,
+  );
+}
+
+export function judgeHistoryActionInput(
+  input: JudgeAssistInput<HistoryActionMaterialsSummary> & {
+    historyActionBreakdown?: Record<string, unknown>;
+  },
+): Promise<AssistPostResponse<HistoryActionAssistResult>> {
+  return assistPostRequest(
+    "judge-history-action",
     {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        requestId,
-        configRevision: input.configRevision,
-        issueBrief: input.issueBrief,
-        sessionId: input.sessionId,
-        traceId: input.traceId,
-        stepLabel: input.stepLabel,
-        stepIndex: input.stepIndex,
-        stepCount: input.stepCount,
-        observationName: input.observationName,
-        traceStepsJson: input.traceStepsJson,
-        sessionNeighborsJson: input.sessionNeighborsJson,
-        cascadePriorJson: input.cascadePriorJson,
-        criteriaText: input.criteriaText,
-        materials: input.materials,
-        toolRuntimeBreakdown: input.toolRuntimeBreakdown,
-        sourceContext: input.sourceContext,
-        promptOverride: input.promptOverride,
-        ...Object.fromEntries(new URLSearchParams(sourceQuery())),
-      }),
-      signal: input.signal,
+      ...judgeRequestBody(input),
+      historyActionBreakdown: input.historyActionBreakdown,
     },
+    "辅助判断失败",
+    input.signal,
   );
-  const data = await response.json().catch(() => ({}));
-  if (data.citationContext && data.citationContext.requestId !== requestId)
-    return { ok: false, error: "引用结果与本次请求不一致，请重新判断。" };
-  if (!response.ok || data.ok === false) {
-    return {
-      ok: false,
-      code: data.code,
-      error: String(data.error ?? "辅助判断失败"),
-      ...(typeof data.raw === "string" ? { raw: data.raw } : {}),
-    };
-  }
-  return {
-    ok: true,
-    mode: String(data.mode ?? ""),
-    model: String(data.model ?? ""),
-    citationContext: data.citationContext as CitationContext | undefined,
-    result: data.result as ToolRuntimeAssistResult,
-    prompt: readAssistPrompt(data),
-    raw:
-      typeof data.raw === "string"
-        ? data.raw
-        : JSON.stringify(data.result ?? {}, null, 2),
-  };
 }
 
-export type JudgeEnvironmentResponse =
-  | {
-      ok: true;
-      mode: string;
-      model: string;
-      result: EnvironmentAssistResult;
-      raw: string;
-      prompt?: AssistPromptPayload;
-      citationContext?: CitationContext;
-    }
-  | { ok: false; code?: string; error: string; raw?: string };
+export function judgeToolRuntimeInput(
+  input: JudgeAssistInput<ToolRuntimeMaterialsSummary> & {
+    toolRuntimeBreakdown?: Record<string, unknown>;
+  },
+): Promise<AssistPostResponse<ToolRuntimeAssistResult>> {
+  return assistPostRequest(
+    "judge-tool-runtime",
+    {
+      ...judgeRequestBody(input),
+      toolRuntimeBreakdown: input.toolRuntimeBreakdown,
+    },
+    "辅助判断失败",
+    input.signal,
+  );
+}
 
-export async function judgeEnvironmentInput(input: {
-  issueBrief: string;
-  sessionId?: string;
-  traceId: string;
-  stepLabel?: string;
-  stepIndex?: string | number;
-  stepCount?: string | number;
-  observationName?: string;
-  traceStepsJson?: unknown;
-  sessionNeighborsJson?: unknown;
-  cascadePriorJson?: unknown;
-  criteriaText?: string;
-  materials: EnvironmentMaterialsSummary;
-  sourceContext?: Record<string, unknown>;
-  promptOverride?: { system: string; userTemplate: string };
-  configRevision?:string;
-  signal?: AbortSignal;
-}): Promise<JudgeEnvironmentResponse> {
-  const requestId = globalThis.crypto?.randomUUID?.() ?? `assist-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  const response = await assistRequestFetch(apiUrl("/api/assist/judge-environment?" + sourceQuery()), {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      requestId,
-      configRevision:input.configRevision,
-      issueBrief: input.issueBrief,
-      sessionId: input.sessionId,
-      traceId: input.traceId,
-      stepLabel: input.stepLabel,
-      stepIndex: input.stepIndex,
-      stepCount: input.stepCount,
-      observationName: input.observationName,
-      traceStepsJson: input.traceStepsJson,
-      sessionNeighborsJson: input.sessionNeighborsJson,
-      cascadePriorJson: input.cascadePriorJson,
-      criteriaText: input.criteriaText,
-      materials: input.materials,
-      sourceContext: input.sourceContext,
-      promptOverride: input.promptOverride,
-      ...Object.fromEntries(new URLSearchParams(sourceQuery())),
-    }),
-    signal: input.signal,
-  });
-  const data = await response.json().catch(() => ({}));
-  if (data.citationContext && data.citationContext.requestId !== requestId) return { ok: false, error: "引用结果与本次请求不一致，请重新判断。" };
-  if (!response.ok || data.ok === false) {
-    return {
-      ok: false,
-      code: data.code,
-      error: String(data.error ?? "辅助判断失败"),
-      ...(typeof data.raw === "string" ? { raw: data.raw } : {}),
-    };
-  }
-  return {
-    ok: true,
-    mode: String(data.mode ?? ""),
-    model: String(data.model ?? ""),
-    citationContext: data.citationContext as CitationContext | undefined,
-    result: data.result as EnvironmentAssistResult,
-    prompt: readAssistPrompt(data),
-    raw: typeof data.raw === "string" ? data.raw : JSON.stringify(data.result ?? {}, null, 2),
-  };
+export function judgeEnvironmentInput(
+  input: JudgeAssistInput<EnvironmentMaterialsSummary>,
+): Promise<AssistPostResponse<EnvironmentAssistResult>> {
+  return assistPostRequest(
+    "judge-environment",
+    judgeRequestBody(input),
+    "辅助判断失败",
+    input.signal,
+  );
 }
 
 export type {
+  AssistPostResponse,
   TraceSummary,
   LocateResult,
   LocateStepResult,

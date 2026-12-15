@@ -5,15 +5,12 @@ import {
   NODE_CHECKS,
   aggregateChecks,
   parseAssistVerdict,
-  readVersionedPromptConfig,
 } from '@agent-optimize/shared/assist-verdict.mjs';
 import {
   ASSIST_EXECUTION_SCHEMA_VERSION,
-  ASSIST_EXECUTION_PROMPT_KEY,
   DEFAULT_EXECUTION_SYSTEM,
   applyExecutionAssistToForm,
   parseExecutionResult,
-  readExecutionPromptConfig,
 } from '@agent-optimize/shared/assist-execution.mjs';
 import {
   ASSIST_ASSEMBLY_SCHEMA_VERSION,
@@ -224,50 +221,4 @@ test("四个节点 parse 包装：checks 输出汇总进 decision，apply 仍可
   const decision = parseDecisionResult(checksInput("D2", ["yes", "unknown"]));
   assert.equal(decision.ok, true);
   assert.equal(decision.value.decision, "unknown");
-});
-
-test("旧版本地提示词（无 checks 格式）回退默认，不再沿用", () => {
-  const storage = {
-    store: {},
-    getItem(key) {
-      return this.store[key] ?? null;
-    },
-    setItem(key, value) {
-      this.store[key] = value;
-    },
-    removeItem(key) {
-      delete this.store[key];
-    },
-  };
-  storage.setItem(
-    ASSIST_EXECUTION_PROMPT_KEY,
-    JSON.stringify({
-      version: 3,
-      system: "旧提示词",
-      userTemplate: "旧模板",
-      updatedAt: "2026-01-01T00:00:00.000Z",
-    }),
-  );
-  const config = readExecutionPromptConfig(storage);
-  assert.equal(config.source, "default");
-  assert.equal(config.system, DEFAULT_EXECUTION_SYSTEM);
-
-  // 共享函数：单判定节点（schema 3）存 v3 仍沿用
-  const shared = readVersionedPromptConfig(
-    storage,
-    "single-node-key",
-    { system: "默认", userTemplate: "默认模板", schemaVersion: 3 },
-  );
-  assert.equal(shared.source, "default"); // 未存过 → 默认
-  storage.setItem(
-    "single-node-key",
-    JSON.stringify({ version: 3, system: "自编", userTemplate: "自编模板" }),
-  );
-  const kept = readVersionedPromptConfig(
-    storage,
-    "single-node-key",
-    { system: "默认", userTemplate: "默认模板", schemaVersion: 3 },
-  );
-  assert.equal(kept.source, "local");
-  assert.equal(kept.system, "自编");
 });

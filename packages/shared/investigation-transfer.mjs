@@ -1,6 +1,6 @@
 /** 排查 JSON 交接。只带走结论，不带走 Trace 原文和密钥；修复/验证不进排查记录，一并丢弃。 */
 
-export const INVESTIGATION_SCHEMA_VERSION = 1;
+const INVESTIGATION_SCHEMA_VERSION = 1;
 
 const DROP_KEYS = /^(raw|rawinput|rawoutput|observations|semantictree|messages|promptoverride|apikey|secretkey|secret|token|password|authorization|fixaction|verificationresult|verification)$/i;
 

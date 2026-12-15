@@ -93,9 +93,8 @@ for (const [id, fn] of nodeCalls)
     assert.equal(result.ok, true);
   });
 
-test("摘要策略：增大步骤摘要长度确实保留尾部证据，并标注截断范围", async () => {
+test("摘要策略：步骤摘要全文保留尾部证据，不再截断", async () => {
   const settings = defaultAssistSettings({ mode: "mock", model: "model" });
-  settings.common.stepSummaryLimit = 500;
   let captured;
   const base = {
     config: {
@@ -123,9 +122,8 @@ test("摘要策略：增大步骤摘要长度确实保留尾部证据，并标�
   };
   await services.locateTraceStep(base);
   assert.match(captured.user, /TAIL_SENTINEL/);
-  settings.common.stepSummaryLimit = 20;
-  await services.locateTraceStep(base);
   const rows = JSON.parse(captured.variables.steps_summary_json);
   assert.equal(rows[0].coverage, "summary");
-  assert.equal(rows[0].truncation.textPreview, true);
+  assert.equal(rows[0].textPreview.endsWith("TAIL_SENTINEL"), true);
+  assert.equal("truncation" in rows[0], false);
 });

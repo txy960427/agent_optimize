@@ -1,6 +1,6 @@
 /** Shared citation protocol. No provider API or browser storage dependency. */
-export const CITATION_VERSION = 1;
-export const REFERENCE_MODES = ["short_quote", "source_only", "off"];
+const CITATION_VERSION = 1;
+const REFERENCE_MODES = ["short_quote", "source_only", "off"];
 const str = value => value == null ? "" : String(value);
 let sequence = 0;
 const uid = () => globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${++sequence}`;
@@ -20,7 +20,7 @@ export function callFieldOrigins(call) {
   ].filter(([,path]) => !!path));
 }
 
-export function sourceText(value) {
+function sourceText(value) {
   if (value == null) return "";
   if (typeof value !== "object") return str(value);
   if (Array.isArray(value)) return value.map(sourceText).join("\n\n");

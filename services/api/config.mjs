@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
-export const envFilePath = fileURLToPath(new URL('../../.env', import.meta.url));
+const envFilePath = fileURLToPath(new URL('../../.env', import.meta.url));
 
 // 读取仓库根 .env（Node 20.12+ 内置），已存在的环境变量优先，便于临时覆盖。
-export function readEnvFile(path = envFilePath) {
+function readEnvFile(path = envFilePath) {
   try {
     process.loadEnvFile(path);
   } catch (error) {
@@ -13,7 +13,7 @@ export function readEnvFile(path = envFilePath) {
   return process.env;
 }
 
-export function langfuseProjectId(publicKey) {
+function langfuseProjectId(publicKey) {
   return createHash('sha256').update(publicKey).digest('hex').slice(0, 8);
 }
 

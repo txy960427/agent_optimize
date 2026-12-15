@@ -37,7 +37,7 @@ async function sidebarDoesNotOverlap() {
   return geometry;
 }
 try {
-  const routes = ['/preface', '/guide', ...['runtime','locate','context','decisions','verify','case','model','environment','observation','supervision','personalization','personalization-platform','evaluation','benchmark','evaluation-loop','conclusion'].map(id => '/learn/' + id)];
+  const routes = ['/preface', '/guide', ...['runtime','locate','context','decisions','verify','case','harness-overview','harness-context','harness-tools','model','environment','observation','supervision','personalization','personalization-platform','evaluation','benchmark','evaluation-loop','conclusion'].map(id => '/learn/' + id)];
   const openings = [];
   for (const route of routes) {
     await go(route);

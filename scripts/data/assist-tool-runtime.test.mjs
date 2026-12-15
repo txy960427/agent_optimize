@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  ASSIST_TOOL_RUNTIME_PROMPT_KEY,
   ASSIST_TOOL_RUNTIME_SCHEMA_VERSION,
   DEFAULT_TOOL_RUNTIME_SYSTEM,
   DEFAULT_TOOL_RUNTIME_USER_TEMPLATE,
@@ -9,9 +8,7 @@ import {
   buildToolRuntimePrompt,
   mockToolRuntimeCompletion,
   parseToolRuntimeResult,
-  readToolRuntimePromptConfig,
   summarizeToolRuntimeMaterials,
-  writeToolRuntimePromptConfig,
 } from "@agent-optimize/shared/assist-tool-runtime.mjs";
 
 test("提示词：是→工具侧责，否→环境；对齐运行条件语感", () => {
@@ -89,29 +86,4 @@ test("mock 是分支理由两段式：先上游否因，再归工具", () => {
   assert.equal(parsed.value.decision, "yes");
   assert.match(parsed.value.reason, /上游工具侧判否/);
   assert.match(parsed.value.reason, /归工具/);
-});
-
-test("本机存过 v3 旧提示词回退新默认；v4 保留", () => {
-  const store = new Map();
-  const storage = {
-    getItem: (k) => (store.has(k) ? store.get(k) : null),
-    setItem: (k, v) => store.set(k, v),
-    removeItem: (k) => store.delete(k),
-  };
-  storage.setItem(
-    ASSIST_TOOL_RUNTIME_PROMPT_KEY,
-    JSON.stringify({
-      version: 3,
-      system: "旧版",
-      userTemplate: "旧版 {{issueBrief}}",
-    }),
-  );
-  assert.equal(readToolRuntimePromptConfig(storage).source, "default");
-  writeToolRuntimePromptConfig(storage, {
-    system: "新版",
-    userTemplate: "新版 {{issueBrief}}",
-  });
-  const local = readToolRuntimePromptConfig(storage);
-  assert.equal(local.source, "local");
-  assert.equal(local.system, "新版");
 });

@@ -6,7 +6,7 @@ import { chapters, chapterForPath, prefaceSections, type Chapter } from '../doma
 const names:Record<string,string>={runtime:'看懂一次运行',locate:'定位异常',context:'核对模型输入',decisions:'判断优化方向',verify:'验证与建设',case:'完整案例'};
 
 // 多课章节的目录：按章内顺序列出课程 id；章落地页与第一条目录同址，高亮守卫见 directoryEntries。
-const chapterLessons:Record<string,string[]>={environment:['environment','observation','supervision'],personalization:['personalization','personalization-platform'],evaluation:['evaluation','benchmark','evaluation-loop'],conclusion:['conclusion']};
+const chapterLessons:Record<string,string[]>={harness:['harness-overview','harness-context','harness-tools'],environment:['environment','observation','supervision'],personalization:['personalization','personalization-platform'],evaluation:['evaluation','benchmark','evaluation-loop'],conclusion:['conclusion']};
 
 type DirectoryEntry={id:string;title:string;href?:string;kind?:'page'|'location';current?:boolean;note?:boolean;children?:{id:string;title:string;href:string;current?:boolean}[]};
 

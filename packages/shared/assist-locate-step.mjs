@@ -11,10 +11,8 @@ export { normalizeAssistPreviewText } from "./assist-preview-text.mjs";
 
 export { normalizeLocateIssue, requireLocateIssue, extractJsonObject };
 
-export const ASSIST_LOCATE_STEP_PROMPT_KEY = "agent-tuning-assist-locate-step-prompt";
 export const ASSIST_ISSUE_STORAGE_KEY = "agent-tuning-assist-issue";
-export const ASSIST_LOCATE_STEP_SCHEMA_VERSION = 2;
-const SUMMARY_LIMIT = 160;
+const ASSIST_LOCATE_STEP_SCHEMA_VERSION = 2;
 
 export const DEFAULT_LOCATE_STEP_SYSTEM = `你是协助用户排查的助手：根据「要查的问题」（哪里不对、期望怎样），在同一条 Trace 内按时间阅读步骤摘要，标出「关键异常起点」那一步。本步只做步骤定位；最终归因到装配、模型或环境留给后续判断。
 
@@ -126,16 +124,8 @@ function asString(value) {
   return value == null ? "" : String(value);
 }
 
-function clip(value, limit = SUMMARY_LIMIT) {
-  const text = String(value ?? "")
-    .replace(/\s+/g, " ")
-    .trim();
-  if (!text) return "";
-  return text.length > limit ? text.slice(0, limit) + "…" : text;
-}
-
-export function summarizeStepsForAssist(steps = [], limit = SUMMARY_LIMIT) {
-  // 定位需要：工具名、模型回复、报错信号、可读工具结果；耗时对本步帮助小，不进摘要
+export function summarizeStepsForAssist(steps = []) {
+  // 定位需要：工具名、模型回复、报错信号、可读工具结果；耗时对本步帮助小，不进摘要。预览全文，不截断。
   return (Array.isArray(steps) ? steps : []).map((step, index) => {
     const toolNames = Array.isArray(step.toolNames)
       ? step.toolNames.map((name) => asString(name).trim()).filter(Boolean)
@@ -150,10 +140,9 @@ export function summarizeStepsForAssist(steps = [], limit = SUMMARY_LIMIT) {
       name,
       errorCount: Number(step.errorCount ?? 0),
       toolNames,
-      textPreview: clip(normalizeAssistPreviewText(step.textPreview), limit),
-      handoffPreview: clip(normalizeAssistPreviewText(step.handoffPreview), limit),
-      coverage:'summary',
-      truncation:{textPreview:!!step.truncation?.textPreview||normalizeAssistPreviewText(step.textPreview).length>limit,handoffPreview:!!step.truncation?.handoffPreview||normalizeAssistPreviewText(step.handoffPreview).length>limit,limit},
+      textPreview: normalizeAssistPreviewText(step.textPreview).replace(/\s+/g, " ").trim(),
+      handoffPreview: normalizeAssistPreviewText(step.handoffPreview).replace(/\s+/g, " ").trim(),
+      coverage: 'summary',
     };
   });
 }
@@ -284,19 +273,18 @@ export function buildLocateStepPrompt({
   issue,
   traceId,
   steps = [],
-  summaryLimit = SUMMARY_LIMIT,
   requestPreview = "",
   outputPreview = "",
   system = DEFAULT_LOCATE_STEP_SYSTEM,
   userTemplate = DEFAULT_LOCATE_STEP_USER_TEMPLATE,
 } = {}) {
-  const summary = summarizeStepsForAssist(steps, summaryLimit);
+  const summary = summarizeStepsForAssist(steps);
   const variables = {
     issue: normalizeLocateIssue(issue) || "（未填写）",
     traceId: asString(traceId).trim() || "（未填写）",
     n: summary.length,
-    request_preview: clip(requestPreview, 180) || "（无）",
-    output_preview: clip(outputPreview, 180) || "（无）",
+    request_preview: String(requestPreview ?? "").replace(/\s+/g, " ").trim() || "（无）",
+    output_preview: String(outputPreview ?? "").replace(/\s+/g, " ").trim() || "（无）",
     steps_summary_json: JSON.stringify(summary, null, 2),
   };
   const user = fillTemplate(userTemplate, variables);
@@ -307,51 +295,6 @@ export function buildLocateStepPrompt({
   };
 }
 
-export function readLocateStepPromptConfig(storage) {
-  try {
-    const raw = storage?.getItem?.(ASSIST_LOCATE_STEP_PROMPT_KEY);
-    if (!raw) {
-      return {
-        system: DEFAULT_LOCATE_STEP_SYSTEM,
-        userTemplate: DEFAULT_LOCATE_STEP_USER_TEMPLATE,
-        source: "default",
-      };
-    }
-    const data = JSON.parse(raw);
-    const system = asString(data.system).trim();
-    const userTemplate = asString(data.userTemplate).trim();
-    if (!system || !userTemplate) {
-      return {
-        system: DEFAULT_LOCATE_STEP_SYSTEM,
-        userTemplate: DEFAULT_LOCATE_STEP_USER_TEMPLATE,
-        source: "default",
-      };
-    }
-    return { system, userTemplate, source: "local" };
-  } catch {
-    return {
-      system: DEFAULT_LOCATE_STEP_SYSTEM,
-      userTemplate: DEFAULT_LOCATE_STEP_USER_TEMPLATE,
-      source: "default",
-    };
-  }
-}
-
-export function writeLocateStepPromptConfig(storage, { system, userTemplate }) {
-  storage.setItem(
-    ASSIST_LOCATE_STEP_PROMPT_KEY,
-    JSON.stringify({
-      system: asString(system),
-      userTemplate: asString(userTemplate),
-      updatedAt: new Date().toISOString(),
-    }),
-  );
-}
-
-export function restoreLocateStepPromptConfig(storage) {
-  storage.removeItem(ASSIST_LOCATE_STEP_PROMPT_KEY);
-  return readLocateStepPromptConfig(storage);
-}
 
 export function writeAssistIssue(storage, { sessionId = "", issue }) {
   const text = normalizeLocateIssue(issue);

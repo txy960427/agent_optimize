@@ -14,8 +14,6 @@ import {
   buildContextVars,
   fillTemplate,
   parseAssistVerdict,
-  readVersionedPromptConfig,
-  writeVersionedPromptConfig,
 } from "./assist-verdict.mjs";
 
 export {
@@ -24,8 +22,7 @@ export {
   requireLocateIssue,
 } from "./assist-locate-trace.mjs";
 
-export const ASSIST_ENVIRONMENT_PROMPT_KEY = "agent-tuning-assist-environment-prompt";
-export const ASSIST_ENVIRONMENT_SCHEMA_VERSION = ASSIST_VERDICT_SCHEMA_VERSION;
+const ASSIST_ENVIRONMENT_SCHEMA_VERSION = ASSIST_VERDICT_SCHEMA_VERSION;
 
 export const DEFAULT_ENVIRONMENT_CRITERIA_TEXT = `1. 报错：本步与同 Trace 是否出现权限、依赖、网络、超时、沙箱、资源、安全拦截等运行类报错迹象。
 2. 通过：未见运行类报错迹象即通过；材料为空同样通过（无报错就是没报错）。
@@ -225,25 +222,4 @@ export function applyEnvironmentAssistToForm(result) {
     note: result.reason || "",
     applied: true,
   };
-}
-
-export function readEnvironmentPromptConfig(storage) {
-  return readVersionedPromptConfig(storage, ASSIST_ENVIRONMENT_PROMPT_KEY, {
-    system: DEFAULT_ENVIRONMENT_SYSTEM,
-    userTemplate: DEFAULT_ENVIRONMENT_USER_TEMPLATE,
-    schemaVersion: ASSIST_ENVIRONMENT_SCHEMA_VERSION,
-  });
-}
-
-export function writeEnvironmentPromptConfig(storage, { system, userTemplate }) {
-  writeVersionedPromptConfig(storage, ASSIST_ENVIRONMENT_PROMPT_KEY, {
-    system,
-    userTemplate,
-    schemaVersion: ASSIST_ENVIRONMENT_SCHEMA_VERSION,
-  });
-}
-
-export function restoreEnvironmentPromptConfig(storage) {
-  storage.removeItem(ASSIST_ENVIRONMENT_PROMPT_KEY);
-  return readEnvironmentPromptConfig(storage);
 }

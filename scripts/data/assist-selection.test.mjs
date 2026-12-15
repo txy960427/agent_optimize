@@ -6,10 +6,7 @@ import {
   applySelectionAssistToForm,
   buildSelectionPrompt,
   parseSelectionResult,
-  readSelectionPromptConfig,
-  restoreSelectionPromptConfig,
   summarizeSelectionMaterials,
-  writeSelectionPromptConfig,
 } from '@agent-optimize/shared/assist-selection.mjs';
 
 const selectionBreakdown = {
@@ -125,23 +122,4 @@ test("无 Skill 场景摘要可组装提示词", () => {
     selectionBreakdown,
   });
   assert.match(prompt.user, /不适用|未见 Skill/);
-});
-
-test("本机提示词读写与恢复", () => {
-  const store = new Map();
-  const storage = {
-    getItem: (key) => (store.has(key) ? store.get(key) : null),
-    setItem: (key, value) => store.set(key, value),
-    removeItem: (key) => store.delete(key),
-  };
-  writeSelectionPromptConfig(storage, {
-    system: "custom-system",
-    userTemplate: "custom-user {{issueBrief}}",
-  });
-  const local = readSelectionPromptConfig(storage);
-  assert.equal(local.source, "local");
-  assert.equal(local.system, "custom-system");
-  restoreSelectionPromptConfig(storage);
-  const restored = readSelectionPromptConfig(storage);
-  assert.equal(restored.source, "default");
 });

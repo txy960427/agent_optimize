@@ -1,6 +1,5 @@
 import type { SourceReference } from "./assist-sources.mjs";
 import type { AssistCheck } from "./assist-verdict.mjs";
-export const ASSIST_EXECUTION_PROMPT_KEY: string;
 export const ASSIST_EXECUTION_SCHEMA_VERSION: number;
 export const DEFAULT_EXECUTION_CRITERIA_TEXT: string;
 export const DEFAULT_EXECUTION_SYSTEM: string;
@@ -16,15 +15,9 @@ export type ExecutionAssistResult = {
   references?: SourceReference[];
 };
 
-export type ExecutionAssistParseOk = { ok: true; value: ExecutionAssistResult };
-export type ExecutionAssistParseFail = { ok: false; error: string };
-export type ExecutionAssistParseResult = ExecutionAssistParseOk | ExecutionAssistParseFail;
-
-export type ExecutionPromptConfig = {
-  system: string;
-  userTemplate: string;
-  source: "default" | "local";
-};
+type ExecutionAssistParseOk = { ok: true; value: ExecutionAssistResult };
+type ExecutionAssistParseFail = { ok: false; error: string };
+type ExecutionAssistParseResult = ExecutionAssistParseOk | ExecutionAssistParseFail;
 
 export type ExecutionMaterialsSummary = {
   summary: string;
@@ -38,12 +31,6 @@ export type ExecutionMaterialsSummary = {
   }>;
   orphanResults: Array<{ index: number; label: string; text: string }>;
   empty: boolean;
-};
-
-export type PromptStorage = {
-  getItem(key: string): string | null;
-  setItem(key: string, value: string): void;
-  removeItem(key: string): void;
 };
 
 export {
@@ -60,6 +47,3 @@ export function applyExecutionAssistToForm(result: ExecutionAssistResult | null 
   note: string;
   applied: boolean;
 };
-export function readExecutionPromptConfig(storage?: PromptStorage | null): ExecutionPromptConfig;
-export function writeExecutionPromptConfig(storage: PromptStorage, input: { system: string; userTemplate: string }): void;
-export function restoreExecutionPromptConfig(storage: PromptStorage): ExecutionPromptConfig;

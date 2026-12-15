@@ -106,9 +106,118 @@ export function localDataPlugin({ store, stores, config, liveStores, settingsSto
     }
     return { store: dataStore, source };
   };
+  // 12 个辅助 POST 路由共用一套外壳：读体 → 配置版本前置守卫 → 调节点入口 →
+  // 版本后置守卫（并发重载后不写回旧配置结果）→ 错误码映射 → 成功信封。
+  const serveAssistPost = async (req, res, snapshot, run) => {
+    const body = await readRequestBody(req);
+    if (body.configRevision && body.configRevision !== snapshot.revision) {
+      res.statusCode = 409; res.end(JSON.stringify({ ok: false, code: 'config_changed', error: '配置已重新加载，请重新开始本次核对。', configRevision: snapshot.revision })); return;
+    }
+    const result = await run(body, snapshot.config);
+    if (assistSettings.getSnapshot().revision !== snapshot.revision) {
+      res.statusCode = 409; res.end(JSON.stringify({ ok: false, code: 'config_changed', error: '配置在核对期间已重新加载，本次结果未采纳。', configRevision: assistSettings.getSnapshot().revision })); return;
+    }
+    if (!result.ok) {
+      res.statusCode = result.code === 'disabled' ? 503
+        : result.code === 'bad_request' ? 400
+          : result.code === 'not_found' ? 404
+            : 422;
+      res.end(JSON.stringify({
+        ok: false,
+        code: result.code,
+        error: result.error,
+        ...(result.raw ? { raw: result.raw } : {}),
+      }));
+      return;
+    }
+    res.end(JSON.stringify({
+      ok: true,
+      mode: result.mode,
+      model: result.model,
+      result: result.value,
+      raw: result.raw,
+      prompt: result.prompt,
+      citationContext: result.citationContext,
+      timings: result.timings,
+      usage: result.usage,
+    }));
+  };
+  // 判断路由的公共入参映射；每节点差异只有入口函数与专属材料字段名。
+  const judgeRoute = (fn, materialFields) => async (body, assistConfig) => fn({
+    config: assistConfig,
+    issueBrief: body.issueBrief ?? body.issue,
+    sessionId: body.sessionId,
+    traceId: body.traceId,
+    stepLabel: body.stepLabel,
+    stepIndex: body.stepIndex,
+    stepCount: body.stepCount,
+    observationName: body.observationName,
+    traceStepsJson: body.traceStepsJson,
+    sessionNeighborsJson: body.sessionNeighborsJson,
+    cascadePriorJson: body.cascadePriorJson,
+    criteriaText: body.criteriaText,
+    materials: body.materials,
+    ...Object.fromEntries(materialFields.map((field) => [field, body[field]])),
+    referenceMode: assistConfig.assist?.referenceMode,
+    requestId: body.requestId,
+    sourceContext: { ...body.sourceContext, source: body.source, project: body.project },
+    system: body.promptOverride?.system,
+    userTemplate: body.promptOverride?.userTemplate,
+  });
+  // 路由表：路径 → 节点入口调用。定位·会话多一段按 source/project 取数（sessionForLocate 优先）。
+  const assistPostRoutes = {
+    'judge-gate': judgeRoute(judgeGateInput, ['breakdown']),
+    'judge-decision': judgeRoute(judgeDecisionInput, ['decisionBreakdown']),
+    'judge-selection': judgeRoute(judgeSelectionInput, ['selectionBreakdown']),
+    'judge-assembly': judgeRoute(judgeAssemblyInput, ['breakdown', 'structure']),
+    'judge-execution': judgeRoute(judgeExecutionInput, ['executionBreakdown']),
+    'judge-history': judgeRoute(judgeHistoryInput, ['historyBreakdown', 'historyActionBreakdown']),
+    'judge-history-action': judgeRoute(judgeHistoryActionInput, ['historyActionBreakdown']),
+    'judge-tool-runtime': judgeRoute(judgeToolRuntimeInput, ['toolRuntimeBreakdown']),
+    'judge-environment': judgeRoute(judgeEnvironmentInput, ['environmentRecords']),
+    'judge-harness-space': judgeRoute(judgeHarnessSpaceInput, ['decisionBreakdown', 'inputBreakdown', 'stepOutput']),
+    'locate-step': (body, assistConfig) => locateTraceStep({
+      config: assistConfig,
+      traceId: body.traceId,
+      issue: body.issue,
+      steps: body.steps,
+      requestPreview: body.requestPreview,
+      outputPreview: body.outputPreview,
+      referenceMode: assistConfig.assist?.referenceMode,
+      requestId: body.requestId,
+      sourceContext: { ...body.sourceContext, source: body.source, project: body.project },
+      system: body.promptOverride?.system,
+      userTemplate: body.promptOverride?.userTemplate,
+    }),
+    'locate-trace': async (body, assistConfig) => {
+      const sourceParam = new URLSearchParams();
+      if (body.source) sourceParam.set('source', String(body.source));
+      if (body.project) sourceParam.set('project', String(body.project));
+      const pickUrl = new URL(`http://127.0.0.1/?${sourceParam}`);
+      const { store: dataStore } = pickStore(pickUrl);
+      // 定位用会话优先走 sessionForLocate（实时源补工具名链）；旧测试桩没有该方法时回退 session。
+      const session = body.sessionId ? await (dataStore.sessionForLocate ?? dataStore.session)(String(body.sessionId)) : null;
+      return locateSessionTrace({
+        config: assistConfig,
+        sessionId: body.sessionId,
+        issue: body.issue,
+        issueBrief: body.issueBrief,
+        symptom: body.symptom,
+        expected: body.expected,
+        traces: session?.traces ?? [],
+        referenceMode: assistConfig.assist?.referenceMode,
+        requestId: body.requestId,
+        sourceContext: { ...body.sourceContext, source: body.source, project: body.project },
+        system: body.promptOverride?.system,
+        userTemplate: body.promptOverride?.userTemplate,
+      });
+    },
+  };
   const install = server => {
     server.middlewares.use(async (req, res, next) => {
-      const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+      // 畸形 URL（如 //）会让 new URL 抛错并崩掉整个开发服务；按无效请求拒绝即可。
+      let url;
+      try { url = new URL(req.url ?? '/', 'http://127.0.0.1'); } catch { res.statusCode = 400; res.end('Invalid URL'); return; }
       let decoded;
       try { decoded = decodeURIComponent(url.pathname).replaceAll('\\', '/'); } catch { res.statusCode = 400; res.end('Invalid path'); return; }
       if (decoded.startsWith('/data/') || decoded.startsWith('/@fs/') && /\/data\//i.test(decoded)) {
@@ -159,7 +268,7 @@ export function localDataPlugin({ store, stores, config, liveStores, settingsSto
             const compiled=compileAssistSettingsPrompt(settings,body.nodeId);
             if(body.previewMode==='template'||!body.context){res.end(JSON.stringify({prompt:{system:compiled.system,user:compiled.userTemplate,composition:compiled.composition,variables:{},model:settings.global.model,configRevision:assistValueFingerprint(settings)},preview:true,previewMode:'template',draft:!!body.settings}));return;}
             const context={...body.context};
-            if(body.nodeId==='locate-trace'&&context.sessionId){const {store:previewStore}=pickStore(url);context.traces=(await previewStore.session(context.sessionId))?.traces??[];}
+            if(body.nodeId==='locate-trace'&&context.sessionId){const {store:previewStore}=pickStore(url);const previewSession=await(previewStore.sessionForLocate??previewStore.session)(context.sessionId);context.traces=previewSession?.traces??[];}
             const previewConfig={...assistConfig,assist:{...assistConfig.assist,...settings.global,referenceMode:settings.common.referenceMode,settings,configured:true,mode:'mock',configRevision:assistValueFingerprint(settings)}};
             const result=await methods[body.nodeId]({...context,config:previewConfig,chat:async()=>({mock:true})});
             if(!result.ok){res.statusCode=400;res.end(JSON.stringify({error:result.error}));return;}
@@ -177,659 +286,9 @@ export function localDataPlugin({ store, stores, config, liveStores, settingsSto
             }));
             return;
           }
-          if (route === 'locate-trace' && req.method === 'POST') {
-            const body = await readRequestBody(req);
-            if(body.configRevision && body.configRevision!==snapshot.revision){
-              res.statusCode=409;res.end(JSON.stringify({ok:false,code:'config_changed',error:'配置已重新加载，请重新开始本次核对。',configRevision:snapshot.revision}));return;
-            }
-            const sourceParam = new URLSearchParams();
-            if (body.source) sourceParam.set('source', String(body.source));
-            if (body.project) sourceParam.set('project', String(body.project));
-            const pickUrl = new URL(`http://127.0.0.1/?${sourceParam}`);
-            const { store: dataStore } = pickStore(pickUrl);
-            const session = body.sessionId ? await dataStore.session(String(body.sessionId)) : null;
-            const result = await locateSessionTrace({
-              config: assistConfig,
-              sessionId: body.sessionId,
-              issue: body.issue,
-              issueBrief: body.issueBrief,
-              symptom: body.symptom,
-              expected: body.expected,
-              traces: session?.traces ?? [],
-              referenceMode: assistConfig.assist?.referenceMode,
-              requestId: body.requestId,
-              sourceContext: { ...body.sourceContext, source: body.source, project: body.project },
-              system: body.promptOverride?.system,
-              userTemplate: body.promptOverride?.userTemplate,
-            });
-            if(assistSettings.getSnapshot().revision!==snapshot.revision){
-              res.statusCode=409;res.end(JSON.stringify({ok:false,code:'config_changed',error:'配置在核对期间已重新加载，本次结果未采纳。',configRevision:assistSettings.getSnapshot().revision}));return;
-            }
-            if (!result.ok) {
-              res.statusCode = result.code === 'disabled' ? 503
-                : result.code === 'bad_request' ? 400
-                  : result.code === 'not_found' ? 404
-                    : 422;
-              res.end(JSON.stringify({
-                ok: false,
-                code: result.code,
-                error: result.error,
-                ...(result.raw ? { raw: result.raw } : {}),
-              }));
-              return;
-            }
-            res.end(JSON.stringify({
-              ok: true,
-              mode: result.mode,
-              model: result.model,
-              result: result.value,
-              raw: result.raw,
-              prompt: result.prompt,
-              citationContext: result.citationContext,
-              timings: result.timings,
-              usage: result.usage,
-            }));
-            return;
-          }
-          if (route === 'locate-step' && req.method === 'POST') {
-            const body = await readRequestBody(req);
-            if(body.configRevision && body.configRevision!==snapshot.revision){
-              res.statusCode=409;res.end(JSON.stringify({ok:false,code:'config_changed',error:'配置已重新加载，请重新开始本次核对。',configRevision:snapshot.revision}));return;
-            }
-            const result = await locateTraceStep({
-              config: assistConfig,
-              traceId: body.traceId,
-              issue: body.issue,
-              steps: body.steps,
-              requestPreview: body.requestPreview,
-              outputPreview: body.outputPreview,
-              referenceMode: assistConfig.assist?.referenceMode,
-              requestId: body.requestId,
-              sourceContext: { ...body.sourceContext, source: body.source, project: body.project },
-              system: body.promptOverride?.system,
-              userTemplate: body.promptOverride?.userTemplate,
-            });
-            if(assistSettings.getSnapshot().revision!==snapshot.revision){
-              res.statusCode=409;res.end(JSON.stringify({ok:false,code:'config_changed',error:'配置在核对期间已重新加载，本次结果未采纳。',configRevision:assistSettings.getSnapshot().revision}));return;
-            }
-            if (!result.ok) {
-              res.statusCode = result.code === 'disabled' ? 503
-                : result.code === 'bad_request' ? 400
-                  : result.code === 'not_found' ? 404
-                    : 422;
-              res.end(JSON.stringify({
-                ok: false,
-                code: result.code,
-                error: result.error,
-                ...(result.raw ? { raw: result.raw } : {}),
-              }));
-              return;
-            }
-            res.end(JSON.stringify({
-              ok: true,
-              mode: result.mode,
-              model: result.model,
-              result: result.value,
-              raw: result.raw,
-              prompt: result.prompt,
-              citationContext: result.citationContext,
-              timings: result.timings,
-              usage: result.usage,
-            }));
-            return;
-          }
-          if (route === 'judge-gate' && req.method === 'POST') {
-            const body = await readRequestBody(req);
-            if(body.configRevision && body.configRevision!==snapshot.revision){
-              res.statusCode=409;res.end(JSON.stringify({ok:false,code:'config_changed',error:'配置已重新加载，请重新开始本次核对。',configRevision:snapshot.revision}));return;
-            }
-            const result = await judgeGateInput({
-              config: assistConfig,
-              issueBrief: body.issueBrief ?? body.issue,
-              sessionId: body.sessionId,
-              traceId: body.traceId,
-              stepLabel: body.stepLabel,
-              stepIndex: body.stepIndex,
-              stepCount: body.stepCount,
-              observationName: body.observationName,
-              traceStepsJson: body.traceStepsJson,
-              sessionNeighborsJson: body.sessionNeighborsJson,
-              cascadePriorJson: body.cascadePriorJson,
-              criteriaText: body.criteriaText,
-              materials: body.materials,
-              breakdown: body.breakdown,
-              referenceMode: assistConfig.assist?.referenceMode,
-              requestId: body.requestId,
-              sourceContext: { ...body.sourceContext, source: body.source, project: body.project },
-              system: body.promptOverride?.system,
-              userTemplate: body.promptOverride?.userTemplate,
-            });
-            if(assistSettings.getSnapshot().revision!==snapshot.revision){
-              res.statusCode=409;res.end(JSON.stringify({ok:false,code:'config_changed',error:'配置在核对期间已重新加载，本次结果未采纳。',configRevision:assistSettings.getSnapshot().revision}));return;
-            }
-            if (!result.ok) {
-              res.statusCode = result.code === 'disabled' ? 503
-                : result.code === 'bad_request' ? 400
-                  : result.code === 'not_found' ? 404
-                    : 422;
-              res.end(JSON.stringify({
-                ok: false,
-                code: result.code,
-                error: result.error,
-                ...(result.raw ? { raw: result.raw } : {}),
-              }));
-              return;
-            }
-            res.end(JSON.stringify({
-              ok: true,
-              mode: result.mode,
-              model: result.model,
-              result: result.value,
-              raw: result.raw,
-              prompt: result.prompt,
-              citationContext: result.citationContext,
-              timings: result.timings,
-              usage: result.usage,
-            }));
-            return;
-          }
-          if (route === 'judge-decision' && req.method === 'POST') {
-            const body = await readRequestBody(req);
-            if(body.configRevision && body.configRevision!==snapshot.revision){
-              res.statusCode=409;res.end(JSON.stringify({ok:false,code:'config_changed',error:'配置已重新加载，请重新开始本次核对。',configRevision:snapshot.revision}));return;
-            }
-            const result = await judgeDecisionInput({
-              config: assistConfig,
-              issueBrief: body.issueBrief ?? body.issue,
-              sessionId: body.sessionId,
-              traceId: body.traceId,
-              stepLabel: body.stepLabel,
-              stepIndex: body.stepIndex,
-              stepCount: body.stepCount,
-              observationName: body.observationName,
-              traceStepsJson: body.traceStepsJson,
-              sessionNeighborsJson: body.sessionNeighborsJson,
-              cascadePriorJson: body.cascadePriorJson,
-              criteriaText: body.criteriaText,
-              materials: body.materials,
-              decisionBreakdown: body.decisionBreakdown,
-              referenceMode: assistConfig.assist?.referenceMode,
-              requestId: body.requestId,
-              sourceContext: { ...body.sourceContext, source: body.source, project: body.project },
-              system: body.promptOverride?.system,
-              userTemplate: body.promptOverride?.userTemplate,
-            });
-            if(assistSettings.getSnapshot().revision!==snapshot.revision){
-              res.statusCode=409;res.end(JSON.stringify({ok:false,code:'config_changed',error:'配置在核对期间已重新加载，本次结果未采纳。',configRevision:assistSettings.getSnapshot().revision}));return;
-            }
-            if (!result.ok) {
-              res.statusCode = result.code === 'disabled' ? 503
-                : result.code === 'bad_request' ? 400
-                  : result.code === 'not_found' ? 404
-                    : 422;
-              res.end(JSON.stringify({
-                ok: false,
-                code: result.code,
-                error: result.error,
-                ...(result.raw ? { raw: result.raw } : {}),
-              }));
-              return;
-            }
-            res.end(JSON.stringify({
-              ok: true,
-              mode: result.mode,
-              model: result.model,
-              result: result.value,
-              raw: result.raw,
-              prompt: result.prompt,
-              citationContext: result.citationContext,
-              timings: result.timings,
-              usage: result.usage,
-            }));
-            return;
-          }
-          if (route === 'judge-harness-space' && req.method === 'POST') {
-            const body = await readRequestBody(req);
-            if(body.configRevision && body.configRevision!==snapshot.revision){
-              res.statusCode=409;res.end(JSON.stringify({ok:false,code:'config_changed',error:'配置已重新加载，请重新开始本次核对。',configRevision:snapshot.revision}));return;
-            }
-            const result = await judgeHarnessSpaceInput({
-              config: assistConfig,
-              issueBrief: body.issueBrief ?? body.issue,
-              sessionId: body.sessionId,
-              traceId: body.traceId,
-              stepLabel: body.stepLabel,
-              stepIndex: body.stepIndex,
-              stepCount: body.stepCount,
-              observationName: body.observationName,
-              traceStepsJson: body.traceStepsJson,
-              sessionNeighborsJson: body.sessionNeighborsJson,
-              cascadePriorJson: body.cascadePriorJson,
-              criteriaText: body.criteriaText,
-              materials: body.materials,
-              decisionBreakdown: body.decisionBreakdown,
-              inputBreakdown: body.inputBreakdown,
-              stepOutput: body.stepOutput,
-              referenceMode: assistConfig.assist?.referenceMode,
-              requestId: body.requestId,
-              sourceContext: { ...body.sourceContext, source: body.source, project: body.project },
-              system: body.promptOverride?.system,
-              userTemplate: body.promptOverride?.userTemplate,
-            });
-            if(assistSettings.getSnapshot().revision!==snapshot.revision){
-              res.statusCode=409;res.end(JSON.stringify({ok:false,code:'config_changed',error:'配置在核对期间已重新加载，本次结果未采纳。',configRevision:assistSettings.getSnapshot().revision}));return;
-            }
-            if (!result.ok) {
-              res.statusCode = result.code === 'disabled' ? 503
-                : result.code === 'bad_request' ? 400
-                  : result.code === 'not_found' ? 404
-                    : 422;
-              res.end(JSON.stringify({
-                ok: false,
-                code: result.code,
-                error: result.error,
-                ...(result.raw ? { raw: result.raw } : {}),
-              }));
-              return;
-            }
-            res.end(JSON.stringify({
-              ok: true,
-              mode: result.mode,
-              model: result.model,
-              result: result.value,
-              raw: result.raw,
-              prompt: result.prompt,
-              citationContext: result.citationContext,
-              timings: result.timings,
-              usage: result.usage,
-            }));
-            return;
-          }
-          if (route === 'judge-assembly' && req.method === 'POST') {
-            const body = await readRequestBody(req);
-            if(body.configRevision && body.configRevision!==snapshot.revision){
-              res.statusCode=409;res.end(JSON.stringify({ok:false,code:'config_changed',error:'配置已重新加载，请重新开始本次核对。',configRevision:snapshot.revision}));return;
-            }
-            const result = await judgeAssemblyInput({
-              config: assistConfig,
-              issueBrief: body.issueBrief ?? body.issue,
-              sessionId: body.sessionId,
-              traceId: body.traceId,
-              stepLabel: body.stepLabel,
-              stepIndex: body.stepIndex,
-              stepCount: body.stepCount,
-              observationName: body.observationName,
-              traceStepsJson: body.traceStepsJson,
-              sessionNeighborsJson: body.sessionNeighborsJson,
-              cascadePriorJson: body.cascadePriorJson,
-              criteriaText: body.criteriaText,
-              materials: body.materials,
-              breakdown: body.breakdown,
-              structure: body.structure,
-              referenceMode: assistConfig.assist?.referenceMode,
-              requestId: body.requestId,
-              sourceContext: { ...body.sourceContext, source: body.source, project: body.project },
-              system: body.promptOverride?.system,
-              userTemplate: body.promptOverride?.userTemplate,
-            });
-            if(assistSettings.getSnapshot().revision!==snapshot.revision){
-              res.statusCode=409;res.end(JSON.stringify({ok:false,code:'config_changed',error:'配置在核对期间已重新加载，本次结果未采纳。',configRevision:assistSettings.getSnapshot().revision}));return;
-            }
-            if (!result.ok) {
-              res.statusCode = result.code === 'disabled' ? 503
-                : result.code === 'bad_request' ? 400
-                  : result.code === 'not_found' ? 404
-                    : 422;
-              res.end(JSON.stringify({
-                ok: false,
-                code: result.code,
-                error: result.error,
-                ...(result.raw ? { raw: result.raw } : {}),
-              }));
-              return;
-            }
-            res.end(JSON.stringify({
-              ok: true,
-              mode: result.mode,
-              model: result.model,
-              result: result.value,
-              raw: result.raw,
-              prompt: result.prompt,
-              citationContext: result.citationContext,
-              timings: result.timings,
-              usage: result.usage,
-            }));
-            return;
-          }
-          if (route === 'judge-selection' && req.method === 'POST') {
-            const body = await readRequestBody(req);
-            if(body.configRevision && body.configRevision!==snapshot.revision){
-              res.statusCode=409;res.end(JSON.stringify({ok:false,code:'config_changed',error:'配置已重新加载，请重新开始本次核对。',configRevision:snapshot.revision}));return;
-            }
-            const result = await judgeSelectionInput({
-              config: assistConfig,
-              issueBrief: body.issueBrief ?? body.issue,
-              sessionId: body.sessionId,
-              traceId: body.traceId,
-              stepLabel: body.stepLabel,
-              stepIndex: body.stepIndex,
-              stepCount: body.stepCount,
-              observationName: body.observationName,
-              traceStepsJson: body.traceStepsJson,
-              sessionNeighborsJson: body.sessionNeighborsJson,
-              cascadePriorJson: body.cascadePriorJson,
-              criteriaText: body.criteriaText,
-              materials: body.materials,
-              selectionBreakdown: body.selectionBreakdown,
-              referenceMode: assistConfig.assist?.referenceMode,
-              requestId: body.requestId,
-              sourceContext: { ...body.sourceContext, source: body.source, project: body.project },
-              system: body.promptOverride?.system,
-              userTemplate: body.promptOverride?.userTemplate,
-            });
-            if(assistSettings.getSnapshot().revision!==snapshot.revision){
-              res.statusCode=409;res.end(JSON.stringify({ok:false,code:'config_changed',error:'配置在核对期间已重新加载，本次结果未采纳。',configRevision:assistSettings.getSnapshot().revision}));return;
-            }
-            if (!result.ok) {
-              res.statusCode = result.code === 'disabled' ? 503
-                : result.code === 'bad_request' ? 400
-                  : result.code === 'not_found' ? 404
-                    : 422;
-              res.end(JSON.stringify({
-                ok: false,
-                code: result.code,
-                error: result.error,
-                ...(result.raw ? { raw: result.raw } : {}),
-              }));
-              return;
-            }
-            res.end(JSON.stringify({
-              ok: true,
-              mode: result.mode,
-              model: result.model,
-              result: result.value,
-              raw: result.raw,
-              prompt: result.prompt,
-              citationContext: result.citationContext,
-              timings: result.timings,
-              usage: result.usage,
-            }));
-            return;
-          }
-          if (route === 'judge-execution' && req.method === 'POST') {
-            const body = await readRequestBody(req);
-            if(body.configRevision && body.configRevision!==snapshot.revision){
-              res.statusCode=409;res.end(JSON.stringify({ok:false,code:'config_changed',error:'配置已重新加载，请重新开始本次核对。',configRevision:snapshot.revision}));return;
-            }
-            const result = await judgeExecutionInput({
-              config: assistConfig,
-              issueBrief: body.issueBrief ?? body.issue,
-              sessionId: body.sessionId,
-              traceId: body.traceId,
-              stepLabel: body.stepLabel,
-              stepIndex: body.stepIndex,
-              stepCount: body.stepCount,
-              observationName: body.observationName,
-              traceStepsJson: body.traceStepsJson,
-              sessionNeighborsJson: body.sessionNeighborsJson,
-              cascadePriorJson: body.cascadePriorJson,
-              criteriaText: body.criteriaText,
-              materials: body.materials,
-              executionBreakdown: body.executionBreakdown,
-              referenceMode: assistConfig.assist?.referenceMode,
-              requestId: body.requestId,
-              sourceContext: { ...body.sourceContext, source: body.source, project: body.project },
-              system: body.promptOverride?.system,
-              userTemplate: body.promptOverride?.userTemplate,
-            });
-            if(assistSettings.getSnapshot().revision!==snapshot.revision){
-              res.statusCode=409;res.end(JSON.stringify({ok:false,code:'config_changed',error:'配置在核对期间已重新加载，本次结果未采纳。',configRevision:assistSettings.getSnapshot().revision}));return;
-            }
-            if (!result.ok) {
-              res.statusCode = result.code === 'disabled' ? 503
-                : result.code === 'bad_request' ? 400
-                  : result.code === 'not_found' ? 404
-                    : 422;
-              res.end(JSON.stringify({
-                ok: false,
-                code: result.code,
-                error: result.error,
-                ...(result.raw ? { raw: result.raw } : {}),
-              }));
-              return;
-            }
-            res.end(JSON.stringify({
-              ok: true,
-              mode: result.mode,
-              model: result.model,
-              result: result.value,
-              raw: result.raw,
-              prompt: result.prompt,
-              citationContext: result.citationContext,
-              timings: result.timings,
-              usage: result.usage,
-            }));
-            return;
-          }
-          if (route === 'judge-history' && req.method === 'POST') {
-            const body = await readRequestBody(req);
-            if(body.configRevision && body.configRevision!==snapshot.revision){
-              res.statusCode=409;res.end(JSON.stringify({ok:false,code:'config_changed',error:'配置已重新加载，请重新开始本次核对。',configRevision:snapshot.revision}));return;
-            }
-            const result = await judgeHistoryInput({
-              config: assistConfig,
-              issueBrief: body.issueBrief ?? body.issue,
-              sessionId: body.sessionId,
-              traceId: body.traceId,
-              stepLabel: body.stepLabel,
-              stepIndex: body.stepIndex,
-              stepCount: body.stepCount,
-              observationName: body.observationName,
-              traceStepsJson: body.traceStepsJson,
-              sessionNeighborsJson: body.sessionNeighborsJson,
-              cascadePriorJson: body.cascadePriorJson,
-              criteriaText: body.criteriaText,
-              materials: body.materials,
-              historyBreakdown: body.historyBreakdown,
-              historyActionBreakdown: body.historyActionBreakdown,
-              referenceMode: assistConfig.assist?.referenceMode,
-              requestId: body.requestId,
-              sourceContext: { ...body.sourceContext, source: body.source, project: body.project },
-              system: body.promptOverride?.system,
-              userTemplate: body.promptOverride?.userTemplate,
-            });
-            if(assistSettings.getSnapshot().revision!==snapshot.revision){
-              res.statusCode=409;res.end(JSON.stringify({ok:false,code:'config_changed',error:'配置在核对期间已重新加载，本次结果未采纳。',configRevision:assistSettings.getSnapshot().revision}));return;
-            }
-            if (!result.ok) {
-              res.statusCode = result.code === 'disabled' ? 503
-                : result.code === 'bad_request' ? 400
-                  : result.code === 'not_found' ? 404
-                    : 422;
-              res.end(JSON.stringify({
-                ok: false,
-                code: result.code,
-                error: result.error,
-                ...(result.raw ? { raw: result.raw } : {}),
-              }));
-              return;
-            }
-            res.end(JSON.stringify({
-              ok: true,
-              mode: result.mode,
-              model: result.model,
-              result: result.value,
-              raw: result.raw,
-              prompt: result.prompt,
-              citationContext: result.citationContext,
-              timings: result.timings,
-              usage: result.usage,
-            }));
-            return;
-          }
-          if (route === 'judge-history-action' && req.method === 'POST') {
-            const body = await readRequestBody(req);
-            if(body.configRevision && body.configRevision!==snapshot.revision){
-              res.statusCode=409;res.end(JSON.stringify({ok:false,code:'config_changed',error:'配置已重新加载，请重新开始本次核对。',configRevision:snapshot.revision}));return;
-            }
-            const result = await judgeHistoryActionInput({
-              config: assistConfig,
-              issueBrief: body.issueBrief ?? body.issue,
-              sessionId: body.sessionId,
-              traceId: body.traceId,
-              stepLabel: body.stepLabel,
-              stepIndex: body.stepIndex,
-              stepCount: body.stepCount,
-              observationName: body.observationName,
-              traceStepsJson: body.traceStepsJson,
-              sessionNeighborsJson: body.sessionNeighborsJson,
-              cascadePriorJson: body.cascadePriorJson,
-              criteriaText: body.criteriaText,
-              materials: body.materials,
-              historyActionBreakdown: body.historyActionBreakdown,
-              referenceMode: assistConfig.assist?.referenceMode,
-              requestId: body.requestId,
-              sourceContext: { ...body.sourceContext, source: body.source, project: body.project },
-              system: body.promptOverride?.system,
-              userTemplate: body.promptOverride?.userTemplate,
-            });
-            if(assistSettings.getSnapshot().revision!==snapshot.revision){
-              res.statusCode=409;res.end(JSON.stringify({ok:false,code:'config_changed',error:'配置在核对期间已重新加载，本次结果未采纳。',configRevision:assistSettings.getSnapshot().revision}));return;
-            }
-            if (!result.ok) {
-              res.statusCode = result.code === 'disabled' ? 503
-                : result.code === 'bad_request' ? 400
-                  : result.code === 'not_found' ? 404
-                    : 422;
-              res.end(JSON.stringify({
-                ok: false,
-                code: result.code,
-                error: result.error,
-                ...(result.raw ? { raw: result.raw } : {}),
-              }));
-              return;
-            }
-            res.end(JSON.stringify({
-              ok: true,
-              mode: result.mode,
-              model: result.model,
-              result: result.value,
-              raw: result.raw,
-              prompt: result.prompt,
-              citationContext: result.citationContext,
-              timings: result.timings,
-              usage: result.usage,
-            }));
-            return;
-          }
-          if (route === 'judge-tool-runtime' && req.method === 'POST') {
-            const body = await readRequestBody(req);
-            if(body.configRevision && body.configRevision!==snapshot.revision){
-              res.statusCode=409;res.end(JSON.stringify({ok:false,code:'config_changed',error:'配置已重新加载，请重新开始本次核对。',configRevision:snapshot.revision}));return;
-            }
-            const result = await judgeToolRuntimeInput({
-              config: assistConfig,
-              issueBrief: body.issueBrief ?? body.issue,
-              sessionId: body.sessionId,
-              traceId: body.traceId,
-              stepLabel: body.stepLabel,
-              stepIndex: body.stepIndex,
-              stepCount: body.stepCount,
-              observationName: body.observationName,
-              traceStepsJson: body.traceStepsJson,
-              sessionNeighborsJson: body.sessionNeighborsJson,
-              cascadePriorJson: body.cascadePriorJson,
-              criteriaText: body.criteriaText,
-              materials: body.materials,
-              toolRuntimeBreakdown: body.toolRuntimeBreakdown,
-              referenceMode: assistConfig.assist?.referenceMode,
-              requestId: body.requestId,
-              sourceContext: { ...body.sourceContext, source: body.source, project: body.project },
-              system: body.promptOverride?.system,
-              userTemplate: body.promptOverride?.userTemplate,
-            });
-            if(assistSettings.getSnapshot().revision!==snapshot.revision){
-              res.statusCode=409;res.end(JSON.stringify({ok:false,code:'config_changed',error:'配置在核对期间已重新加载，本次结果未采纳。',configRevision:assistSettings.getSnapshot().revision}));return;
-            }
-            if (!result.ok) {
-              res.statusCode = result.code === 'disabled' ? 503
-                : result.code === 'bad_request' ? 400
-                  : result.code === 'not_found' ? 404
-                    : 422;
-              res.end(JSON.stringify({
-                ok: false,
-                code: result.code,
-                error: result.error,
-                ...(result.raw ? { raw: result.raw } : {}),
-              }));
-              return;
-            }
-            res.end(JSON.stringify({
-              ok: true,
-              mode: result.mode,
-              model: result.model,
-              result: result.value,
-              raw: result.raw,
-              prompt: result.prompt,
-              citationContext: result.citationContext,
-              timings: result.timings,
-              usage: result.usage,
-            }));
-            return;
-          }
-          if (route === 'judge-environment' && req.method === 'POST') {
-            const body = await readRequestBody(req);
-            if(body.configRevision && body.configRevision!==snapshot.revision){
-              res.statusCode=409;res.end(JSON.stringify({ok:false,code:'config_changed',error:'配置已重新加载，请重新开始本次核对。',configRevision:snapshot.revision}));return;
-            }
-            const result = await judgeEnvironmentInput({
-              config: assistConfig,
-              issueBrief: body.issueBrief ?? body.issue,
-              sessionId: body.sessionId,
-              traceId: body.traceId,
-              stepLabel: body.stepLabel,
-              stepIndex: body.stepIndex,
-              stepCount: body.stepCount,
-              observationName: body.observationName,
-              traceStepsJson: body.traceStepsJson,
-              sessionNeighborsJson: body.sessionNeighborsJson,
-              cascadePriorJson: body.cascadePriorJson,
-              criteriaText: body.criteriaText,
-              materials: body.materials,
-              environmentRecords: body.environmentRecords,
-              referenceMode: assistConfig.assist?.referenceMode,
-              requestId: body.requestId,
-              sourceContext: { ...body.sourceContext, source: body.source, project: body.project },
-              system: body.promptOverride?.system,
-              userTemplate: body.promptOverride?.userTemplate,
-            });
-            if(assistSettings.getSnapshot().revision!==snapshot.revision){
-              res.statusCode=409;res.end(JSON.stringify({ok:false,code:'config_changed',error:'配置在核对期间已重新加载，本次结果未采纳。',configRevision:assistSettings.getSnapshot().revision}));return;
-            }
-            if (!result.ok) {
-              res.statusCode = result.code === 'disabled' ? 503
-                : result.code === 'bad_request' ? 400
-                  : result.code === 'not_found' ? 404
-                    : 422;
-              res.end(JSON.stringify({
-                ok: false,
-                code: result.code,
-                error: result.error,
-                ...(result.raw ? { raw: result.raw } : {}),
-              }));
-              return;
-            }
-            res.end(JSON.stringify({
-              ok: true,
-              mode: result.mode,
-              model: result.model,
-              result: result.value,
-              raw: result.raw,
-              prompt: result.prompt,
-              citationContext: result.citationContext,
-              timings: result.timings,
-              usage: result.usage,
-            }));
+          const postRoute = assistPostRoutes[route];
+          if (postRoute && req.method === 'POST') {
+            await serveAssistPost(req, res, snapshot, postRoute);
             return;
           }
           res.statusCode = req.method === 'GET' || req.method === 'POST' ? 404 : 405;

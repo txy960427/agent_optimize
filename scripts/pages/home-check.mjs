@@ -36,8 +36,12 @@ try {
   assert.equal(new URL(page.url()).hash, '#/');
   await page.getByRole('button', { name: '地图选择Harness 调优技术', exact: true }).click();
   await expect(page.locator('.hc-map-chapter-heading h2')).toHaveText('Harness 调优技术');
-  await page.getByRole('button', { name: '查看章节规划', exact: true }).click();
-  await expect(page.locator('#chapters [data-chapter=harness]')).toBeFocused();
+  // 第 2 章已上线：地图卡片按钮从“查看章节规划”变为“阅读本章”，点击后直达章首课。
+  await page.getByRole('button', { name: '阅读本章', exact: true }).click();
+  await expect(page.locator('.reading-header h1')).toHaveText('Harness 总览：编排、状态与控制');
+  assert.equal(new URL(page.url()).hash, '#/learn/harness-overview', 'Harness chapter card must open the chapter');
+  await go('/');
+  await page.locator('.hc-map-stage').waitFor();
   await page.evaluate(() => scrollTo(0, 0));
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.getByRole('button', { name: '重新演示', exact: true }).click();

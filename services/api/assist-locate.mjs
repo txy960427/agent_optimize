@@ -38,11 +38,6 @@ import {
   summarizeSelectionMaterials,
 } from '@agent-optimize/shared/assist-selection.mjs';
 import {
-  buildToolSelectionPrompt,
-  parseToolSelectionResult,
-  summarizeToolSelectionMaterials,
-} from '@agent-optimize/shared/assist-tool-selection.mjs';
-import {
   buildExecutionPrompt,
   parseExecutionResult,
   summarizeExecutionMaterials,
@@ -77,6 +72,102 @@ function configuredNodePrompt(config,nodeId,legacy) {
 function promptSnapshot(prompt,config,materials) {
   return {...prompt, configRevision:config.assist?.configRevision??null, model:config.assist?.model??null,
     materialFingerprint:assistValueFingerprint(materials)};
+}
+
+// —— 判断/定位公共骨架（十步单表驱动） ——
+// 十步：配置覆盖判断标准 → 配置守卫 → 问题规范化与入参守卫（顺序按节点） → 材料摘要 →
+// 来源捆绑 → 提示词构建 → 绑定+快照 → 调用+mock 分支 → 解析 → 引用+返回。
+// 每节点差异收敛为一张规格（nodeId/守卫/材料摘要/构建/mock/解析/返回字段序）；
+// 行为基线由 scripts/data/assist-locate-entry-parity.test.mjs 与提示词快照
+// （measure-node-inputs --dump，12 节点 2627 条）钉死——改骨架不改行为。
+const JUDGE_DISABLED_ERROR = 'LLM辅助判断尚未配置。请在仓库根 .env 设置 ASSIST_LLM_MODE=mock，或配置 ASSIST_LLM_BASE_URL / ASSIST_LLM_API_KEY / ASSIST_LLM_MODEL。';
+const LOCATE_DISABLED_ERROR = 'LLM辅助定位尚未配置。请在仓库根 .env 设置 ASSIST_LLM_MODE=mock，或配置 ASSIST_LLM_BASE_URL / ASSIST_LLM_API_KEY / ASSIST_LLM_MODEL。';
+
+function criteriaTextFromSettings(config, nodeId) {
+  const node = config.assist.settings.nodes[nodeId];
+  return node.sections.find((s) => s.title === '怎么判断')?.text ?? node.sections.find((s) => s.title === '排查步骤')?.text ?? '';
+}
+
+// 判断节点共用：问题校验在前、traceId 在后（与原实现顺序一致）
+function judgeValidate(input) {
+  const text = normalizeLocateIssue(input.issueBrief);
+  const issueError = requireLocateIssue(text);
+  if (issueError) return { error: { ok: false, code: 'bad_request', error: issueError } };
+  if (!input.traceId) return { error: { ok: false, code: 'bad_request', error: '缺少 traceId。' } };
+  return { text };
+}
+
+// 判断节点共用：提示词构建的 13 个公共字段（默认值语义与原解构默认一致：仅 undefined 取默认）
+function judgeBuildArgs(input, bundle) {
+  return {
+    issueBrief: bundle.issueBrief,
+    sessionId: input.sessionId,
+    traceId: input.traceId,
+    stepLabel: input.stepLabel,
+    stepIndex: input.stepIndex,
+    stepCount: input.stepCount,
+    observationName: input.observationName,
+    traceStepsJson: input.traceStepsJson === undefined ? [] : input.traceStepsJson,
+    sessionNeighborsJson: input.sessionNeighborsJson === undefined ? [] : input.sessionNeighborsJson,
+    cascadePriorJson: input.cascadePriorJson === undefined ? [] : input.cascadePriorJson,
+    criteriaText: bundle.criteriaText,
+    materials: bundle.materials,
+  };
+}
+
+// 判断节点共用的规格默认值（守卫文案/判断标准覆盖/校验/构建参数/来源上下文）
+function judgeSpec(spec) {
+  return {
+    disabledMessage: JUDGE_DISABLED_ERROR,
+    criteriaFromSettings: true,
+    validate: judgeValidate,
+    buildArgs: judgeBuildArgs,
+    context: (input) => ({ ...input.sourceContext, sessionId: input.sessionId, traceId: input.traceId, stepIndex: input.stepIndex, observationName: input.observationName }),
+    ...spec,
+  };
+}
+
+async function runAssistNode(spec, input) {
+  const { config, system, userTemplate, referenceMode, requestId, chat = readChatCompletion } = input;
+  let criteriaText = input.criteriaText;
+  if (spec.criteriaFromSettings && config?.assist?.settings) criteriaText = criteriaTextFromSettings(config, spec.nodeId);
+  if (!config?.assist?.configured) {
+    return { ok: false, code: 'disabled', error: spec.disabledMessage };
+  }
+  const validated = spec.validate(input);
+  if (validated.error) return validated.error;
+  const text = validated.text;
+  const materials = spec.summarize(input);
+  const emptyError = spec.emptyGuard ? spec.emptyGuard(materials) : null;
+  if (emptyError) return emptyError;
+  const sourceStarted = performance.now();
+  const bundle = prepareSourceBundle({
+    nodeId: spec.nodeId, materials, issueBrief: text, criteriaText,
+    context: spec.context(input), requestId, mode: referenceMode || config.assist?.referenceMode,
+  });
+  const prompt = spec.build({
+    ...spec.buildArgs(input, bundle),
+    ...configuredNodePrompt(config, spec.nodeId, { system, userTemplate }),
+  });
+  const boundPrompt = promptSnapshot(bindSourcePrompt(prompt, bundle, { instructionsIncluded: !!config.assist?.settings }), config, bundle.materials);
+  const modelStarted = performance.now();
+  const completion = await chat(config, boundPrompt);
+  const modelMs = performance.now() - modelStarted;
+  let raw = completion.mock ? spec.mock(text, materials, input) : completion.text;
+  if (completion.mock && bundle.mode !== 'off') raw = JSON.stringify(mockSourceReferences(JSON.parse(raw), bundle));
+  const parsed = spec.parse(raw, materials, input);
+  if (!parsed.ok) {
+    return { ok: false, code: 'parse_error', error: parsed.error, raw, prompt: boundPrompt };
+  }
+  const validationStarted = performance.now();
+  const citationContext = resolveSourceReferences(parsed.value, bundle);
+  const validationMs = performance.now() - validationStarted;
+  const head = { ok: true, mode: config.assist.mode, model: config.assist.model, value: parsed.value, citationContext };
+  const timings = { prepareMs: modelStarted - sourceStarted, modelMs, validationMs, totalMs: performance.now() - sourceStarted };
+  const usage = completion.usage || null;
+  return spec.promptBeforeTimings
+    ? { ...head, prompt: boundPrompt, timings, usage, raw }
+    : { ...head, timings, usage, raw, prompt: boundPrompt };
 }
 
 export function mockLocateCompletion({ issue = '', traces = [] }) {
@@ -118,7 +209,7 @@ export function mockLocateCompletion({ issue = '', traces = [] }) {
             ? '按时间顺序，这是第一条带异常埋点的 Trace（mock）。'
             : '会话内没有 ERROR 埋点，mock 回落到较后一条供联调。',
         evidence: [
-          `input: ${String(row.input ?? '').slice(0, 80)}`,
+          `input: ${String(row.input ?? '')}`,
           `errorCount: ${Number(row.errorCount ?? 0)}`,
         ],
       },
@@ -242,85 +333,35 @@ export async function readChatCompletion(config, { system, user }) {
   }
 }
 
-export async function locateSessionTrace({
-  config,
-  sessionId,
-  issue,
-  issueBrief,
-  symptom,
-  expected,
-  traces,
-  system,
-  userTemplate,
-  referenceMode,
-  requestId,
-  sourceContext = {},
-  chat = readChatCompletion,
-}) {
-  if (!config?.assist?.configured) {
-    return {
-      ok: false,
-      code: 'disabled',
-      error: 'LLM辅助定位尚未配置。请在仓库根 .env 设置 ASSIST_LLM_MODE=mock，或配置 ASSIST_LLM_BASE_URL / ASSIST_LLM_API_KEY / ASSIST_LLM_MODEL。',
-    };
-  }
-  if (!sessionId) {
-    return { ok: false, code: 'bad_request', error: '缺少 sessionId。' };
-  }
-  const text =
-    normalizeLocateIssue(issueBrief) ||
-    normalizeLocateIssue(issue) ||
-    normalizeLocateIssue([symptom, expected].filter(Boolean).join('；'));
-  const issueError = requireLocateIssue(text);
-  if (issueError) {
-    return { ok: false, code: 'bad_request', error: issueError };
-  }
-  if (!Array.isArray(traces) || traces.length === 0) {
-    return { ok: false, code: 'not_found', error: '当前会话没有可定位的 Trace。' };
-  }
-
-  const sourceStarted = performance.now();
-  const bundle = prepareSourceBundle({
-    nodeId: "locate-trace", materials: { traces: summarizeTracesForAssist(traces,config.assist?.settings?.common.traceSummaryLimit) }, issueBrief: text,
-    context: { ...sourceContext, sessionId }, requestId, mode: referenceMode || config.assist?.referenceMode,
-  });
-  const prompt = buildLocatePrompt({
-    issue: bundle.issueBrief,
-    sessionId,
-    traces: bundle.materials.traces,
-    ...configuredNodePrompt(config, "locate-trace", {system,userTemplate}),
-    summaryLimit:config.assist?.settings?.common.traceSummaryLimit,
-  });
-  const boundPrompt = promptSnapshot(bindSourcePrompt(prompt, bundle,{instructionsIncluded:!!config.assist?.settings}),config,bundle.materials);
-  const modelStarted = performance.now();
-  const completion = await chat(config, boundPrompt);
-  const modelMs = performance.now() - modelStarted;
-  let raw =
-    completion.mock
-      ? mockLocateCompletion({ issue: text, traces })
-      : completion.text;
-  if (completion.mock && bundle.mode !== "off") raw = JSON.stringify(mockSourceReferences(JSON.parse(raw), bundle));
-  const parsed = parseLocateResult(raw, traces);
-  if (!parsed.ok) {
-    return { ok: false, code: 'parse_error', error: parsed.error, raw, prompt: boundPrompt };
-  }
-  const validationStarted = performance.now();
-  const citationContext = resolveSourceReferences(parsed.value, bundle);
-  const validationMs = performance.now() - validationStarted;
-  return {
-    ok: true,
-    mode: config.assist.mode,
-    model: config.assist.model,
-    value: parsed.value,
-    citationContext,
-    prompt: boundPrompt,
-    timings: { prepareMs: modelStarted - sourceStarted, modelMs, validationMs, totalMs: performance.now() - sourceStarted },
-    usage: completion.usage || null,
-    raw,
-  };
+export async function locateSessionTrace(input) {
+  return runAssistNode({
+    nodeId: 'locate-trace',
+    disabledMessage: LOCATE_DISABLED_ERROR,
+    // 守卫顺序与原实现一致：sessionId → 问题（issueBrief/issue/症状与预期回退）→ traces 非空
+    validate: ({ sessionId, issueBrief, issue, symptom, expected, traces }) => {
+      if (!sessionId) return { error: { ok: false, code: 'bad_request', error: '缺少 sessionId。' } };
+      const text =
+        normalizeLocateIssue(issueBrief) ||
+        normalizeLocateIssue(issue) ||
+        normalizeLocateIssue([symptom, expected].filter(Boolean).join('；'));
+      const issueError = requireLocateIssue(text);
+      if (issueError) return { error: { ok: false, code: 'bad_request', error: issueError } };
+      if (!Array.isArray(traces) || traces.length === 0) {
+        return { error: { ok: false, code: 'not_found', error: '当前会话没有可定位的 Trace。' } };
+      }
+      return { text };
+    },
+    summarize: ({ traces }) => ({ traces: summarizeTracesForAssist(traces) }),
+    context: (input) => ({ ...input.sourceContext, sessionId: input.sessionId }),
+    build: buildLocatePrompt,
+    buildArgs: (input, bundle) => ({ issue: bundle.issueBrief, sessionId: input.sessionId, traces: bundle.materials.traces }),
+    mock: (text, _materials, input) => mockLocateCompletion({ issue: text, traces: input.traces }),
+    parse: (raw, _materials, input) => parseLocateResult(raw, input.traces),
+    promptBeforeTimings: true,
+  }, input);
 }
 
-export function mockLocateStepCompletion({ issue = '', steps = [] }) {
+function mockLocateStepCompletion({ issue = '', steps = [] }) {
   const rows = summarizeStepsForAssist(steps);
   const firstErrorIndex = rows.findIndex((step) => Number(step.errorCount ?? 0) > 0);
   const backgroundIndex = rows.findIndex((step) =>
@@ -372,84 +413,37 @@ export function mockLocateStepCompletion({ issue = '', steps = [] }) {
   });
 }
 
-export async function locateTraceStep({
-  config,
-  traceId,
-  issue,
-  steps,
-  requestPreview,
-  outputPreview,
-  system,
-  userTemplate,
-  referenceMode,
-  requestId,
-  sourceContext = {},
-  chat = readChatCompletion,
-}) {
-  if (!config?.assist?.configured) {
-    return {
-      ok: false,
-      code: 'disabled',
-      error: 'LLM辅助定位尚未配置。请在仓库根 .env 设置 ASSIST_LLM_MODE=mock，或配置 ASSIST_LLM_BASE_URL / ASSIST_LLM_API_KEY / ASSIST_LLM_MODEL。',
-    };
-  }
-  if (!traceId) {
-    return { ok: false, code: 'bad_request', error: '缺少 traceId。' };
-  }
-  const text = normalizeLocateIssue(issue);
-  const issueError = requireLocateIssue(text);
-  if (issueError) {
-    return { ok: false, code: 'bad_request', error: issueError };
-  }
-  const summary = summarizeStepsForAssist(steps,config.assist?.settings?.common.stepSummaryLimit);
-  if (!summary.length) {
-    return { ok: false, code: 'not_found', error: '当前 Trace 没有可定位的步骤。' };
-  }
-
-  const sourceStarted = performance.now();
-  const bundle = prepareSourceBundle({
-    nodeId: "locate-step", materials: { steps: summary }, issueBrief: text,
-    context: { ...sourceContext, traceId }, requestId, mode: referenceMode || config.assist?.referenceMode,
-  });
-  const prompt = buildLocateStepPrompt({
-    issue: bundle.issueBrief,
-    traceId,
-    steps: bundle.materials.steps,
-    requestPreview,
-    outputPreview,
-    ...configuredNodePrompt(config, "locate-step", {system,userTemplate}),
-    summaryLimit:config.assist?.settings?.common.stepSummaryLimit,
-  });
-  const boundPrompt = promptSnapshot(bindSourcePrompt(prompt, bundle,{instructionsIncluded:!!config.assist?.settings}),config,bundle.materials);
-  const modelStarted = performance.now();
-  const completion = await chat(config, boundPrompt);
-  const modelMs = performance.now() - modelStarted;
-  let raw =
-    completion.mock
-      ? mockLocateStepCompletion({ issue: text, steps: summary })
-      : completion.text;
-  if (completion.mock && bundle.mode !== "off") raw = JSON.stringify(mockSourceReferences(JSON.parse(raw), bundle));
-  const parsed = parseLocateStepResult(raw, summary);
-  if (!parsed.ok) {
-    return { ok: false, code: 'parse_error', error: parsed.error, raw, prompt: boundPrompt };
-  }
-  const validationStarted = performance.now();
-  const citationContext = resolveSourceReferences(parsed.value, bundle);
-  const validationMs = performance.now() - validationStarted;
-  return {
-    ok: true,
-    mode: config.assist.mode,
-    model: config.assist.model,
-    value: parsed.value,
-    citationContext,
-    prompt: boundPrompt,
-    timings: { prepareMs: modelStarted - sourceStarted, modelMs, validationMs, totalMs: performance.now() - sourceStarted },
-    usage: completion.usage || null,
-    raw,
-  };
+export async function locateTraceStep(input) {
+  return runAssistNode({
+    nodeId: 'locate-step',
+    disabledMessage: LOCATE_DISABLED_ERROR,
+    // 守卫顺序与原实现一致：traceId → 问题 → 步骤摘要非空（摘要后判）
+    validate: ({ traceId, issue }) => {
+      if (!traceId) return { error: { ok: false, code: 'bad_request', error: '缺少 traceId。' } };
+      const text = normalizeLocateIssue(issue);
+      const issueError = requireLocateIssue(text);
+      if (issueError) return { error: { ok: false, code: 'bad_request', error: issueError } };
+      return { text };
+    },
+    summarize: ({ steps }) => ({ steps: summarizeStepsForAssist(steps) }),
+    emptyGuard: (materials) =>
+      materials.steps.length ? null : { ok: false, code: 'not_found', error: '当前 Trace 没有可定位的步骤。' },
+    context: (input) => ({ ...input.sourceContext, traceId: input.traceId }),
+    build: buildLocateStepPrompt,
+    buildArgs: (input, bundle) => ({
+      issue: bundle.issueBrief,
+      traceId: input.traceId,
+      steps: bundle.materials.steps,
+      requestPreview: input.requestPreview,
+      outputPreview: input.outputPreview,
+    }),
+    mock: (text, materials) => mockLocateStepCompletion({ issue: text, steps: materials.steps }),
+    parse: (raw, materials) => parseLocateStepResult(raw, materials.steps),
+    promptBeforeTimings: true,
+  }, input);
 }
 
-export function mockGateCompletion({ issueBrief = '', materials = null } = {}) {
+function mockGateCompletion({ issueBrief = '', materials = null } = {}) {
   return JSON.stringify({
     version: 2,
     decision: 'yes',
@@ -460,96 +454,17 @@ export function mockGateCompletion({ issueBrief = '', materials = null } = {}) {
 }
 
 
-export async function judgeGateInput({
-  config,
-  issueBrief,
-  sessionId,
-  traceId,
-  stepLabel,
-  stepIndex,
-  stepCount,
-  observationName,
-  traceStepsJson = [],
-  sessionNeighborsJson = [],
-  cascadePriorJson = [],
-  criteriaText,
-  materials,
-  breakdown,
-  system,
-  userTemplate,
-  referenceMode,
-  requestId,
-  sourceContext = {},
-  chat = readChatCompletion,
-}) {
-  if(config?.assist?.settings){const node=config.assist.settings.nodes["D1"];criteriaText=node.sections.find(s=>s.title==="怎么判断")?.text??node.sections.find(s=>s.title==="排查步骤")?.text??"";}
-  if (!config?.assist?.configured) {
-    return {
-      ok: false,
-      code: 'disabled',
-      error: 'LLM辅助判断尚未配置。请在仓库根 .env 设置 ASSIST_LLM_MODE=mock，或配置 ASSIST_LLM_BASE_URL / ASSIST_LLM_API_KEY / ASSIST_LLM_MODEL。',
-    };
-  }
-  const text = normalizeLocateIssue(issueBrief);
-  const issueError = requireLocateIssue(text);
-  if (issueError) {
-    return { ok: false, code: 'bad_request', error: issueError };
-  }
-  if (!traceId) {
-    return { ok: false, code: 'bad_request', error: '缺少 traceId。' };
-  }
-  const summary = materials || summarizeGateMaterials(breakdown || {});
-  const sourceStarted = performance.now();
-  const bundle = prepareSourceBundle({
-    nodeId: "D1", materials: summary, issueBrief: text, criteriaText,
-    context: { ...sourceContext, sessionId, traceId, stepIndex, observationName },
-    requestId, mode: referenceMode || config.assist?.referenceMode,
-  });
-  const prompt = buildGatePrompt({
-    issueBrief: bundle.issueBrief,
-    sessionId,
-    traceId,
-    stepLabel,
-    stepIndex,
-    stepCount,
-    observationName,
-    traceStepsJson,
-    sessionNeighborsJson,
-    cascadePriorJson,
-    criteriaText: bundle.criteriaText,
-    materials: bundle.materials,
-    ...configuredNodePrompt(config, "D1", {system,userTemplate}),
-  });
-  const boundPrompt = promptSnapshot(bindSourcePrompt(prompt, bundle,{instructionsIncluded:!!config.assist?.settings}),config,bundle.materials);
-  const modelStarted = performance.now();
-  const completion = await chat(config, boundPrompt);
-  const modelMs = performance.now() - modelStarted;
-  let raw =
-    completion.mock
-      ? mockGateCompletion({ issueBrief: text, materials: summary })
-      : completion.text;
-  if (completion.mock && bundle.mode !== "off") raw = JSON.stringify(mockSourceReferences(JSON.parse(raw), bundle));
-  const parsed = parseGateResult(raw);
-  if (!parsed.ok) {
-    return { ok: false, code: 'parse_error', error: parsed.error, raw, prompt: boundPrompt };
-  }
-  const validationStarted = performance.now();
-  const citationContext = resolveSourceReferences(parsed.value, bundle);
-  const validationMs = performance.now() - validationStarted;
-  return {
-    ok: true,
-    mode: config.assist.mode,
-    model: config.assist.model,
-    value: parsed.value,
-    citationContext,
-    timings: { prepareMs: modelStarted - sourceStarted, modelMs, validationMs, totalMs: performance.now() - sourceStarted },
-    usage: completion.usage || null,
-    raw,
-    prompt: boundPrompt,
-  };
+export async function judgeGateInput(input) {
+  return runAssistNode(judgeSpec({
+    nodeId: 'D1',
+    summarize: ({ materials, breakdown }) => materials || summarizeGateMaterials(breakdown || {}),
+    build: buildGatePrompt,
+    mock: (text, materials) => mockGateCompletion({ issueBrief: text, materials }),
+    parse: (raw) => parseGateResult(raw),
+  }), input);
 }
 
-export function mockDecisionCompletion({ issueBrief = '', materials = null } = {}) {
+function mockDecisionCompletion({ issueBrief = '', materials = null } = {}) {
   const calls = materials?.decision?.calls ?? [];
   const used = materials?.stepUsedTools ?? [];
   const names = calls.map((call) => call.name).filter(Boolean);
@@ -594,96 +509,17 @@ export function mockDecisionCompletion({ issueBrief = '', materials = null } = {
 }
 
 
-export async function judgeDecisionInput({
-  config,
-  issueBrief,
-  sessionId,
-  traceId,
-  stepLabel,
-  stepIndex,
-  stepCount,
-  observationName,
-  traceStepsJson = [],
-  sessionNeighborsJson = [],
-  cascadePriorJson = [],
-  criteriaText,
-  materials,
-  decisionBreakdown,
-  system,
-  userTemplate,
-  referenceMode,
-  requestId,
-  sourceContext = {},
-  chat = readChatCompletion,
-}) {
-  if(config?.assist?.settings){const node=config.assist.settings.nodes["D2"];criteriaText=node.sections.find(s=>s.title==="怎么判断")?.text??node.sections.find(s=>s.title==="排查步骤")?.text??"";}
-  if (!config?.assist?.configured) {
-    return {
-      ok: false,
-      code: 'disabled',
-      error: 'LLM辅助判断尚未配置。请在仓库根 .env 设置 ASSIST_LLM_MODE=mock，或配置 ASSIST_LLM_BASE_URL / ASSIST_LLM_API_KEY / ASSIST_LLM_MODEL。',
-    };
-  }
-  const text = normalizeLocateIssue(issueBrief);
-  const issueError = requireLocateIssue(text);
-  if (issueError) {
-    return { ok: false, code: 'bad_request', error: issueError };
-  }
-  if (!traceId) {
-    return { ok: false, code: 'bad_request', error: '缺少 traceId。' };
-  }
-  const summary = materials || summarizeDecisionMaterials(decisionBreakdown || {});
-  const sourceStarted = performance.now();
-  const bundle = prepareSourceBundle({
-    nodeId: "D2", materials: summary, issueBrief: text, criteriaText,
-    context: { ...sourceContext, sessionId, traceId, stepIndex, observationName },
-    requestId, mode: referenceMode || config.assist?.referenceMode,
-  });
-  const prompt = buildDecisionPrompt({
-    issueBrief: bundle.issueBrief,
-    sessionId,
-    traceId,
-    stepLabel,
-    stepIndex,
-    stepCount,
-    observationName,
-    traceStepsJson,
-    sessionNeighborsJson,
-    cascadePriorJson,
-    criteriaText: bundle.criteriaText,
-    materials: bundle.materials,
-    ...configuredNodePrompt(config, "D2", {system,userTemplate}),
-  });
-  const boundPrompt = promptSnapshot(bindSourcePrompt(prompt, bundle,{instructionsIncluded:!!config.assist?.settings}),config,bundle.materials);
-  const modelStarted = performance.now();
-  const completion = await chat(config, boundPrompt);
-  const modelMs = performance.now() - modelStarted;
-  let raw =
-    completion.mock
-      ? mockDecisionCompletion({ issueBrief: text, materials: summary })
-      : completion.text;
-  if (completion.mock && bundle.mode !== "off") raw = JSON.stringify(mockSourceReferences(JSON.parse(raw), bundle));
-  const parsed = parseDecisionResult(raw);
-  if (!parsed.ok) {
-    return { ok: false, code: 'parse_error', error: parsed.error, raw, prompt: boundPrompt };
-  }
-  const validationStarted = performance.now();
-  const citationContext = resolveSourceReferences(parsed.value, bundle);
-  const validationMs = performance.now() - validationStarted;
-  return {
-    ok: true,
-    mode: config.assist.mode,
-    model: config.assist.model,
-    value: parsed.value,
-    citationContext,
-    timings: { prepareMs: modelStarted - sourceStarted, modelMs, validationMs, totalMs: performance.now() - sourceStarted },
-    usage: completion.usage || null,
-    raw,
-    prompt: boundPrompt,
-  };
+export async function judgeDecisionInput(input) {
+  return runAssistNode(judgeSpec({
+    nodeId: 'D2',
+    summarize: ({ materials, decisionBreakdown }) => materials || summarizeDecisionMaterials(decisionBreakdown || {}),
+    build: buildDecisionPrompt,
+    mock: (text, materials) => mockDecisionCompletion({ issueBrief: text, materials }),
+    parse: (raw) => parseDecisionResult(raw),
+  }), input);
 }
 
-export function mockHarnessSpaceCompletion({ issueBrief = '', materials = null } = {}) {
+function mockHarnessSpaceCompletion({ issueBrief = '', materials = null } = {}) {
   const text = String(issueBrief || '');
   // mock 启发：问题与预期指向「长/漏/没看到/找不到」类输入坑 → 是 + prompt（先精简/置顶关键约束）；默认否
   const hintsPit = /长|漏|没看到|找不到|淹没|缺失/.test(text);
@@ -707,100 +543,19 @@ export function mockHarnessSpaceCompletion({ issueBrief = '', materials = null }
   });
 }
 
-export async function judgeHarnessSpaceInput({
-  config,
-  issueBrief,
-  sessionId,
-  traceId,
-  stepLabel,
-  stepIndex,
-  stepCount,
-  observationName,
-  traceStepsJson = [],
-  sessionNeighborsJson = [],
-  cascadePriorJson = [],
-  criteriaText,
-  materials,
-  decisionBreakdown,
-  inputBreakdown,
-  stepOutput,
-  system,
-  userTemplate,
-  referenceMode,
-  requestId,
-  sourceContext = {},
-  chat = readChatCompletion,
-}) {
-  if(config?.assist?.settings){const node=config.assist.settings.nodes["D2S"];criteriaText=node.sections.find(s=>s.title==="怎么判断")?.text??node.sections.find(s=>s.title==="排查步骤")?.text??"";}
-  if (!config?.assist?.configured) {
-    return {
-      ok: false,
-      code: 'disabled',
-      error: 'LLM辅助判断尚未配置。请在仓库根 .env 设置 ASSIST_LLM_MODE=mock，或配置 ASSIST_LLM_BASE_URL / ASSIST_LLM_API_KEY / ASSIST_LLM_MODEL。',
-    };
-  }
-  const text = normalizeLocateIssue(issueBrief);
-  const issueError = requireLocateIssue(text);
-  if (issueError) {
-    return { ok: false, code: 'bad_request', error: issueError };
-  }
-  if (!traceId) {
-    return { ok: false, code: 'bad_request', error: '缺少 traceId。' };
-  }
-  const summary = materials || summarizeHarnessSpaceMaterials({ decisionBreakdown, inputBreakdown });
-  const sourceStarted = performance.now();
-  const bundle = prepareSourceBundle({
-    nodeId: "D2S", materials: summary, issueBrief: text, criteriaText,
-    context: { ...sourceContext, sessionId, traceId, stepIndex, observationName },
-    requestId, mode: referenceMode || config.assist?.referenceMode,
-  });
-  const prompt = buildHarnessSpacePrompt({
-    issueBrief: bundle.issueBrief,
-    sessionId,
-    traceId,
-    stepLabel,
-    stepIndex,
-    stepCount,
-    observationName,
-    traceStepsJson,
-    sessionNeighborsJson,
-    cascadePriorJson,
-    criteriaText: bundle.criteriaText,
-    materials: bundle.materials,
-    inputBreakdown,
-    stepOutput,
-    ...configuredNodePrompt(config, "D2S", {system,userTemplate}),
-  });
-  const boundPrompt = promptSnapshot(bindSourcePrompt(prompt, bundle,{instructionsIncluded:!!config.assist?.settings}),config,bundle.materials);
-  const modelStarted = performance.now();
-  const completion = await chat(config, boundPrompt);
-  const modelMs = performance.now() - modelStarted;
-  let raw =
-    completion.mock
-      ? mockHarnessSpaceCompletion({ issueBrief: text, materials: summary })
-      : completion.text;
-  if (completion.mock && bundle.mode !== "off") raw = JSON.stringify(mockSourceReferences(JSON.parse(raw), bundle));
-  const parsed = parseHarnessSpaceResult(raw);
-  if (!parsed.ok) {
-    return { ok: false, code: 'parse_error', error: parsed.error, raw, prompt: boundPrompt };
-  }
-  const validationStarted = performance.now();
-  const citationContext = resolveSourceReferences(parsed.value, bundle);
-  const validationMs = performance.now() - validationStarted;
-  return {
-    ok: true,
-    mode: config.assist.mode,
-    model: config.assist.model,
-    value: parsed.value,
-    citationContext,
-    timings: { prepareMs: modelStarted - sourceStarted, modelMs, validationMs, totalMs: performance.now() - sourceStarted },
-    usage: completion.usage || null,
-    raw,
-    prompt: boundPrompt,
-  };
+export async function judgeHarnessSpaceInput(input) {
+  return runAssistNode(judgeSpec({
+    nodeId: 'D2S',
+    summarize: ({ materials, decisionBreakdown, inputBreakdown }) =>
+      materials || summarizeHarnessSpaceMaterials({ decisionBreakdown, inputBreakdown }),
+    build: buildHarnessSpacePrompt,
+    buildArgs: (input, bundle) => ({ ...judgeBuildArgs(input, bundle), inputBreakdown: input.inputBreakdown, stepOutput: input.stepOutput }),
+    mock: (text, materials) => mockHarnessSpaceCompletion({ issueBrief: text, materials }),
+    parse: (raw) => parseHarnessSpaceResult(raw),
+  }), input);
 }
 
-export function mockAssemblyCompletion({ issueBrief = '', materials = null } = {}) {
+function mockAssemblyCompletion({ issueBrief = '', materials = null } = {}) {
   const slots = materials?.assembly?.slots ?? [];
   const missing = slots.filter((slot) => slot && slot.filled === false);
   if (materials?.assembly?.specPending || missing.length) {
@@ -830,100 +585,26 @@ export function mockAssemblyCompletion({ issueBrief = '', materials = null } = {
 }
 
 
-export async function judgeAssemblyInput({
-  config,
-  issueBrief,
-  sessionId,
-  traceId,
-  stepLabel,
-  stepIndex,
-  stepCount,
-  observationName,
-  traceStepsJson = [],
-  sessionNeighborsJson = [],
-  cascadePriorJson = [],
-  criteriaText,
-  materials,
-  breakdown,
-  structure,
-  system,
-  userTemplate,
-  referenceMode,
-  requestId,
-  sourceContext = {},
-  chat = readChatCompletion,
-}) {
-  if(config?.assist?.settings){const node=config.assist.settings.nodes["H2"];criteriaText=node.sections.find(s=>s.title==="怎么判断")?.text??node.sections.find(s=>s.title==="排查步骤")?.text??"";}
-  const assemblySpec=config?.assist?.settings?.nodes.H2.assemblySpecText;
-  if(assemblySpec){const base=materials??summarizeAssemblyMaterials(breakdown||{},{structure});materials={...base,assembly:{...base.assembly,specText:assemblySpec,specPending:false,specOrigin:"configured_standard"}};}
-
-  if (!config?.assist?.configured) {
-    return {
-      ok: false,
-      code: 'disabled',
-      error: 'LLM辅助判断尚未配置。请在仓库根 .env 设置 ASSIST_LLM_MODE=mock，或配置 ASSIST_LLM_BASE_URL / ASSIST_LLM_API_KEY / ASSIST_LLM_MODEL。',
-    };
-  }
-  const text = normalizeLocateIssue(issueBrief);
-  const issueError = requireLocateIssue(text);
-  if (issueError) {
-    return { ok: false, code: 'bad_request', error: issueError };
-  }
-  if (!traceId) {
-    return { ok: false, code: 'bad_request', error: '缺少 traceId。' };
-  }
-  const summary = materials || summarizeAssemblyMaterials(breakdown || {}, { structure });
-  const sourceStarted = performance.now();
-  const bundle = prepareSourceBundle({
-    nodeId: "H2", materials: summary, issueBrief: text, criteriaText,
-    context: { ...sourceContext, sessionId, traceId, stepIndex, observationName },
-    requestId, mode: referenceMode || config.assist?.referenceMode,
-  });
-  const prompt = buildAssemblyPrompt({
-    issueBrief: bundle.issueBrief,
-    sessionId,
-    traceId,
-    stepLabel,
-    stepIndex,
-    stepCount,
-    observationName,
-    traceStepsJson,
-    sessionNeighborsJson,
-    cascadePriorJson,
-    criteriaText: bundle.criteriaText,
-    materials: bundle.materials,
-    ...configuredNodePrompt(config, "H2", {system,userTemplate}),
-  });
-  const boundPrompt = promptSnapshot(bindSourcePrompt(prompt, bundle,{instructionsIncluded:!!config.assist?.settings}),config,bundle.materials);
-  const modelStarted = performance.now();
-  const completion = await chat(config, boundPrompt);
-  const modelMs = performance.now() - modelStarted;
-  let raw =
-    completion.mock
-      ? mockAssemblyCompletion({ issueBrief: text, materials: summary })
-      : completion.text;
-  if (completion.mock && bundle.mode !== "off") raw = JSON.stringify(mockSourceReferences(JSON.parse(raw), bundle));
-  const parsed = parseAssemblyResult(raw);
-  if (!parsed.ok) {
-    return { ok: false, code: 'parse_error', error: parsed.error, raw, prompt: boundPrompt };
-  }
-  const validationStarted = performance.now();
-  const citationContext = resolveSourceReferences(parsed.value, bundle);
-  const validationMs = performance.now() - validationStarted;
-  return {
-    ok: true,
-    mode: config.assist.mode,
-    model: config.assist.model,
-    value: parsed.value,
-    citationContext,
-    timings: { prepareMs: modelStarted - sourceStarted, modelMs, validationMs, totalMs: performance.now() - sourceStarted },
-    usage: completion.usage || null,
-    raw,
-    prompt: boundPrompt,
-  };
+export async function judgeAssemblyInput(input) {
+  return runAssistNode(judgeSpec({
+    nodeId: 'H2',
+    // 配置里存过装配规格时，先把规格文本合进材料（与原实现一致：合并不覆盖调用方传入的材料）
+    summarize: ({ config, materials, breakdown, structure }) => {
+      let merged = materials;
+      const assemblySpec = config?.assist?.settings?.nodes.H2.assemblySpecText;
+      if (assemblySpec) {
+        const base = merged ?? summarizeAssemblyMaterials(breakdown || {}, { structure });
+        merged = { ...base, assembly: { ...base.assembly, specText: assemblySpec, specPending: false, specOrigin: 'configured_standard' } };
+      }
+      return merged || summarizeAssemblyMaterials(breakdown || {}, { structure });
+    },
+    build: buildAssemblyPrompt,
+    mock: (text, materials) => mockAssemblyCompletion({ issueBrief: text, materials }),
+    parse: (raw) => parseAssemblyResult(raw),
+  }), input);
 }
 
-export function mockSelectionCompletion({ issueBrief = '', materials = null } = {}) {
+function mockSelectionCompletion({ issueBrief = '', materials = null } = {}) {
   const used = materials?.stepUsedTools ?? [];
   const catalog = (materials?.tools ?? []).map((item) => item.label).filter(Boolean);
   const unknown = used.filter((name) => catalog.length && !catalog.includes(name));
@@ -964,239 +645,17 @@ export function mockSelectionCompletion({ issueBrief = '', materials = null } = 
 }
 
 
-export async function judgeSelectionInput({
-  config,
-  issueBrief,
-  sessionId,
-  traceId,
-  stepLabel,
-  stepIndex,
-  stepCount,
-  observationName,
-  traceStepsJson = [],
-  sessionNeighborsJson = [],
-  cascadePriorJson = [],
-  criteriaText,
-  materials,
-  selectionBreakdown,
-  system,
-  userTemplate,
-  referenceMode,
-  requestId,
-  sourceContext = {},
-  chat = readChatCompletion,
-}) {
-  if(config?.assist?.settings){const node=config.assist.settings.nodes["H3"];criteriaText=node.sections.find(s=>s.title==="怎么判断")?.text??node.sections.find(s=>s.title==="排查步骤")?.text??"";}
-  if (!config?.assist?.configured) {
-    return {
-      ok: false,
-      code: 'disabled',
-      error: 'LLM辅助判断尚未配置。请在仓库根 .env 设置 ASSIST_LLM_MODE=mock，或配置 ASSIST_LLM_BASE_URL / ASSIST_LLM_API_KEY / ASSIST_LLM_MODEL。',
-    };
-  }
-  const text = normalizeLocateIssue(issueBrief);
-  const issueError = requireLocateIssue(text);
-  if (issueError) {
-    return { ok: false, code: 'bad_request', error: issueError };
-  }
-  if (!traceId) {
-    return { ok: false, code: 'bad_request', error: '缺少 traceId。' };
-  }
-  const summary = materials || summarizeSelectionMaterials(selectionBreakdown || {});
-  const sourceStarted = performance.now();
-  const bundle = prepareSourceBundle({
-    nodeId: "H3", materials: summary, issueBrief: text, criteriaText,
-    context: { ...sourceContext, sessionId, traceId, stepIndex, observationName },
-    requestId, mode: referenceMode || config.assist?.referenceMode,
-  });
-  const prompt = buildSelectionPrompt({
-    issueBrief: bundle.issueBrief,
-    sessionId,
-    traceId,
-    stepLabel,
-    stepIndex,
-    stepCount,
-    observationName,
-    traceStepsJson,
-    sessionNeighborsJson,
-    cascadePriorJson,
-    criteriaText: bundle.criteriaText,
-    materials: bundle.materials,
-    ...configuredNodePrompt(config, "H3", {system,userTemplate}),
-  });
-  const boundPrompt = promptSnapshot(bindSourcePrompt(prompt, bundle,{instructionsIncluded:!!config.assist?.settings}),config,bundle.materials);
-  const modelStarted = performance.now();
-  const completion = await chat(config, boundPrompt);
-  const modelMs = performance.now() - modelStarted;
-  let raw =
-    completion.mock
-      ? mockSelectionCompletion({ issueBrief: text, materials: summary })
-      : completion.text;
-  if (completion.mock && bundle.mode !== "off") raw = JSON.stringify(mockSourceReferences(JSON.parse(raw), bundle));
-  const parsed = parseSelectionResult(raw);
-  if (!parsed.ok) {
-    return { ok: false, code: 'parse_error', error: parsed.error, raw, prompt: boundPrompt };
-  }
-  const validationStarted = performance.now();
-  const citationContext = resolveSourceReferences(parsed.value, bundle);
-  const validationMs = performance.now() - validationStarted;
-  return {
-    ok: true,
-    mode: config.assist.mode,
-    model: config.assist.model,
-    value: parsed.value,
-    citationContext,
-    timings: { prepareMs: modelStarted - sourceStarted, modelMs, validationMs, totalMs: performance.now() - sourceStarted },
-    usage: completion.usage || null,
-    raw,
-    prompt: boundPrompt,
-  };
+export async function judgeSelectionInput(input) {
+  return runAssistNode(judgeSpec({
+    nodeId: 'H3',
+    summarize: ({ materials, selectionBreakdown }) => materials || summarizeSelectionMaterials(selectionBreakdown || {}),
+    build: buildSelectionPrompt,
+    mock: (text, materials) => mockSelectionCompletion({ issueBrief: text, materials }),
+    parse: (raw) => parseSelectionResult(raw),
+  }), input);
 }
 
-export function mockToolSelectionCompletion({ issueBrief = '', materials = null } = {}) {
-  const used = materials?.stepUsedTools ?? [];
-  const empty = !!materials?.selection?.empty;
-  if (empty || !used.length) {
-    return JSON.stringify({
-      version: 2,
-      decision: 'yes',
-      reason: 'mock：本步无直连工具调用，无直连可核不算问题，建议选「是」。',
-      selectionFault: null,
-      askUser: null,
-    });
-  }
-  const tools = materials?.tools ?? [];
-  const catalog = tools.map((item) => item.label).filter(Boolean);
-  const unknown = used.filter((name) => catalog.length && !catalog.includes(name));
-  const wantsForeground = /前台|打开/.test(String(issueBrief));
-  const calledBackground = used.some((name) => /background|后台/i.test(String(name)));
-  const catalogHasForeground = tools.some(
-    (item) => /前台/.test(String(item?.text ?? '')) || /前台/.test(String(item?.label ?? '')),
-  );
-  // mock 启发（对齐口径）：目录缺口/名实不符才判否；目录已提供前台工具、模型仍调后台 → 源说明无错，判是留给模型判断题
-  if (unknown.length || (wantsForeground && calledBackground && !catalogHasForeground)) {
-    return JSON.stringify({
-      version: 2,
-      decision: 'no',
-      reason: 'mock：直连工具源说明/目录有缺口或名实不符，足以误导选用，建议选「否」。',
-      selectionFault: null,
-      askUser: null,
-    });
-  }
-  if (wantsForeground && calledBackground && catalogHasForeground) {
-    return JSON.stringify({
-      version: 2,
-      decision: 'yes',
-      reason: 'mock：目录已提供前台工具且指引正确，模型仍调后台属选用对错，留给模型判断题，建议选「是」。',
-      selectionFault: null,
-      askUser: null,
-    });
-  }
-  return JSON.stringify({
-    version: 2,
-    decision: 'yes',
-    reason: 'mock：直连工具选用可见且与目录自洽，建议选「是」。',
-    selectionFault: null,
-    askUser: null,
-  });
-}
-
-export async function judgeToolSelectionInput({
-  config,
-  issueBrief,
-  sessionId,
-  traceId,
-  stepLabel,
-  stepIndex,
-  stepCount,
-  observationName,
-  traceStepsJson = [],
-  sessionNeighborsJson = [],
-  cascadePriorJson = [],
-  criteriaText,
-  materials,
-  selectionBreakdown,
-  system,
-  userTemplate,
-  referenceMode,
-  requestId,
-  sourceContext = {},
-  chat = readChatCompletion,
-}) {
-  if (config?.assist?.settings) {
-    const node = config.assist.settings.nodes["HT"];
-    criteriaText =
-      node?.sections?.find((s) => s.title === "怎么判断")?.text ??
-      node?.sections?.find((s) => s.title === "排查步骤")?.text ??
-      "";
-  }
-  if (!config?.assist?.configured) {
-    return {
-      ok: false,
-      code: 'disabled',
-      error: 'LLM辅助判断尚未配置。请在仓库根 .env 设置 ASSIST_LLM_MODE=mock，或配置 ASSIST_LLM_BASE_URL / ASSIST_LLM_API_KEY / ASSIST_LLM_MODEL。',
-    };
-  }
-  const text = normalizeLocateIssue(issueBrief);
-  const issueError = requireLocateIssue(text);
-  if (issueError) {
-    return { ok: false, code: 'bad_request', error: issueError };
-  }
-  if (!traceId) {
-    return { ok: false, code: 'bad_request', error: '缺少 traceId。' };
-  }
-  const summary = materials || summarizeToolSelectionMaterials(selectionBreakdown || {});
-  const sourceStarted = performance.now();
-  const bundle = prepareSourceBundle({
-    nodeId: "HT", materials: summary, issueBrief: text, criteriaText,
-    context: { ...sourceContext, sessionId, traceId, stepIndex, observationName },
-    requestId, mode: referenceMode || config.assist?.referenceMode,
-  });
-  const prompt = buildToolSelectionPrompt({
-    issueBrief: bundle.issueBrief,
-    sessionId,
-    traceId,
-    stepLabel,
-    stepIndex,
-    stepCount,
-    observationName,
-    traceStepsJson,
-    sessionNeighborsJson,
-    cascadePriorJson,
-    criteriaText: bundle.criteriaText,
-    materials: bundle.materials,
-    ...configuredNodePrompt(config, "HT", {system,userTemplate}),
-  });
-  const boundPrompt = promptSnapshot(bindSourcePrompt(prompt, bundle,{instructionsIncluded:!!config.assist?.settings}),config,bundle.materials);
-  const modelStarted = performance.now();
-  const completion = await chat(config, boundPrompt);
-  const modelMs = performance.now() - modelStarted;
-  let raw =
-    completion.mock
-      ? mockToolSelectionCompletion({ issueBrief: text, materials: summary })
-      : completion.text;
-  if (completion.mock && bundle.mode !== "off") raw = JSON.stringify(mockSourceReferences(JSON.parse(raw), bundle));
-  const parsed = parseToolSelectionResult(raw);
-  if (!parsed.ok) {
-    return { ok: false, code: 'parse_error', error: parsed.error, raw, prompt: boundPrompt };
-  }
-  const validationStarted = performance.now();
-  const citationContext = resolveSourceReferences(parsed.value, bundle);
-  const validationMs = performance.now() - validationStarted;
-  return {
-    ok: true,
-    mode: config.assist.mode,
-    model: config.assist.model,
-    value: parsed.value,
-    citationContext,
-    timings: { prepareMs: modelStarted - sourceStarted, modelMs, validationMs, totalMs: performance.now() - sourceStarted },
-    usage: completion.usage || null,
-    raw,
-    prompt: boundPrompt,
-  };
-}
-
-export function mockExecutionCompletion({ issueBrief = '', materials = null } = {}) {
+function mockExecutionCompletion({ issueBrief = '', materials = null } = {}) {
   return JSON.stringify({
     version: 4,
     checks: [
@@ -1213,96 +672,17 @@ export function mockExecutionCompletion({ issueBrief = '', materials = null } = 
 }
 
 
-export async function judgeExecutionInput({
-  config,
-  issueBrief,
-  sessionId,
-  traceId,
-  stepLabel,
-  stepIndex,
-  stepCount,
-  observationName,
-  traceStepsJson = [],
-  sessionNeighborsJson = [],
-  cascadePriorJson = [],
-  criteriaText,
-  materials,
-  executionBreakdown,
-  system,
-  userTemplate,
-  referenceMode,
-  requestId,
-  sourceContext = {},
-  chat = readChatCompletion,
-}) {
-  if(config?.assist?.settings){const node=config.assist.settings.nodes["H4"];criteriaText=node.sections.find(s=>s.title==="怎么判断")?.text??node.sections.find(s=>s.title==="排查步骤")?.text??"";}
-  if (!config?.assist?.configured) {
-    return {
-      ok: false,
-      code: 'disabled',
-      error: 'LLM辅助判断尚未配置。请在仓库根 .env 设置 ASSIST_LLM_MODE=mock，或配置 ASSIST_LLM_BASE_URL / ASSIST_LLM_API_KEY / ASSIST_LLM_MODEL。',
-    };
-  }
-  const text = normalizeLocateIssue(issueBrief);
-  const issueError = requireLocateIssue(text);
-  if (issueError) {
-    return { ok: false, code: 'bad_request', error: issueError };
-  }
-  if (!traceId) {
-    return { ok: false, code: 'bad_request', error: '缺少 traceId。' };
-  }
-  const summary = materials || summarizeExecutionMaterials(executionBreakdown || {});
-  const sourceStarted = performance.now();
-  const bundle = prepareSourceBundle({
-    nodeId: "H4", materials: summary, issueBrief: text, criteriaText,
-    context: { ...sourceContext, sessionId, traceId, stepIndex, observationName },
-    requestId, mode: referenceMode || config.assist?.referenceMode,
-  });
-  const prompt = buildExecutionPrompt({
-    issueBrief: bundle.issueBrief,
-    sessionId,
-    traceId,
-    stepLabel,
-    stepIndex,
-    stepCount,
-    observationName,
-    traceStepsJson,
-    sessionNeighborsJson,
-    cascadePriorJson,
-    criteriaText: bundle.criteriaText,
-    materials: bundle.materials,
-    ...configuredNodePrompt(config, "H4", {system,userTemplate}),
-  });
-  const boundPrompt = promptSnapshot(bindSourcePrompt(prompt, bundle,{instructionsIncluded:!!config.assist?.settings}),config,bundle.materials);
-  const modelStarted = performance.now();
-  const completion = await chat(config, boundPrompt);
-  const modelMs = performance.now() - modelStarted;
-  let raw =
-    completion.mock
-      ? mockExecutionCompletion({ issueBrief: text, materials: summary })
-      : completion.text;
-  if (completion.mock && bundle.mode !== "off") raw = JSON.stringify(mockSourceReferences(JSON.parse(raw), bundle));
-  const parsed = parseExecutionResult(raw);
-  if (!parsed.ok) {
-    return { ok: false, code: 'parse_error', error: parsed.error, raw, prompt: boundPrompt };
-  }
-  const validationStarted = performance.now();
-  const citationContext = resolveSourceReferences(parsed.value, bundle);
-  const validationMs = performance.now() - validationStarted;
-  return {
-    ok: true,
-    mode: config.assist.mode,
-    model: config.assist.model,
-    value: parsed.value,
-    citationContext,
-    timings: { prepareMs: modelStarted - sourceStarted, modelMs, validationMs, totalMs: performance.now() - sourceStarted },
-    usage: completion.usage || null,
-    raw,
-    prompt: boundPrompt,
-  };
+export async function judgeExecutionInput(input) {
+  return runAssistNode(judgeSpec({
+    nodeId: 'H4',
+    summarize: ({ materials, executionBreakdown }) => materials || summarizeExecutionMaterials(executionBreakdown || {}),
+    build: buildExecutionPrompt,
+    mock: (text, materials) => mockExecutionCompletion({ issueBrief: text, materials }),
+    parse: (raw) => parseExecutionResult(raw),
+  }), input);
 }
 
-export function mockHistoryCompletion({ issueBrief = '', materials = null } = {}) {
+function mockHistoryCompletion({ issueBrief = '', materials = null } = {}) {
   return JSON.stringify({
     version: 2,
     decision: 'yes',
@@ -1313,101 +693,22 @@ export function mockHistoryCompletion({ issueBrief = '', materials = null } = {}
 }
 
 
-export async function judgeHistoryInput({
-  config,
-  issueBrief,
-  sessionId,
-  traceId,
-  stepLabel,
-  stepIndex,
-  stepCount,
-  observationName,
-  traceStepsJson = [],
-  sessionNeighborsJson = [],
-  cascadePriorJson = [],
-  criteriaText,
-  materials,
-  historyBreakdown,
-  historyActionBreakdown,
-  system,
-  userTemplate,
-  referenceMode,
-  requestId,
-  sourceContext = {},
-  chat = readChatCompletion,
-}) {
-  if(config?.assist?.settings){const node=config.assist.settings.nodes["H1"];criteriaText=node.sections.find(s=>s.title==="怎么判断")?.text??node.sections.find(s=>s.title==="排查步骤")?.text??"";}
-  if (!config?.assist?.configured) {
-    return {
-      ok: false,
-      code: 'disabled',
-      error: 'LLM辅助判断尚未配置。请在仓库根 .env 设置 ASSIST_LLM_MODE=mock，或配置 ASSIST_LLM_BASE_URL / ASSIST_LLM_API_KEY / ASSIST_LLM_MODEL。',
-    };
-  }
-  const text = normalizeLocateIssue(issueBrief);
-  const issueError = requireLocateIssue(text);
-  if (issueError) {
-    return { ok: false, code: 'bad_request', error: issueError };
-  }
-  if (!traceId) {
-    return { ok: false, code: 'bad_request', error: '缺少 traceId。' };
-  }
-  const summary = materials || {
-    ...summarizeHistoryMaterials(historyBreakdown || {}),
-    retrievalSide: summarizeRetrievalSide(historyActionBreakdown),
-  };
-  const sourceStarted = performance.now();
-  const bundle = prepareSourceBundle({
-    nodeId: "H1", materials: summary, issueBrief: text, criteriaText,
-    context: { ...sourceContext, sessionId, traceId, stepIndex, observationName },
-    requestId, mode: referenceMode || config.assist?.referenceMode,
-  });
-  const prompt = buildHistoryPrompt({
-    issueBrief: bundle.issueBrief,
-    sessionId,
-    traceId,
-    stepLabel,
-    stepIndex,
-    stepCount,
-    observationName,
-    traceStepsJson,
-    sessionNeighborsJson,
-    cascadePriorJson,
-    criteriaText: bundle.criteriaText,
-    materials: bundle.materials,
-    historyActionBreakdown,
-    ...configuredNodePrompt(config, "H1", {system,userTemplate}),
-  });
-  const boundPrompt = promptSnapshot(bindSourcePrompt(prompt, bundle,{instructionsIncluded:!!config.assist?.settings}),config,bundle.materials);
-  const modelStarted = performance.now();
-  const completion = await chat(config, boundPrompt);
-  const modelMs = performance.now() - modelStarted;
-  let raw =
-    completion.mock
-      ? mockHistoryCompletion({ issueBrief: text, materials: summary })
-      : completion.text;
-  if (completion.mock && bundle.mode !== "off") raw = JSON.stringify(mockSourceReferences(JSON.parse(raw), bundle));
-  const parsed = parseHistoryResult(raw);
-  if (!parsed.ok) {
-    return { ok: false, code: 'parse_error', error: parsed.error, raw, prompt: boundPrompt };
-  }
-  const validationStarted = performance.now();
-  const citationContext = resolveSourceReferences(parsed.value, bundle);
-  const validationMs = performance.now() - validationStarted;
-  return {
-    ok: true,
-    mode: config.assist.mode,
-    model: config.assist.model,
-    value: parsed.value,
-    citationContext,
-    timings: { prepareMs: modelStarted - sourceStarted, modelMs, validationMs, totalMs: performance.now() - sourceStarted },
-    usage: completion.usage || null,
-    raw,
-    prompt: boundPrompt,
-  };
+export async function judgeHistoryInput(input) {
+  return runAssistNode(judgeSpec({
+    nodeId: 'H1',
+    summarize: ({ materials, historyBreakdown, historyActionBreakdown }) =>
+      materials || {
+        ...summarizeHistoryMaterials(historyBreakdown || {}),
+        retrievalSide: summarizeRetrievalSide(historyActionBreakdown),
+      },
+    build: buildHistoryPrompt,
+    buildArgs: (input, bundle) => ({ ...judgeBuildArgs(input, bundle), historyActionBreakdown: input.historyActionBreakdown }),
+    mock: (text, materials) => mockHistoryCompletion({ issueBrief: text, materials }),
+    parse: (raw) => parseHistoryResult(raw),
+  }), input);
 }
 
-export function mockEnvironmentCompletion({ issueBrief = '', materials = null } = {}) {
+function mockEnvironmentCompletion({ issueBrief = '', materials = null } = {}) {
   // mock 启发：对齐口径「无报错即通过；材料为空同样算 yes」——材料与问题简述里找运行类报错迹象，有迹象判否，无迹象默认通过
   const items = materials?.items ?? [];
   const texts = [...items.map((item) => `${item.name ?? ''} ${item.text ?? ''}`), String(issueBrief || '')];
@@ -1431,329 +732,34 @@ export function mockEnvironmentCompletion({ issueBrief = '', materials = null } 
 }
 
 
-export async function judgeEnvironmentInput({
-  config,
-  issueBrief,
-  sessionId,
-  traceId,
-  stepLabel,
-  stepIndex,
-  stepCount,
-  observationName,
-  traceStepsJson = [],
-  sessionNeighborsJson = [],
-  cascadePriorJson = [],
-  criteriaText,
-  materials,
-  environmentRecords,
-  system,
-  userTemplate,
-  referenceMode,
-  requestId,
-  sourceContext = {},
-  chat = readChatCompletion,
-}) {
-  if(config?.assist?.settings){const node=config.assist.settings.nodes["E1"];criteriaText=node.sections.find(s=>s.title==="怎么判断")?.text??node.sections.find(s=>s.title==="排查步骤")?.text??"";}
-  if (!config?.assist?.configured) {
-    return {
-      ok: false,
-      code: 'disabled',
-      error: 'LLM辅助判断尚未配置。请在仓库根 .env 设置 ASSIST_LLM_MODE=mock，或配置 ASSIST_LLM_BASE_URL / ASSIST_LLM_API_KEY / ASSIST_LLM_MODEL。',
-    };
-  }
-  const text = normalizeLocateIssue(issueBrief);
-  const issueError = requireLocateIssue(text);
-  if (issueError) {
-    return { ok: false, code: 'bad_request', error: issueError };
-  }
-  if (!traceId) {
-    return { ok: false, code: 'bad_request', error: '缺少 traceId。' };
-  }
-  const summary = materials || summarizeEnvironmentMaterials(environmentRecords || []);
-  const sourceStarted = performance.now();
-  const bundle = prepareSourceBundle({
-    nodeId: "E1", materials: summary, issueBrief: text, criteriaText,
-    context: { ...sourceContext, sessionId, traceId, stepIndex, observationName },
-    requestId, mode: referenceMode || config.assist?.referenceMode,
-  });
-  const prompt = buildEnvironmentPrompt({
-    issueBrief: bundle.issueBrief,
-    sessionId,
-    traceId,
-    stepLabel,
-    stepIndex,
-    stepCount,
-    observationName,
-    traceStepsJson,
-    sessionNeighborsJson,
-    cascadePriorJson,
-    criteriaText: bundle.criteriaText,
-    materials: bundle.materials,
-    ...configuredNodePrompt(config, "E1", {system,userTemplate}),
-  });
-  const boundPrompt = promptSnapshot(bindSourcePrompt(prompt, bundle,{instructionsIncluded:!!config.assist?.settings}),config,bundle.materials);
-  const modelStarted = performance.now();
-  const completion = await chat(config, boundPrompt);
-  const modelMs = performance.now() - modelStarted;
-  let raw =
-    completion.mock
-      ? mockEnvironmentCompletion({ issueBrief: text, materials: summary })
-      : completion.text;
-  if (completion.mock && bundle.mode !== "off") raw = JSON.stringify(mockSourceReferences(JSON.parse(raw), bundle));
-  const parsed = parseEnvironmentResult(raw);
-  if (!parsed.ok) {
-    return { ok: false, code: 'parse_error', error: parsed.error, raw, prompt: boundPrompt };
-  }
-  const validationStarted = performance.now();
-  const citationContext = resolveSourceReferences(parsed.value, bundle);
-  const validationMs = performance.now() - validationStarted;
-  return {
-    ok: true,
-    mode: config.assist.mode,
-    model: config.assist.model,
-    value: parsed.value,
-    citationContext,
-    timings: { prepareMs: modelStarted - sourceStarted, modelMs, validationMs, totalMs: performance.now() - sourceStarted },
-    usage: completion.usage || null,
-    raw,
-    prompt: boundPrompt,
-  };
+export async function judgeEnvironmentInput(input) {
+  return runAssistNode(judgeSpec({
+    nodeId: 'E1',
+    summarize: ({ materials, environmentRecords }) => materials || summarizeEnvironmentMaterials(environmentRecords || []),
+    build: buildEnvironmentPrompt,
+    mock: (text, materials) => mockEnvironmentCompletion({ issueBrief: text, materials }),
+    parse: (raw) => parseEnvironmentResult(raw),
+  }), input);
 }
 
-export async function judgeHistoryActionInput({
-  config,
-  issueBrief,
-  sessionId,
-  traceId,
-  stepLabel,
-  stepIndex,
-  stepCount,
-  observationName,
-  traceStepsJson = [],
-  sessionNeighborsJson = [],
-  cascadePriorJson = [],
-  criteriaText,
-  materials,
-  historyActionBreakdown,
-  system,
-  userTemplate,
-  referenceMode,
-  requestId,
-  sourceContext = {},
-  chat = readChatCompletion,
-}) {
-  if (config?.assist?.settings) {
-    const node = config.assist.settings.nodes["H1A"];
-    criteriaText =
-      node.sections.find((s) => s.title === "怎么判断")?.text ??
-      node.sections.find((s) => s.title === "排查步骤")?.text ??
-      "";
-  }
-  if (!config?.assist?.configured) {
-    return {
-      ok: false,
-      code: "disabled",
-      error:
-        "LLM辅助判断尚未配置。请在仓库根 .env 设置 ASSIST_LLM_MODE=mock，或配置 ASSIST_LLM_BASE_URL / ASSIST_LLM_API_KEY / ASSIST_LLM_MODEL。",
-    };
-  }
-  const text = normalizeLocateIssue(issueBrief);
-  const issueError = requireLocateIssue(text);
-  if (issueError) {
-    return { ok: false, code: "bad_request", error: issueError };
-  }
-  if (!traceId) {
-    return { ok: false, code: "bad_request", error: "缺少 traceId。" };
-  }
-  const summary =
-    materials || summarizeHistoryActionMaterials(historyActionBreakdown || {});
-  const sourceStarted = performance.now();
-  const bundle = prepareSourceBundle({
-    nodeId: "H1A",
-    materials: summary,
-    issueBrief: text,
-    criteriaText,
-    context: { ...sourceContext, sessionId, traceId, stepIndex, observationName },
-    requestId,
-    mode: referenceMode || config.assist?.referenceMode,
-  });
-  const prompt = buildHistoryActionPrompt({
-    issueBrief: bundle.issueBrief,
-    sessionId,
-    traceId,
-    stepLabel,
-    stepIndex,
-    stepCount,
-    observationName,
-    traceStepsJson,
-    sessionNeighborsJson,
-    cascadePriorJson,
-    criteriaText: bundle.criteriaText,
-    materials: bundle.materials,
-    ...configuredNodePrompt(config, "H1A", { system, userTemplate }),
-  });
-  const boundPrompt = promptSnapshot(
-    bindSourcePrompt(prompt, bundle, {
-      instructionsIncluded: !!config.assist?.settings,
-    }),
-    config,
-    bundle.materials,
-  );
-  const modelStarted = performance.now();
-  const completion = await chat(config, boundPrompt);
-  const modelMs = performance.now() - modelStarted;
-  let raw = completion.mock
-    ? mockHistoryActionCompletion({ materials: summary })
-    : completion.text;
-  if (completion.mock && bundle.mode !== "off")
-    raw = JSON.stringify(mockSourceReferences(JSON.parse(raw), bundle));
-  const parsed = parseHistoryActionResult(raw);
-  if (!parsed.ok) {
-    return {
-      ok: false,
-      code: "parse_error",
-      error: parsed.error,
-      raw,
-      prompt: boundPrompt,
-    };
-  }
-  const validationStarted = performance.now();
-  const citationContext = resolveSourceReferences(parsed.value, bundle);
-  const validationMs = performance.now() - validationStarted;
-  return {
-    ok: true,
-    mode: config.assist.mode,
-    model: config.assist.model,
-    value: parsed.value,
-    citationContext,
-    timings: {
-      prepareMs: modelStarted - sourceStarted,
-      modelMs,
-      validationMs,
-      totalMs: performance.now() - sourceStarted,
-    },
-    usage: completion.usage || null,
-    raw,
-    prompt: boundPrompt,
-  };
+export async function judgeHistoryActionInput(input) {
+  return runAssistNode(judgeSpec({
+    nodeId: 'H1A',
+    summarize: ({ materials, historyActionBreakdown }) => materials || summarizeHistoryActionMaterials(historyActionBreakdown || {}),
+    build: buildHistoryActionPrompt,
+    mock: (text, materials) => mockHistoryActionCompletion({ materials }),
+    parse: (raw) => parseHistoryActionResult(raw),
+  }), input);
 }
 
-export async function judgeToolRuntimeInput({
-  config,
-  issueBrief,
-  sessionId,
-  traceId,
-  stepLabel,
-  stepIndex,
-  stepCount,
-  observationName,
-  traceStepsJson = [],
-  sessionNeighborsJson = [],
-  cascadePriorJson = [],
-  criteriaText,
-  materials,
-  toolRuntimeBreakdown,
-  system,
-  userTemplate,
-  referenceMode,
-  requestId,
-  sourceContext = {},
-  chat = readChatCompletion,
-}) {
-  if (config?.assist?.settings) {
-    const node = config.assist.settings.nodes["H4E"];
-    criteriaText =
-      node.sections.find((s) => s.title === "怎么判断")?.text ??
-      node.sections.find((s) => s.title === "排查步骤")?.text ??
-      "";
-  }
-  if (!config?.assist?.configured) {
-    return {
-      ok: false,
-      code: "disabled",
-      error:
-        "LLM辅助判断尚未配置。请在仓库根 .env 设置 ASSIST_LLM_MODE=mock，或配置 ASSIST_LLM_BASE_URL / ASSIST_LLM_API_KEY / ASSIST_LLM_MODEL。",
-    };
-  }
-  const text = normalizeLocateIssue(issueBrief);
-  const issueError = requireLocateIssue(text);
-  if (issueError) {
-    return { ok: false, code: "bad_request", error: issueError };
-  }
-  if (!traceId) {
-    return { ok: false, code: "bad_request", error: "缺少 traceId。" };
-  }
-  const summary =
-    materials || summarizeToolRuntimeMaterials(toolRuntimeBreakdown || {});
-  const sourceStarted = performance.now();
-  const bundle = prepareSourceBundle({
-    nodeId: "H4E",
-    materials: summary,
-    issueBrief: text,
-    criteriaText,
-    context: { ...sourceContext, sessionId, traceId, stepIndex, observationName },
-    requestId,
-    mode: referenceMode || config.assist?.referenceMode,
-  });
-  const prompt = buildToolRuntimePrompt({
-    issueBrief: bundle.issueBrief,
-    sessionId,
-    traceId,
-    stepLabel,
-    stepIndex,
-    stepCount,
-    observationName,
-    traceStepsJson,
-    sessionNeighborsJson,
-    cascadePriorJson,
-    criteriaText: bundle.criteriaText,
-    materials: bundle.materials,
-    ...configuredNodePrompt(config, "H4E", { system, userTemplate }),
-  });
-  const boundPrompt = promptSnapshot(
-    bindSourcePrompt(prompt, bundle, {
-      instructionsIncluded: !!config.assist?.settings,
-    }),
-    config,
-    bundle.materials,
-  );
-  const modelStarted = performance.now();
-  const completion = await chat(config, boundPrompt);
-  const modelMs = performance.now() - modelStarted;
-  let raw = completion.mock
-    ? mockToolRuntimeCompletion({ materials: summary })
-    : completion.text;
-  if (completion.mock && bundle.mode !== "off")
-    raw = JSON.stringify(mockSourceReferences(JSON.parse(raw), bundle));
-  const parsed = parseToolRuntimeResult(raw);
-  if (!parsed.ok) {
-    return {
-      ok: false,
-      code: "parse_error",
-      error: parsed.error,
-      raw,
-      prompt: boundPrompt,
-    };
-  }
-  const validationStarted = performance.now();
-  const citationContext = resolveSourceReferences(parsed.value, bundle);
-  const validationMs = performance.now() - validationStarted;
-  return {
-    ok: true,
-    mode: config.assist.mode,
-    model: config.assist.model,
-    value: parsed.value,
-    citationContext,
-    timings: {
-      prepareMs: modelStarted - sourceStarted,
-      modelMs,
-      validationMs,
-      totalMs: performance.now() - sourceStarted,
-    },
-    usage: completion.usage || null,
-    raw,
-    prompt: boundPrompt,
-  };
+export async function judgeToolRuntimeInput(input) {
+  return runAssistNode(judgeSpec({
+    nodeId: 'H4E',
+    summarize: ({ materials, toolRuntimeBreakdown }) => materials || summarizeToolRuntimeMaterials(toolRuntimeBreakdown || {}),
+    build: buildToolRuntimePrompt,
+    mock: (text, materials) => mockToolRuntimeCompletion({ materials }),
+    parse: (raw) => parseToolRuntimeResult(raw),
+  }), input);
 }
 
 function bodyLimit() {

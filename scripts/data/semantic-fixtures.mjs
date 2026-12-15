@@ -230,8 +230,6 @@ export function emptyModelContainer() {
   ];
 }
 
-export const allFixtures = { singleAgent, nestedSubagentA, nestedSubagentB, agentWithWorkflow, handoff, otlpStyle, pureWorkflow, skillRetryParallel, middlewareAuxGeneration, emptyModelContainer };
-
 // 夹具 → buildTrace 输入形态（按 startTime 排序，字段与 normalizeObservation 输出一致）
 export function asObservations(rows) {
   return [...rows].sort((a, b) => a.startTime.localeCompare(b.startTime) || a.id.localeCompare(b.id));

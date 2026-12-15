@@ -60,12 +60,6 @@ export function formatStepBackgroundJson(stepBackground) {
   );
 }
 
-/** 插入 user 模板：上游结论之后、本节点材料之前 */
-export const STEP_BACKGROUND_USER_SECTION = `## 本步背景（通用只读）
-说明：「问题与预期」是排查简述，不等于本轮用户原话。本块仅帮助理解本步在干什么；不替代下方本节点材料，也不在本题里重评输入齐全。
-{{stepBackgroundJson}}
-`;
-
 export function withStepBackground(materials = {}, stepBackground) {
   const background =
     stepBackground ||

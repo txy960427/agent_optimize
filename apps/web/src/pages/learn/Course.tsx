@@ -60,14 +60,15 @@ export function Course({
   sectionId?: string;
   id: string;
   go: (path: string) => void;
-  returnTo?: string | null;
 }) {
   const lesson = lessons.find((l) => l.id === id) ?? lessons[0];
   const index = lessons.indexOf(lesson);
   const [answer, setAnswer] = useState<number | null>(null);
   const [submitted, setSubmitted] = useState(false);
   const chapterLabel =
-    id === "model"
+    id === "harness-overview" || id === "harness-context" || id === "harness-tools"
+      ? "第 2 章 · Harness 调优"
+      : id === "model"
       ? "第 3 章 · 模型调优"
       : id === "environment" || id === "observation" || id === "supervision"
         ? "第 4 章 · 运行环境优化"
@@ -79,6 +80,9 @@ export function Course({
               ? "第 7 章 · 总结"
               : "第 1 章 · 调优总纲";
   const chapterNext: Record<string, string> = {
+    "harness-overview": "harness-context",
+    "harness-context": "harness-tools",
+    "harness-tools": "model",
     environment: "observation",
     observation: "supervision",
     personalization: "personalization-platform",

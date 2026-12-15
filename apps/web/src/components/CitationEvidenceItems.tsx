@@ -1,6 +1,6 @@
 import type { CitationContext, SourceEntry } from "@agent-optimize/shared/assist-sources.mjs";
 
-export const CITATION_MATCH_LABEL: Record<string, string> = {
+const CITATION_MATCH_LABEL: Record<string, string> = {
   matched: "原文匹配",
   normalized: "空白归一化匹配",
   multiple_matches: "原文多处匹配",

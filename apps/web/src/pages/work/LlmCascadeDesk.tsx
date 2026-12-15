@@ -8,46 +8,9 @@ import { useCitationArchive } from "../../components/useCitationArchive";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ChevronDown, Sparkles, StopCircle } from "lucide-react";
 import {
-  DEFAULT_ASSEMBLY_CRITERIA_TEXT,
-  summarizeAssemblyMaterials,
-} from '@agent-optimize/shared/assist-assembly.mjs';
-import {
-  DEFAULT_DECISION_CRITERIA_TEXT,
-  summarizeDecisionMaterials,
-} from '@agent-optimize/shared/assist-decision.mjs';
-import {
   DEFAULT_HARNESS_SPACE_CRITERIA_TEXT,
   summarizeHarnessSpaceMaterials,
 } from '@agent-optimize/shared/assist-harness-space.mjs';
-import {
-  DEFAULT_EXECUTION_CRITERIA_TEXT,
-  summarizeExecutionMaterials,
-} from '@agent-optimize/shared/assist-execution.mjs';
-import {
-  DEFAULT_ENVIRONMENT_CRITERIA_TEXT,
-  summarizeEnvironmentMaterials,
-} from '@agent-optimize/shared/assist-environment.mjs';
-import {
-  DEFAULT_GATE_CRITERIA_TEXT,
-  summarizeGateMaterials,
-} from '@agent-optimize/shared/assist-gate.mjs';
-import {
-  DEFAULT_HISTORY_CRITERIA_TEXT,
-  summarizeHistoryMaterials,
-  summarizeRetrievalSide,
-} from '@agent-optimize/shared/assist-history.mjs';
-import {
-  DEFAULT_HISTORY_ACTION_CRITERIA_TEXT,
-  summarizeHistoryActionMaterials,
-} from "@agent-optimize/shared/assist-history-action.mjs";
-import {
-  DEFAULT_TOOL_RUNTIME_CRITERIA_TEXT,
-  summarizeToolRuntimeMaterials,
-} from "@agent-optimize/shared/assist-tool-runtime.mjs";
-import {
-  DEFAULT_SELECTION_CRITERIA_TEXT,
-  summarizeSelectionMaterials,
-} from '@agent-optimize/shared/assist-selection.mjs';
 import {
   summarizeStepBackground,
   withStepBackground,
@@ -79,6 +42,7 @@ import {
   cascadeRunningNode,
   cascadeVisitedIds,
   createCascadeRun,
+  stopCascadeRun,
   type CascadeRun,
   type CascadeStepDetail,
   type CascadeStepRecord,
@@ -110,21 +74,19 @@ import {
   type DeskDecisionBreakdown,
   type DeskStepOutput,
 } from "../../domain/decision-desk";
+import {
+  asAnswer,
+  buildCascadeJudgeNodes,
+  cascadeJudgeVerdict,
+  stubNodeVerdict,
+  type CascadeNodeVerdict as NodeVerdict,
+} from "../../domain/cascade-judge-nodes";
 import { practiceState, stepToolEvidence, stepsFor } from "../../domain/practice";
 import { normalizeAssistPreviewText } from "@agent-optimize/shared/assist-preview-text.mjs";
 import { contentText, recordText, type RealTrace } from "../../api/realData";
 import {
   fetchAssistStatus,
-  judgeAssemblyInput,
-  judgeDecisionInput,
-  judgeEnvironmentInput,
-  judgeExecutionInput,
-  judgeGateInput,
   judgeHarnessSpaceInput,
-  judgeHistoryActionInput,
-  judgeHistoryInput,
-  judgeSelectionInput,
-  judgeToolRuntimeInput,
   type AssistStatus,
 } from "../../api/assistLocate";
 import { Button, Modal } from "../../components/ui";
@@ -836,14 +798,6 @@ function CascadeStepDetailView({
   );
 }
 
-type NodeVerdict = {
-  decision: Answer;
-  reason: string;
-  askUser?: string | null;
-  selectionFault?: "" | "skill" | "tool";
-  detail: CascadeStepDetail;
-};
-
 type Props = {
   trace: RealTrace;
   inv: Investigation;
@@ -852,31 +806,6 @@ type Props = {
   /** 「开始进行 debug」：新标签跳转聊天页调试环境（ucopilot-ui?debug） */
   onOpenDebug?: () => void;
 };
-
-function asAnswer(value: unknown): Answer {
-  return value === "yes" || value === "no" || value === "unknown" || value === "na"
-    ? value
-    : "unknown";
-}
-
-async function stubNodeVerdict(nodeId: string): Promise<NodeVerdict> {
-  const reason = `「${decisionQuestionShortLabel(nodeId)}」暂无专用 AI辅助核对，级联按「是」继续。`;
-  const parsed = {
-    source: "stub",
-    nodeId,
-    decision: "yes",
-    reason,
-  };
-  return {
-    decision: "yes",
-    reason,
-    detail: {
-      source: "stub",
-      parsed,
-      raw: JSON.stringify(parsed, null, 2),
-    },
-  };
-}
 
 export function LlmCascadeDesk({ trace, inv, update, notify, onOpenDebug }: Props) {
   const [locatedSource,setLocatedSource]=useState<SourceEntry|null>(null);
@@ -925,7 +854,10 @@ export function LlmCascadeDesk({ trace, inv, update, notify, onOpenDebug }: Prop
     cascadeHydratedKey.current = hydrateKey;
     const saved = readAssistStepBundle(trace.id, assistStepKey);
     if (saved?.cascade && saved.cascade.entry === entry) {
-      setRun(saved.cascade);
+      // 刷新会在缓存里留下假 running 状态（页面里已没有在跑的任务），恢复时复位成已停止
+      const resumed = stopCascadeRun(saved.cascade);
+      if (resumed !== saved.cascade) persistCascade(resumed);
+      setRun(resumed);
       return;
     }
     setRun(createCascadeRun({ entry, continueAfterFinding: false }));
@@ -1100,267 +1032,22 @@ export function LlmCascadeDesk({ trace, inv, update, notify, onOpenDebug }: Prop
     configRevision?:string,
   ): Promise<NodeVerdict> {
     const common = buildJudgeCommon(cascadePriorJson, signal, configRevision);
-
-    if (nodeId === "D1") {
-      const materials = summarizeGateMaterials(inputBreakdown, {
-        stepOutput,
-        stepResults: evidenceSource.tools,
-      });
-      const response = await judgeGateInput({
-        ...common,
-        criteriaText: DEFAULT_GATE_CRITERIA_TEXT,
-        materials,
-      });
-      if (!response.ok) throw new Error(response.error);
-      return {
-        decision: asAnswer(response.result.decision ?? response.result.gate),
-        reason: response.result.reason || "",
-        askUser: response.result.askUser,
-        detail: {
-          source: "api",
-          parsed: response.result,
-          citationContext: response.citationContext,
-          prompt: response.prompt,
-          raw: response.raw || JSON.stringify(response.result, null, 2),
-        },
-      };
-    }
-
-    if (nodeId === "H1") {
-      const materials = withStepBackground(
-        {
-          ...summarizeHistoryMaterials(historyBreakdown),
-          retrievalSide: summarizeRetrievalSide(historyActionBreakdown),
-        },
-        summarizeStepBackground({ inputBreakdown, stepOutput }),
-      );
-      const response = await judgeHistoryInput({
-        ...common,
-        criteriaText: DEFAULT_HISTORY_CRITERIA_TEXT,
-        materials,
-      });
-      if (!response.ok) throw new Error(response.error);
-      return {
-        decision: asAnswer(response.result.decision),
-        reason: response.result.reason || "",
-        askUser: response.result.askUser,
-        detail: {
-          source: "api",
-          parsed: response.result,
-          citationContext: response.citationContext,
-          prompt: response.prompt,
-          raw: response.raw || JSON.stringify(response.result, null, 2),
-        },
-      };
-    }
-
-    if (nodeId === "H1A") {
-      const actionInput = {
-        calls: historyActionBreakdown.calls.map((call) => ({
-          name: call.name,
-          argsText: call.argsText,
-          resultText: call.result?.text,
-          status: call.status,
-        })),
-        results: historyActionBreakdown.results.map((item) => ({
-          label: item.label,
-          text: item.text,
-          empty: item.empty,
-        })),
-        historyEmpty: historyActionBreakdown.historyEmpty,
-      };
-      const materials = withStepBackground(
-        summarizeHistoryActionMaterials(actionInput),
-        summarizeStepBackground({ inputBreakdown, stepOutput }),
-      );
-      const response = await judgeHistoryActionInput({
-        ...common,
-        criteriaText: DEFAULT_HISTORY_ACTION_CRITERIA_TEXT,
-        materials,
-        historyActionBreakdown: actionInput,
-      });
-      if (!response.ok) throw new Error(response.error);
-      return {
-        decision: asAnswer(response.result.decision),
-        reason: response.result.reason || "",
-        askUser: response.result.askUser,
-        detail: {
-          source: "api",
-          parsed: response.result,
-          citationContext: response.citationContext,
-          prompt: response.prompt,
-          raw: response.raw || JSON.stringify(response.result, null, 2),
-        },
-      };
-    }
-
-    if (nodeId === "H2") {
-      const materials = withStepBackground(
-        summarizeAssemblyMaterials(inputBreakdown, {
-          structure: deskAssemblyStructure(inputBreakdown),
-        }),
-        summarizeStepBackground({ inputBreakdown, stepOutput }),
-      );
-      const response = await judgeAssemblyInput({
-        ...common,
-        criteriaText: DEFAULT_ASSEMBLY_CRITERIA_TEXT,
-        materials,
-      });
-      if (!response.ok) throw new Error(response.error);
-      return {
-        decision: asAnswer(response.result.decision ?? response.result.assembly),
-        reason: response.result.reason || "",
-        askUser: response.result.askUser,
-        detail: {
-          source: "api",
-          parsed: response.result,
-          citationContext: response.citationContext,
-          prompt: response.prompt,
-          raw: response.raw || JSON.stringify(response.result, null, 2),
-        },
-      };
-    }
-
-    if (nodeId === "H3") {
-      const materials = withStepBackground(
-        summarizeSelectionMaterials(skillSelectionBreakdown),
-        summarizeStepBackground({ inputBreakdown, stepOutput }),
-      );
-      const response = await judgeSelectionInput({
-        ...common,
-        criteriaText: DEFAULT_SELECTION_CRITERIA_TEXT,
-        materials,
-      });
-      if (!response.ok) throw new Error(response.error);
-      return {
-        decision: asAnswer(response.result.decision),
-        reason: response.result.reason || "",
-        askUser: response.result.askUser,
-        detail: {
-          source: "api",
-          parsed: response.result,
-          citationContext: response.citationContext,
-          prompt: response.prompt,
-          raw: response.raw || JSON.stringify(response.result, null, 2),
-        },
-      };
-    }
-
-    if (nodeId === "D2") {
-      const materials = withStepBackground(
-        summarizeDecisionMaterials(decisionBreakdown),
-        summarizeStepBackground({ inputBreakdown, stepOutput }),
-      );
-      const response = await judgeDecisionInput({
-        ...common,
-        criteriaText: DEFAULT_DECISION_CRITERIA_TEXT,
-        materials,
-      });
-      if (!response.ok) throw new Error(response.error);
-      return {
-        decision: asAnswer(response.result.decision),
-        reason: response.result.reason || "",
-        askUser: response.result.askUser,
-        detail: {
-          source: "api",
-          parsed: response.result,
-          citationContext: response.citationContext,
-          prompt: response.prompt,
-          raw: response.raw || JSON.stringify(response.result, null, 2),
-        },
-      };
-    }
-
-    if (nodeId === "H4") {
-      const materials = withStepBackground(
-        summarizeExecutionMaterials(executionBreakdown),
-        summarizeStepBackground({ inputBreakdown, stepOutput }),
-      );
-      const response = await judgeExecutionInput({
-        ...common,
-        criteriaText: DEFAULT_EXECUTION_CRITERIA_TEXT,
-        materials,
-      });
-      if (!response.ok) throw new Error(response.error);
-      return {
-        decision: asAnswer(response.result.decision),
-        reason: response.result.reason || "",
-        askUser: response.result.askUser,
-        detail: {
-          source: "api",
-          parsed: response.result,
-          citationContext: response.citationContext,
-          prompt: response.prompt,
-          raw: response.raw || JSON.stringify(response.result, null, 2),
-        },
-      };
-    }
-
-    if (nodeId === "H4E") {
-      const runtimeInput = {
-        priorReason: toolRuntimeBreakdown.priorReason,
-        calls: toolRuntimeBreakdown.calls.map((call) => ({
-          name: call.name,
-          argsText: call.argsText,
-          resultText: call.result?.text,
-          status: call.status,
-        })),
-        environmentClues: toolRuntimeBreakdown.environmentClues.map((clue) => ({
-          label: clue.name,
-          text: clue.text,
-        })),
-      };
-      const materials = withStepBackground(
-        summarizeToolRuntimeMaterials(runtimeInput),
-        summarizeStepBackground({ inputBreakdown, stepOutput }),
-      );
-      const response = await judgeToolRuntimeInput({
-        ...common,
-        criteriaText: DEFAULT_TOOL_RUNTIME_CRITERIA_TEXT,
-        materials,
-        toolRuntimeBreakdown: runtimeInput,
-      });
-      if (!response.ok) throw new Error(response.error);
-      return {
-        decision: asAnswer(response.result.decision),
-        reason: response.result.reason || "",
-        askUser: response.result.askUser,
-        detail: {
-          source: "api",
-          parsed: response.result,
-          citationContext: response.citationContext,
-          prompt: response.prompt,
-          raw: response.raw || JSON.stringify(response.result, null, 2),
-        },
-      };
-    }
-
-    if (nodeId === "E1") {
-      const materials = withStepBackground(
-        summarizeEnvironmentMaterials(evidenceSource.environment),
-        summarizeStepBackground({ inputBreakdown, stepOutput }),
-      );
-      const response = await judgeEnvironmentInput({
-        ...common,
-        criteriaText: DEFAULT_ENVIRONMENT_CRITERIA_TEXT,
-        materials,
-      });
-      if (!response.ok) throw new Error(response.error);
-      return {
-        decision: asAnswer(response.result.decision),
-        reason: response.result.reason || "",
-        askUser: response.result.askUser,
-        detail: {
-          source: "api",
-          parsed: response.result,
-          citationContext: response.citationContext,
-          prompt: response.prompt,
-          raw: response.raw || JSON.stringify(response.result, null, 2),
-        },
-      };
-    }
-
-    return stubNodeVerdict(nodeId);
+    // 每节点分发（材料构造 + 客户端调用 + 决策读取）收在 domain/cascade-judge-nodes 的
+    // 一张表里；此处按调用时闭包现建，保证与原 9 个 if 块读同一份材料。
+    const node = buildCascadeJudgeNodes({
+      inputBreakdown,
+      stepOutput,
+      historyBreakdown,
+      historyActionBreakdown,
+      skillSelectionBreakdown,
+      decisionBreakdown,
+      executionBreakdown,
+      toolRuntimeBreakdown,
+      stepResults: evidenceSource.tools,
+      environment: evidenceSource.environment,
+    })[nodeId];
+    if (!node) return stubNodeVerdict(nodeId);
+    return cascadeJudgeVerdict(await node.run(common), node.readDecision);
   }
 
   /** 旁挂判定：模型判断判否后多跑一次的 harness是否有优化空间判断；材料复用决策摘要 + 输入预览。 */
@@ -1416,7 +1103,9 @@ export function LlmCascadeDesk({ trace, inv, update, notify, onOpenDebug }: Prop
     while (!stopRef.current) {
       const work = cascadeActiveWork(current);
       if (!work) {
-        current = { ...current, status: current.findings.length ? "done" : "done" };
+        // 走完即「排查完成」：零结论（证据不足/需要补充中途暂停）也按完成显示，
+        // 是否缺材料由状态行按步骤记录推导提示，不靠状态字段区分。
+        current = { ...current, status: "done" };
         commitRun(current);
         break;
       }
@@ -1487,7 +1176,7 @@ export function LlmCascadeDesk({ trace, inv, update, notify, onOpenDebug }: Prop
 
     if (stopRef.current) {
       setRun((prev) => {
-        const next = { ...prev, status: "stopped" as const };
+        const next = stopCascadeRun(prev);
         persistCascade(next);
         return next;
       });
@@ -1660,6 +1349,11 @@ export function LlmCascadeDesk({ trace, inv, update, notify, onOpenDebug }: Prop
                       ? "已暂停"
                       : "准备中"}
               {run.findings.length ? ` · 对象 ${run.findings.length}` : ""}
+              {run.status === "done" &&
+              !run.findings.length &&
+              run.steps.some((s) => s.decision === "unknown")
+                ? " · 需要补充材料"
+                : ""}
             </span>
           )}
         </div>
@@ -1670,6 +1364,12 @@ export function LlmCascadeDesk({ trace, inv, update, notify, onOpenDebug }: Prop
               onClick={() => {
                 stopRef.current = true;
                 runAbortRef.current?.abort();
+                // 自愈：刷新后恢复的假「排查中」没有在跑的任务，abort 掐不到任何请求，直接收尾成已停止
+                setRun((prev) => {
+                  const next = stopCascadeRun(prev);
+                  if (next !== prev) persistCascade(next);
+                  return next;
+                });
               }}
             >
               <StopCircle size={14} />
@@ -1707,7 +1407,6 @@ export function LlmCascadeDesk({ trace, inv, update, notify, onOpenDebug }: Prop
             running={running}
             selected={visited}
             answers={run.answers}
-            selectionFault={run.selectionFault}
             findings={run.findings.map((f) => f.objectId)}
             candidate={run.findings[0]?.objectId ?? null}
             animate={busy}

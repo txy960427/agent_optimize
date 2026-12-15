@@ -5,10 +5,7 @@ import {
   applyExecutionAssistToForm,
   buildExecutionPrompt,
   parseExecutionResult,
-  readExecutionPromptConfig,
-  restoreExecutionPromptConfig,
   summarizeExecutionMaterials,
-  writeExecutionPromptConfig,
 } from '@agent-optimize/shared/assist-execution.mjs';
 
 const breakdown = {
@@ -78,23 +75,4 @@ test("parse：yes/no；缺 reason 失败", () => {
 
   const bad = parseExecutionResult({ decision: "yes", reason: "" });
   assert.equal(bad.ok, false);
-});
-
-test("本机提示词读写与恢复", () => {
-  const store = new Map();
-  const storage = {
-    getItem: (k) => (store.has(k) ? store.get(k) : null),
-    setItem: (k, v) => store.set(k, v),
-    removeItem: (k) => store.delete(k),
-  };
-  writeExecutionPromptConfig(storage, {
-    system: "sys",
-    userTemplate: "user {{issueBrief}}",
-  });
-  const local = readExecutionPromptConfig(storage);
-  assert.equal(local.source, "local");
-  assert.equal(local.system, "sys");
-  const restored = restoreExecutionPromptConfig(storage);
-  assert.equal(restored.source, "default");
-  assert.match(restored.system, /直连工具选用、顺序与执行/);
 });

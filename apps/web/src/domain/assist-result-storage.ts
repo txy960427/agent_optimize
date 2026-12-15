@@ -26,7 +26,7 @@ export type PersistedAssistNodeResult = {
   savedAt: string;
 };
 
-export type PersistedStepAssistBundle = {
+type PersistedStepAssistBundle = {
   version: 1;
   updatedAt: string;
   dataScope: string;
@@ -40,7 +40,7 @@ export const ASSIST_RESULT_STORAGE_KEY = "agent-tuning-assist-results-v1";
 
 const NODE_IDS = new Set<string>(["D1", "H1", "H1A", "H2", "H3", "H4", "H4E", "D2", "D2S", "E1"]);
 
-export function isAssistNodeId(value: string): value is AssistNodeId {
+function isAssistNodeId(value: string): value is AssistNodeId {
   return NODE_IDS.has(value);
 }
 

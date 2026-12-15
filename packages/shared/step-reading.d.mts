@@ -1,4 +1,4 @@
-export type PromptSection = { title: string; body: string };
+type PromptSection = { title: string; body: string };
 export type ToolDefinition = {
   name: string;
   description: string;

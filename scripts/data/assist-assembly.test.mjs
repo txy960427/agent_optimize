@@ -1,16 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  ASSIST_ASSEMBLY_PROMPT_KEY,
   DEFAULT_ASSEMBLY_SYSTEM,
   DEFAULT_ASSEMBLY_USER_TEMPLATE,
   applyAssemblyAssistToForm,
   buildAssemblyPrompt,
   parseAssemblyResult,
-  readAssemblyPromptConfig,
-  restoreAssemblyPromptConfig,
   summarizeAssemblyMaterials,
-  writeAssemblyPromptConfig,
 } from '@agent-optimize/shared/assist-assembly.mjs';
 
 const breakdown = {
@@ -60,6 +56,34 @@ test("材料摘要带装配结构与四块材料", () => {
   assert.match(summary.rules[0], /assistant/);
   assert.equal(summary.taskFeedback.task.text, "打开6498进行阅片");
   assert.equal(summary.tools.find((item) => item.label === "viewer-skill")?.kind, "skill");
+});
+
+test("装配结构不重复消息全文：只留角色/分组/长度；未用工具不带 Schema，用到的保留", () => {
+  const rich = {
+    ...breakdown,
+    actualMessages: [
+      { role: "system", group: "rules", sourcePath: "input.messages[0]", text: "You are an assistant." },
+      { role: "user", group: "task", sourcePath: "input.messages[1]", text: "打开6498进行阅片" },
+    ],
+    tools: [
+      { empty: false, kind: "tool", label: "open_app", text: "前台打开", usedInRound: false, schema: { type: "object" } },
+      { empty: false, kind: "tool", label: "save_config", text: "保存配置", usedInRound: true, schema: { type: "object", required: ["mode"] } },
+    ],
+  };
+  const summary = summarizeAssemblyMaterials(rich, { structure });
+  assert.deepEqual(summary.assembly.actualMessages, [
+    { role: "system", group: "rules", sourcePath: "input.messages[0]", textLength: 21 },
+    { role: "user", group: "task", sourcePath: "input.messages[1]", textLength: 10 },
+  ]);
+  assert.equal(summary.tools.find((item) => item.label === "open_app").schema, undefined);
+  assert.deepEqual(summary.tools.find((item) => item.label === "save_config").schema, {
+    type: "object",
+    required: ["mode"],
+  });
+  // 去重复不是截断：全文仍在四块材料里
+  assert.match(summary.rules[0], /assistant/);
+  assert.equal(summary.taskFeedback.task.text, "打开6498进行阅片");
+  assert.equal(summary.tools.find((item) => item.label === "open_app").text, "前台打开");
 });
 
 test("提示词含装配边界、规范状态与材料占位", () => {
@@ -135,26 +159,4 @@ test("非法 assembly / 缺 reason 会失败", () => {
     }).ok,
     false,
   );
-});
-
-test("本机提示词读写与恢复默认", () => {
-  const store = new Map();
-  const storage = {
-    getItem: (key) => (store.has(key) ? store.get(key) : null),
-    setItem: (key, value) => store.set(key, value),
-    removeItem: (key) => store.delete(key),
-  };
-  const defaults = readAssemblyPromptConfig(storage);
-  assert.equal(defaults.source, "default");
-  writeAssemblyPromptConfig(storage, {
-    system: "sys-custom",
-    userTemplate: "user-custom {{issueBrief}}",
-  });
-  assert.ok(store.has(ASSIST_ASSEMBLY_PROMPT_KEY));
-  const local = readAssemblyPromptConfig(storage);
-  assert.equal(local.source, "local");
-  assert.equal(local.system, "sys-custom");
-  const restored = restoreAssemblyPromptConfig(storage);
-  assert.equal(restored.source, "default");
-  assert.equal(restored.system, DEFAULT_ASSEMBLY_SYSTEM);
 });

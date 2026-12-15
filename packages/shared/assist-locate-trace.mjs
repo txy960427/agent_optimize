@@ -2,9 +2,7 @@ import {locateEnvelopeError} from "./assist-locator-contract.mjs";
 import {normalizeAssistEvidenceText} from './assist-preview-text.mjs';
 import {fillAssistTemplate as fillTemplate} from "./assist-template.mjs";
 import { parseSourceReferences } from "./assist-sources.mjs";
-export const ASSIST_LOCATE_PROMPT_KEY = "agent-tuning-assist-locate-prompt";
-export const ASSIST_LOCATE_SCHEMA_VERSION = 2;
-const SUMMARY_LIMIT = 180;
+const ASSIST_LOCATE_SCHEMA_VERSION = 2;
 
 export const DEFAULT_LOCATE_SYSTEM = `你是协助用户排查的助手：根据「要查的问题」（哪里不对、期望怎样），在同一智能体运行 Session 里，按时间顺序阅读 Trace 摘要，先找出相关任务段，再标出该段里「第一条不符合预期」的 Trace。本步只做 Session 级定位，单条 Trace 内部步骤留给下一步。
 
@@ -26,6 +24,7 @@ export const DEFAULT_LOCATE_SYSTEM = `你是协助用户排查的助手：根据
 - 回复与期望字段 / 结论不一致
 - 该成功却失败、空返回、答非所问
 - 同问法下前面几条还可接受，从某一条开始变坏
+- 摘要字段异常：errorCount / warningCount 大于 0、loopCount 或 duration 远超同段其他 Trace、工具链（toolChain）连续重试或出现明显不该有的工具
 首条偏离标 first_unexpected；其后连锁问题标 later_cascade；相关但不是第一处的标 related。
 
 # 排查步骤
@@ -39,6 +38,7 @@ export const DEFAULT_LOCATE_SYSTEM = `你是协助用户排查的助手：根据
 
 3. 在该任务段内找第一条不符合预期的 Trace  
    严格按时间 / 序号从早到晚看。  
+   回复内容为主，errorCount / loopCount / duration / toolChain 字段交叉印证；回复看着正常但行为做错的，看工具链。  
    找到第一处偏离后：
    - candidates[0].role = first_unexpected
    - focus 指向它
@@ -123,28 +123,46 @@ export function requireLocateIssue(value) {
     : "请填写要查的问题：哪里不对，以及你期望怎样。";
 }
 
-function clip(value, limit = SUMMARY_LIMIT) {
-  const text = String(value ?? "")
-    .replace(/\s+/g, " ")
-    .trim();
-  if (!text) return "";
-  return text.length > limit ? text.slice(0, limit) + "…" : text;
+export function summarizeTracesForAssist(traces = []) {
+  // 会话级定位的每条负载：序号、id、输入输出全文（不截断），外加现成的轻量信号——
+  // 错误/警告数、步数、耗时、工具名链（连续同名合并计数，重试可见）。
+  // 直接服务「找第一条不符合预期」；行为类问题（回复看着对、实际做错）靠工具名链兜底。
+  // 仍不带全文模型输入，埋点总数（observationCount）不进摘要。
+  return traces.map((trace, index) => {
+    // 已是摘要行时原样透传（只对序号）：定位流程会先摘要一次做材料绑定、装配时再摘要一次，
+    // 二次摘要若不透传，工具链等派生字段（toolNames→toolChain）会在第二遍丢失。
+    if (trace && typeof trace === 'object' && trace.coverage === 'summary') {
+      return Number(trace.index) === index + 1 ? trace : { ...trace, index: index + 1 };
+    }
+    const chain = compactToolChain(trace.toolNames);
+    return {
+      index: index + 1,
+      id: trace.id,
+      ...(trace.sourceId ? { sourceId: trace.sourceId } : {}),
+      input: normalizeAssistEvidenceText(trace.input).replace(/\s+/g, ' ').trim(),
+      output: normalizeAssistEvidenceText(trace.output).replace(/\s+/g, ' ').trim(),
+      errorCount: Number(trace.errorCount ?? 0) || 0,
+      warningCount: Number(trace.warningCount ?? 0) || 0,
+      loopCount: Number(trace.loopCount ?? 0) || 0,
+      duration: Number.isFinite(Number(trace.duration)) ? Number(trace.duration) : null,
+      ...(chain ? { toolChain: chain } : {}),
+      coverage: 'summary',
+    };
+  });
 }
 
-export function summarizeTracesForAssist(traces = [], limit = SUMMARY_LIMIT) {
-  // 定位只靠序号、id、输入输出；时间/耗时/埋点数对本步帮助小，不进摘要以减负
-  return traces.map((trace, index) => {
-    const input=normalizeAssistEvidenceText(trace.input).replace(/\s+/g,' ').trim();
-    const output=normalizeAssistEvidenceText(trace.output).replace(/\s+/g,' ').trim();
-    return ({
-    index: index + 1,
-    id: trace.id,
-    ...(trace.sourceId ? { sourceId: trace.sourceId } : {}),
-    input: clip(input, limit),
-    output: clip(output, limit),
-    coverage:'summary',
-    truncation:{input:!!trace.truncation?.input||input.length>limit,output:!!trace.truncation?.output||output.length>limit,limit},
-  });});
+// 工具名链紧凑渲染：连续同名合并为「名字 ×次数」，重试循环一眼可见。
+function compactToolChain(names) {
+  if (!Array.isArray(names)) return "";
+  const parts = [];
+  for (const name of names) {
+    const text = String(name ?? "").trim();
+    if (!text) continue;
+    const last = parts[parts.length - 1];
+    if (last && last.name === text) last.count += 1;
+    else parts.push({ name: text, count: 1 });
+  }
+  return parts.map((part) => (part.count > 1 ? `${part.name} ×${part.count}` : part.name)).join(" → ");
 }
 
 export function extractJsonObject(text) {
@@ -303,11 +321,10 @@ export function buildLocatePrompt({
   expected,
   sessionId,
   traces = [],
-  summaryLimit = SUMMARY_LIMIT,
   system = DEFAULT_LOCATE_SYSTEM,
   userTemplate = DEFAULT_LOCATE_USER_TEMPLATE,
 } = {}) {
-  const summary = summarizeTracesForAssist(traces, summaryLimit);
+  const summary = summarizeTracesForAssist(traces);
   const text =
     normalizeLocateIssue(issue) ||
     normalizeLocateIssue([symptom, expected].filter(Boolean).join("；"));
@@ -322,50 +339,4 @@ export function buildLocatePrompt({
   };
   const user = fillTemplate(userTemplate, variables);
   return { system: fillTemplate(asString(system).trim() || DEFAULT_LOCATE_SYSTEM, variables), user, variables };
-}
-
-export function readLocatePromptConfig(storage) {
-  try {
-    const raw = storage?.getItem?.(ASSIST_LOCATE_PROMPT_KEY);
-    if (!raw) {
-      return {
-        system: DEFAULT_LOCATE_SYSTEM,
-        userTemplate: DEFAULT_LOCATE_USER_TEMPLATE,
-        source: "default",
-      };
-    }
-    const data = JSON.parse(raw);
-    const system = asString(data.system).trim();
-    const userTemplate = asString(data.userTemplate).trim();
-    if (!system || !userTemplate) {
-      return {
-        system: DEFAULT_LOCATE_SYSTEM,
-        userTemplate: DEFAULT_LOCATE_USER_TEMPLATE,
-        source: "default",
-      };
-    }
-    return { system, userTemplate, source: "local" };
-  } catch {
-    return {
-      system: DEFAULT_LOCATE_SYSTEM,
-      userTemplate: DEFAULT_LOCATE_USER_TEMPLATE,
-      source: "default",
-    };
-  }
-}
-
-export function writeLocatePromptConfig(storage, { system, userTemplate }) {
-  storage.setItem(
-    ASSIST_LOCATE_PROMPT_KEY,
-    JSON.stringify({
-      system: asString(system),
-      userTemplate: asString(userTemplate),
-      updatedAt: new Date().toISOString(),
-    }),
-  );
-}
-
-export function restoreLocatePromptConfig(storage) {
-  storage.removeItem(ASSIST_LOCATE_PROMPT_KEY);
-  return readLocatePromptConfig(storage);
 }

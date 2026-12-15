@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="1160" viewBox="0 0 1440 1160" font-family="'Microsoft YaHei','PingFang SC','Noto Sans SC',sans-serif">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#3d5a85"/>
+    </marker>
+  </defs>
+
+  <!-- 背景 -->
+  <rect x="0" y="0" width="1440" height="1160" fill="#ffffff"/>
+
+  <!-- 标题 -->
+  <text x="720" y="48" text-anchor="middle" font-size="26" font-weight="700" fill="#1f2b3d">智能体诊断与调优 · 平台关系图</text>
+  <text x="720" y="76" text-anchor="middle" font-size="13" fill="#667284">调优闭环：运行 → 记录 → 判断 → 变更 → 验证（中间自下而上，两侧回流）</text>
+
+  <!-- ============ 测评平台（验证，最上层） ============ -->
+  <rect x="440" y="110" width="560" height="110" rx="10" fill="#f7f9fc" stroke="#dbe4f0"/>
+  <text x="460" y="138" font-size="15" font-weight="700" fill="#253043">智能体测评平台</text>
+  <text x="980" y="138" text-anchor="end" font-size="12" fill="#8a94a6">验证</text>
+  <text x="460" y="166" font-size="12" fill="#3d4a5f">批量运行用例 · 打分 · 版本对比</text>
+  <text x="460" y="190" font-size="12" fill="#3d4a5f">触发：修复后回归 · 定期例行评测</text>
+
+  <!-- ============ Debug 平台（变更） ============ -->
+  <rect x="440" y="290" width="560" height="110" rx="10" fill="#f7f9fc" stroke="#dbe4f0"/>
+  <text x="460" y="318" font-size="15" font-weight="700" fill="#253043">Debug 平台</text>
+  <text x="980" y="318" text-anchor="end" font-size="12" fill="#8a94a6">变更</text>
+  <text x="460" y="346" font-size="12" fill="#3d4a5f">配置草稿 → 发布 → 版本 → 回滚</text>
+  <text x="460" y="370" font-size="12" fill="#3d4a5f">发布后立即生效</text>
+
+  <!-- ============ 诊断与调优平台（判断） ============ -->
+  <rect x="440" y="470" width="560" height="150" rx="10" fill="#eef4fb" stroke="#b9d0ea" stroke-width="1.6"/>
+  <text x="460" y="498" font-size="15" font-weight="700" fill="#1d4f8f">诊断与调优平台</text>
+  <text x="980" y="498" text-anchor="end" font-size="12" fill="#8a94a6">判断</text>
+  <text x="460" y="526" font-size="12" fill="#3d4a5f">决策树定位问题根因 → 唯一候选对象（模型 / 工具 / 提示词 / 技能 / 记忆 / 架构 / 环境）</text>
+  <text x="460" y="548" font-size="12" fill="#3d4a5f">证据来源：现场对话 · debug 前后 · 测评跑批的 Trace</text>
+  <text x="460" y="570" font-size="12" fill="#3d4a5f">产出：排查记录 · 修复对象</text>
+  <text x="460" y="592" font-size="12" fill="#3d4a5f">内置方法论 · 指南 · 实操带教</text>
+
+  <!-- ============ Langfuse 可观测性平台（记录） ============ -->
+  <rect x="440" y="690" width="560" height="110" rx="10" fill="#f7f9fc" stroke="#dbe4f0"/>
+  <text x="460" y="718" font-size="15" font-weight="700" fill="#253043">Langfuse 可观测性平台</text>
+  <text x="980" y="718" text-anchor="end" font-size="12" fill="#8a94a6">记录</text>
+  <text x="460" y="746" font-size="12" fill="#3d4a5f">会话 · Trace · 观测数据，统一记录</text>
+  <text x="460" y="770" font-size="12" fill="#3d4a5f">覆盖现场对话、debug 前后、测评跑批、会话回放</text>
+
+  <!-- ============ 智能体运行时（运行，最底层） ============ -->
+  <rect x="440" y="870" width="560" height="110" rx="10" fill="#f2f5f9" stroke="#d8dfea"/>
+  <text x="460" y="898" font-size="15" font-weight="700" fill="#253043">智能体运行时</text>
+  <text x="980" y="898" text-anchor="end" font-size="12" fill="#8a94a6">运行</text>
+  <text x="460" y="926" font-size="12" fill="#3d4a5f">host-agent · 模式 / 技能 / 工具 / 子代理 · 运行配置</text>
+  <text x="460" y="950" font-size="12" fill="#3d4a5f">被观测、诊断与调优的对象</text>
+
+  <!-- ============ 主链箭头（中间，向上） ============ -->
+  <path d="M 720 290 L 720 226" stroke="#3d5a85" stroke-width="1.8" fill="none" marker-end="url(#arrow)"/>
+  <text x="735" y="262" font-size="12" fill="#3d5a85">修复后发起测评</text>
+
+  <path d="M 720 470 L 720 406" stroke="#3d5a85" stroke-width="1.8" fill="none" marker-end="url(#arrow)"/>
+  <text x="735" y="442" font-size="12" fill="#3d5a85">修复对象</text>
+
+  <path d="M 720 690 L 720 626" stroke="#3d5a85" stroke-width="1.8" fill="none" marker-end="url(#arrow)"/>
+  <text x="735" y="662" font-size="12" fill="#3d5a85">读取 Trace · 观测数据</text>
+
+  <path d="M 720 870 L 720 806" stroke="#3d5a85" stroke-width="1.8" fill="none" marker-end="url(#arrow)"/>
+  <text x="735" y="842" font-size="12" fill="#3d5a85">运行记录（Trace）</text>
+
+  <!-- ============ 左侧回流：作用回运行时 ============ -->
+  <!-- 测评 → 运行时：批量调用 -->
+  <path d="M 440 165 L 130 165 L 130 950 L 436 950" stroke="#3d5a85" stroke-width="1.8" fill="none" marker-end="url(#arrow)"/>
+  <text x="60" y="545" text-anchor="middle" font-size="12" fill="#3d5a85">批量调用</text>
+  <text x="60" y="567" text-anchor="middle" font-size="12" fill="#3d5a85">运行用例</text>
+
+  <!-- Debug → 运行时：版本发布 -->
+  <path d="M 440 345 L 280 345 L 280 920 L 436 920" stroke="#3d5a85" stroke-width="1.8" fill="none" marker-end="url(#arrow)"/>
+  <text x="205" y="630" text-anchor="middle" font-size="12" fill="#3d5a85">版本发布</text>
+  <text x="205" y="652" text-anchor="middle" font-size="12" fill="#3d5a85">运行时生效</text>
+
+  <!-- ============ 右侧回流：记录回 Langfuse ============ -->
+  <!-- 测评 → Langfuse：跑批记录 -->
+  <path d="M 1000 165 L 1310 165 L 1310 770 L 1004 770" stroke="#3d5a85" stroke-width="1.8" fill="none" marker-end="url(#arrow)"/>
+  <text x="1375" y="467" text-anchor="middle" font-size="12" fill="#3d5a85">跑批记录</text>
+
+  <!-- Debug → Langfuse：debug 前后运行记录 -->
+  <path d="M 1000 345 L 1160 345 L 1160 740 L 1004 740" stroke="#3d5a85" stroke-width="1.8" fill="none" marker-end="url(#arrow)"/>
+  <text x="1235" y="540" text-anchor="middle" font-size="12" fill="#3d5a85">debug 前后</text>
+  <text x="1235" y="562" text-anchor="middle" font-size="12" fill="#3d5a85">运行记录</text>
+
+  <!-- ============ 底部：关联键 ============ -->
+  <rect x="440" y="1010" width="560" height="100" rx="10" fill="#f7f9fc" stroke="#dbe4f0"/>
+  <text x="460" y="1038" font-size="15" font-weight="700" fill="#253043">关联键</text>
+  <text x="460" y="1066" font-size="12.5" fill="#3d4a5f"><tspan font-weight="700" fill="#2f5aa8">session id</tspan>：关联同一会话的 聊天记录 · Trace · 排查记录</text>
+  <text x="460" y="1090" font-size="12.5" fill="#3d4a5f"><tspan font-weight="700" fill="#2f5aa8">版本号</tspan>：关联 排查记录 · Debug 发布版本 · 测评版本对比</text>
+</svg>

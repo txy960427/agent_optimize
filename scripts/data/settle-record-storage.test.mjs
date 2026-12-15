@@ -24,6 +24,9 @@ function memoryStorage() {
   };
 }
 
+const byTrace = (memory, traceId) =>
+  storage.readTraceRecords(memory).find((r) => r.traceId === traceId) ?? null;
+
 const record = (over = {}) => ({
   id: "inv-1",
   traceId: "trace-1",
@@ -36,16 +39,16 @@ const record = (over = {}) => ({
   ...over,
 });
 
-test("空缓存读取返回空数组与空记录", () => {
+test("空缓存读取返回空数组", () => {
   const memory = memoryStorage();
   assert.deepEqual(storage.readTraceRecords(memory), []);
-  assert.equal(storage.readTraceRecord("trace-1", memory), null);
+  assert.equal(byTrace(memory, "trace-1"), null);
 });
 
 test("保存已生成记录后按 Trace 读回，结论字段完整", () => {
   const memory = memoryStorage();
   assert.equal(storage.saveTraceRecord(record(), memory), true);
-  const saved = storage.readTraceRecord("trace-1", memory);
+  const saved = byTrace(memory, "trace-1");
   assert.equal(saved.id, "inv-1");
   assert.equal(saved.stage, 3);
   assert.equal(saved.gateAnswer, "no");
@@ -63,7 +66,7 @@ test("修复/验证字段不进缓存：排查记录只保留排查结论", () =
     }),
     memory,
   );
-  const saved = storage.readTraceRecord("trace-1", memory);
+  const saved = byTrace(memory, "trace-1");
   assert.equal(saved.fixAction, undefined);
   assert.equal(saved.verificationResult, undefined);
   assert.equal(saved.verification, undefined);
@@ -77,7 +80,7 @@ test("同 Trace 再次生成覆盖，只留最新一次", () => {
     record({ id: "inv-2", updatedAt: "2026-12-11T12:00:00.000Z" }),
     memory,
   );
-  const saved = storage.readTraceRecord("trace-1", memory);
+  const saved = byTrace(memory, "trace-1");
   assert.equal(saved.id, "inv-2");
   assert.equal(storage.readTraceRecords(memory).length, 1);
 });
@@ -85,10 +88,10 @@ test("同 Trace 再次生成覆盖，只留最新一次", () => {
 test("未生成（stage<3）不写入，也不覆盖已有记录", () => {
   const memory = memoryStorage();
   assert.equal(storage.saveTraceRecord(record({ stage: 2 }), memory), false);
-  assert.equal(storage.readTraceRecord("trace-1", memory), null);
+  assert.equal(byTrace(memory, "trace-1"), null);
   storage.saveTraceRecord(record(), memory);
   storage.saveTraceRecord(record({ id: "inv-draft", stage: 1 }), memory);
-  assert.equal(storage.readTraceRecord("trace-1", memory).id, "inv-1");
+  assert.equal(byTrace(memory, "trace-1").id, "inv-1");
 });
 
 test("缓存副本去掉原文与密钥字段", () => {
@@ -101,7 +104,7 @@ test("缓存副本去掉原文与密钥字段", () => {
     }),
     memory,
   );
-  const saved = storage.readTraceRecord("trace-1", memory);
+  const saved = byTrace(memory, "trace-1");
   assert.equal(saved.observations, undefined);
   assert.equal(saved.rawInput, undefined);
   assert.equal(saved.apiKey, undefined);
@@ -120,21 +123,12 @@ test("坏 JSON 或版本不符按空缓存处理", () => {
   assert.deepEqual(storage.readTraceRecords(memory), []);
 });
 
-test("removeTraceRecord 清除对应 Trace，未存在时不报错", () => {
-  const memory = memoryStorage();
-  storage.saveTraceRecord(record(), memory);
-  storage.removeTraceRecord("trace-none", memory);
-  assert.equal(storage.readTraceRecord("trace-1", memory).id, "inv-1");
-  storage.removeTraceRecord("trace-1", memory);
-  assert.equal(storage.readTraceRecord("trace-1", memory), null);
-});
-
 test("不同 Trace 各自保留最新一次", () => {
   const memory = memoryStorage();
   storage.saveTraceRecord(record({ traceId: "trace-a", id: "inv-a1" }), memory);
   storage.saveTraceRecord(record({ traceId: "trace-b", id: "inv-b1" }), memory);
   storage.saveTraceRecord(record({ traceId: "trace-a", id: "inv-a2" }), memory);
   assert.equal(storage.readTraceRecords(memory).length, 2);
-  assert.equal(storage.readTraceRecord("trace-a", memory).id, "inv-a2");
-  assert.equal(storage.readTraceRecord("trace-b", memory).id, "inv-b1");
+  assert.equal(byTrace(memory, "trace-a").id, "inv-a2");
+  assert.equal(byTrace(memory, "trace-b").id, "inv-b1");
 });

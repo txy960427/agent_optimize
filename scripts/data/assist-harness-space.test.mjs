@@ -7,10 +7,7 @@ import {
   applyHarnessSpaceAssistToForm,
   buildHarnessSpacePrompt,
   parseHarnessSpaceResult,
-  readHarnessSpacePromptConfig,
-  restoreHarnessSpacePromptConfig,
   summarizeHarnessSpaceMaterials,
-  writeHarnessSpacePromptConfig,
 } from '@agent-optimize/shared/assist-harness-space.mjs';
 
 const decisionBreakdown = {
@@ -59,7 +56,9 @@ test("旁挂材料摘要复用决策摘要并带输入预览", () => {
   assert.deepEqual(summary.stepUsedTools, ["open_viewer_background"]);
   assert.match(summary.input.task.text, /前台打开/);
   assert.equal(summary.input.rules.length, 1);
-  assert.equal(summary.input.tools.length, 1);
+  // 输入预览不重复带工具描述（全文在下方目录），只留条数
+  assert.equal(summary.input.toolCount, 1);
+  assert.equal(JSON.stringify(summary.input).includes("后台加载 Viewer"), false);
   assert.equal(summary.input.priorSteps, 0);
 });
 
@@ -153,23 +152,4 @@ test("追问时先放行，secondary 待补；灌表单判是才带次对象", (
 
 test("四对象清单固定", () => {
   assert.deepEqual(HARNESS_SPACE_OBJECTS, ["prompt", "skill", "tool", "memory"]);
-});
-
-test("提示词配置可读写并恢复默认", () => {
-  const store = new Map();
-  const storage = {
-    getItem: (key) => (store.has(key) ? store.get(key) : null),
-    setItem: (key, value) => store.set(key, value),
-    removeItem: (key) => store.delete(key),
-  };
-  assert.equal(readHarnessSpacePromptConfig(storage).source, "default");
-  writeHarnessSpacePromptConfig(storage, {
-    system: "custom system",
-    userTemplate: "custom {{issueBrief}}",
-  });
-  assert.equal(readHarnessSpacePromptConfig(storage).source, "local");
-  assert.match(readHarnessSpacePromptConfig(storage).system, /custom system/);
-  const restored = restoreHarnessSpacePromptConfig(storage);
-  assert.equal(restored.source, "default");
-  assert.equal(readHarnessSpacePromptConfig(storage).source, "default");
 });

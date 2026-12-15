@@ -1,16 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  ASSIST_GATE_PROMPT_KEY,
   DEFAULT_GATE_SYSTEM,
   DEFAULT_GATE_USER_TEMPLATE,
   applyGateAssistToForm,
   buildGatePrompt,
   parseGateResult,
-  readGatePromptConfig,
-  restoreGatePromptConfig,
   summarizeGateMaterials,
-  writeGatePromptConfig,
 } from '@agent-optimize/shared/assist-gate.mjs';
 
 const breakdown = {
@@ -128,27 +124,4 @@ test("合法结果可灌入；askUser 时不改总问；兼容旧 gate 字段", 
 
   const bad = parseGateResult({ decision: "maybe", reason: "x" });
   assert.equal(bad.ok, false);
-});
-
-test("提示词配置：旧 version 静默回退默认", () => {
-  const store = new Map();
-  const storage = {
-    getItem: (key) => (store.has(key) ? store.get(key) : null),
-    setItem: (key, value) => store.set(key, value),
-    removeItem: (key) => store.delete(key),
-  };
-  assert.equal(readGatePromptConfig(storage).source, "default");
-  store.set(
-    ASSIST_GATE_PROMPT_KEY,
-    JSON.stringify({ version: 1, system: "old", userTemplate: "old {{issueBrief}}" }),
-  );
-  assert.equal(readGatePromptConfig(storage).source, "default");
-  writeGatePromptConfig(storage, {
-    system: "sys",
-    userTemplate: "user {{issueBrief}}",
-  });
-  assert.equal(readGatePromptConfig(storage).source, "local");
-  const restored = restoreGatePromptConfig(storage);
-  assert.equal(restored.source, "default");
-  assert.equal(restored.system, DEFAULT_GATE_SYSTEM);
 });

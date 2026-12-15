@@ -12,8 +12,6 @@ import {
   buildContextVars,
   fillTemplate,
   parseAssistVerdict,
-  readVersionedPromptConfig,
-  writeVersionedPromptConfig,
 } from "./assist-verdict.mjs";
 
 export {
@@ -22,8 +20,6 @@ export {
   requireLocateIssue,
 } from "./assist-locate-trace.mjs";
 
-export const ASSIST_HISTORY_ACTION_PROMPT_KEY =
-  "agent-tuning-assist-history-action-prompt";
 /** v4：判是的 reason 合同变更（第一句先引上游否因，再写归因），旧存量提示词回退默认。 */
 export const ASSIST_HISTORY_ACTION_SCHEMA_VERSION = 4;
 
@@ -259,27 +255,6 @@ export function applyHistoryActionAssistToForm(result) {
   };
 }
 
-export function readHistoryActionPromptConfig(storage) {
-  return readVersionedPromptConfig(storage, ASSIST_HISTORY_ACTION_PROMPT_KEY, {
-    system: DEFAULT_HISTORY_ACTION_SYSTEM,
-    userTemplate: DEFAULT_HISTORY_ACTION_USER_TEMPLATE,
-    schemaVersion: ASSIST_HISTORY_ACTION_SCHEMA_VERSION,
-    minStoredVersion: ASSIST_HISTORY_ACTION_SCHEMA_VERSION,
-  });
-}
-
-export function writeHistoryActionPromptConfig(storage, { system, userTemplate }) {
-  writeVersionedPromptConfig(storage, ASSIST_HISTORY_ACTION_PROMPT_KEY, {
-    system,
-    userTemplate,
-    schemaVersion: ASSIST_HISTORY_ACTION_SCHEMA_VERSION,
-  });
-}
-
-export function restoreHistoryActionPromptConfig(storage) {
-  storage.removeItem(ASSIST_HISTORY_ACTION_PROMPT_KEY);
-  return readHistoryActionPromptConfig(storage);
-}
 
 export function mockHistoryActionCompletion({ materials = null } = {}) {
   const summary =

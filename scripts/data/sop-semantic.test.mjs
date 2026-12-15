@@ -1,13 +1,12 @@
 // A4 SOP三规则的失败测试（先红后绿）：
 // 规则1 跨agent模型关联：父步骤只核对本段模型，子agent通过跳转线索下钻；后续步骤即使收到本步返回也不混入。
-// 规则2 无模型决策步骤：短路D1，直接H4（工具/流程执行）。
 // 规则3 H4证据限定：只取当前步骤的动作记录，不倒全trace工具。
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "../../apps/web/node_modules/vite/dist/node/index.js";
 import { deriveSemanticTree } from "../../services/api/derive-semantic-tree.mjs";
 import {
-  nestedSubagentA, agentWithWorkflow, pureWorkflow, singleAgent, asObservations,
+  nestedSubagentA, pureWorkflow, singleAgent, asObservations,
 } from "./semantic-fixtures.mjs";
 
 const server = await createServer({
@@ -44,7 +43,7 @@ function fixtureTrace(rows) {
 }
 
 try {
-  const { stepsFor, associatedModels, stepToolEvidence, decisionRoute } =
+  const { stepsFor, associatedModels, stepToolEvidence } =
     await server.ssrLoadModule("/src/domain/practice.ts");
   const { newInvestigation } = await server.ssrLoadModule("/src/domain/data.ts");
 
@@ -87,27 +86,6 @@ try {
     );
   });
 
-  test("规则2：workflow流程步骤无决策模型 → 短路D1直接H4", () => {
-    const trace = fixtureTrace(agentWithWorkflow());
-    const inv = newInvestigation(trace.id, [], "", "");
-    // workflow 段的流程步骤通过 semanticTree 定位（flow-step 无 phases）
-    const wf = trace.semanticTree.sections[0].steps[0].actions[0].child;
-    assert.equal(wf.kind, "workflow");
-    const route = decisionRoute(trace, inv, { kind: "flow-step", segment: wf, step: wf.steps[0] });
-    assert.equal(route.skipD1, true);
-    assert.equal(route.entry, "H4");
-    assert(route.reason.includes("流程"), "短路原因说明这是代码流程执行");
-  });
-
-  test("规则2：agent步骤有决策模型 → 正常走D1", () => {
-    const trace = fixtureTrace(nestedSubagentA());
-    const inv = newInvestigation(trace.id, [], "", "");
-    const steps = stepsFor(trace, inv);
-    const route = decisionRoute(trace, inv, { kind: "step", step: steps[0] });
-    assert.equal(route.skipD1, false);
-    assert.equal(route.entry, "D1");
-  });
-
   test("规则3：H4工具证据只含当前步骤动作，不含其他步骤的工具", () => {
     const trace = fixtureTrace(nestedSubagentA());
     const inv = newInvestigation(trace.id, [], "", "");
@@ -120,23 +98,6 @@ try {
     // 步骤2（最终回复，无动作）证据为空
     inv.loop = 2;
     assert.deepEqual(stepToolEvidence(trace, inv).map((o) => o.id), []);
-  });
-
-  const { contrastCandidates } = await server.ssrLoadModule("/src/domain/practice.ts");
-  test("C 跨trace关联线索：同Session其他运行按时间排列，可加入对照", () => {
-    const trace = fixtureTrace(nestedSubagentA());
-    trace.sessionId = "s-nestA";
-    trace.related = [
-      { id: "later-run", sessionId: "s-nestA", startTime: "2026-11-20T03:00:00.000Z", input: "后续运行", errorCount: 0 },
-      { id: "earlier-run", sessionId: "s-nestA", startTime: "2026-11-20T01:00:00.000Z", input: "先前运行", errorCount: 1 },
-    ];
-    const inv = newInvestigation(trace.id, [], "", "");
-    const candidates = contrastCandidates(trace, inv);
-    assert.deepEqual(candidates.map((c) => c.id), ["earlier-run", "later-run"], "按时间升序");
-    assert(candidates.every((c) => c.id !== trace.id), "不含自身");
-    // 已在对照中的不重复推荐
-    inv.contrastIds = ["earlier-run"];
-    assert.deepEqual(contrastCandidates(trace, inv).map((c) => c.id), ["later-run"]);
   });
 
   test("规则3：纯workflow trace的流程步骤证据=该节点及其子记录中的工具/检索", () => {

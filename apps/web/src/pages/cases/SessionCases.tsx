@@ -749,14 +749,11 @@ export function Cases({ params, onStart, go }: Props) {
                     <div className="pt-preview-body">
                       <h3>用户请求</h3>
                       <p>{trace.input || "未提取到文本，原始输入仍然保留。"}</p>
-                      <h3 className="pt-reply-heading">最终回复 · 摘要</h3>
+                      <h3 className="pt-reply-heading">最终回复</h3>
                       <p>
                         {trace.output ||
                           "没有可提取的最终回复，请核对原始输出与动作。"}
                       </p>
-                      {trace.outputSummaryTruncated && (
-                        <small>摘要已折叠，进入后可阅读完整原文。</small>
-                      )}
                       <div className="pt-raw-entry">
                         <Modal
                           title="原始数据速览"

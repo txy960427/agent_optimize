@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import { mapTrace, defaultDataDirectory } from './export-store.mjs';
 import { deriveSemanticTree } from './derive-semantic-tree.mjs';
 import { createLangfuseClient, normalizeObservation, buildTrace, traceSummary, generationCalls } from './langfuse-client.mjs';
+import { toolNamesOfTrace } from './message-text.mjs';
 import { filterSummaries, paginate, groupSessions, autoMode, resolveWindow, anchorWindow, withoutTime } from './trace-queries.mjs';
 
 const hash = value => createHash('sha256').update(value).digest('hex');
@@ -60,6 +61,9 @@ export function createLangfuseStore({
   const pendingLoads = new Map();
   const sessionCache = new Map();
   const pendingSessions = new Map();
+  // 定位用工具链缓存：key=sessionId，value={at, toolNamesById}。与 sessionCache 分开存，
+  // 链来自单独一次 type=GENERATION 过滤拉取，失败时降级为无链，不污染会话缓存。
+  const locateChainCache = new Map();
   let caseCache = null;
   let casePending = null;
   let anchorRefresh = null;
@@ -603,6 +607,40 @@ export function createLangfuseStore({
     return traces.length ? { id, traces, coverage: '查询窗口内该会话的Trace；不代表内网全部运行' } : null;
   }
 
+  // 定位用会话：在 session() 基础上补每条 Trace 的工具名链（toolNames）。
+  // 会话摘要只拉根记录（省流量），而工具调用名只在 GENERATION 子记录的输出里；
+  // 这里按 type=GENERATION 过滤单独拉一次（带缓存），拉不到时降级为无链，不阻断定位主流程。
+  async function sessionForLocate(id) {
+    const base = await session(id);
+    if (!base) return null;
+    const cached = locateChainCache.get(id);
+    if (cached && now() - cached.at < ttl) {
+      return { ...base, traces: mergeToolNames(base.traces, cached.toolNamesById) };
+    }
+    const toolNamesById = new Map();
+    try {
+      const rows = await api.listObservations({
+        sessionId: id,
+        filter: [{ type: 'string', column: 'type', operator: '=', value: 'GENERATION' }],
+        fields: 'core,basic,io',
+      });
+      for (const [traceId, observations] of groupByTrace(rows)) {
+        const names = toolNamesOfTrace({ observations });
+        if (names.length) toolNamesById.set(traceId, names);
+      }
+    } catch {
+      // 生成记录拉取失败：链缺省即可，定位仍可用其余信号（错误数/步数/耗时/输入输出）。
+    }
+    locateChainCache.set(id, { at: now(), toolNamesById });
+    if (locateChainCache.size > 32) locateChainCache.delete(locateChainCache.keys().next().value);
+    return { ...base, traces: mergeToolNames(base.traces, toolNamesById) };
+  }
+
+  function mergeToolNames(traces, toolNamesById) {
+    if (!toolNamesById.size) return traces;
+    return traces.map(trace => (toolNamesById.has(trace.id) ? { ...trace, toolNames: toolNamesById.get(trace.id) } : trace));
+  }
+
   async function detail(id) {
     const entry = await fullTrace(id);
     if (!entry) return null;
@@ -675,7 +713,7 @@ export function createLangfuseStore({
   }
 
   const apiRef = {
-    load, list, sessions, session, detail, raw, guideExample,
+    load, list, sessions, session, sessionForLocate, detail, raw, guideExample,
     // 后台逐Trace统计的就绪Promise；测试与验收脚本可显式等待。
     get statsReady() { return this._statsReady ?? Promise.resolve(cached); },
     set statsReady(value) { this._statsReady = value; },

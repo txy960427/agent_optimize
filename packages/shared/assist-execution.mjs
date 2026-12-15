@@ -14,8 +14,6 @@ import {
   buildContextVars,
   fillTemplate,
   parseAssistVerdict,
-  readVersionedPromptConfig,
-  writeVersionedPromptConfig,
 } from "./assist-verdict.mjs";
 
 export {
@@ -24,7 +22,6 @@ export {
   requireLocateIssue,
 } from "./assist-locate-trace.mjs";
 
-export const ASSIST_EXECUTION_PROMPT_KEY = "agent-tuning-assist-execution-prompt";
 export const ASSIST_EXECUTION_SCHEMA_VERSION = ASSIST_CHECKS_SCHEMA_VERSION;
 
 export const DEFAULT_EXECUTION_CRITERIA_TEXT = `1. 选用：直连工具（不经 Skill 编排）选用及顺序是否对准问题与预期；偏差可归因目录/源说明 → 否；目录与源说明指引正确、模型仍选错或该用没用 → 是（选用对错留给模型判断题）。
@@ -271,26 +268,4 @@ export function applyExecutionAssistToForm(result) {
     note: result.reason || "",
     applied: true,
   };
-}
-
-export function readExecutionPromptConfig(storage) {
-  return readVersionedPromptConfig(storage, ASSIST_EXECUTION_PROMPT_KEY, {
-    system: DEFAULT_EXECUTION_SYSTEM,
-    userTemplate: DEFAULT_EXECUTION_USER_TEMPLATE,
-    schemaVersion: ASSIST_EXECUTION_SCHEMA_VERSION,
-    minStoredVersion: ASSIST_CHECKS_SCHEMA_VERSION,
-  });
-}
-
-export function writeExecutionPromptConfig(storage, { system, userTemplate }) {
-  writeVersionedPromptConfig(storage, ASSIST_EXECUTION_PROMPT_KEY, {
-    system,
-    userTemplate,
-    schemaVersion: ASSIST_EXECUTION_SCHEMA_VERSION,
-  });
-}
-
-export function restoreExecutionPromptConfig(storage) {
-  storage.removeItem(ASSIST_EXECUTION_PROMPT_KEY);
-  return readExecutionPromptConfig(storage);
 }

@@ -19,7 +19,7 @@ import {
 } from "./data";
 
 export const EMPTY_GROUP = "这一类没有对应消息";
-export const EMPTY_INPUT = "这次输入里没有。";
+const EMPTY_INPUT = "这次输入里没有。";
 export const EMPTY_ENVIRONMENT =
   "当前记录里没有单独的环境或安全监测原文，本步也未见运行类报错线索；无报错迹象即视为环境侧通过。";
 export const ENVIRONMENT_INDIRECT_NOTE =
@@ -31,18 +31,14 @@ export const ENVIRONMENT_FAILURE_EMPTY =
 export const ENVIRONMENT_TAG_EMPTY = "未见部署标签（environment / version）。";
 export const EMPTY_ASSEMBLY_SPEC =
   "暂无装配规范文档：本记录未提供必选块/推荐顺序，结构与准确项易证据不足。";
-export const EMPTY_EXPECTED_RETRIEVAL = "尚无问题与预期，无法派生应当取回清单。";
-export const EMPTY_CONTRAST = "这次没有可对照的内容。";
 export const EMPTY_TASK_STATE = "输入中未见单独的任务状态摘要；旁路状态字段本期未接入。";
 
 /** 工具返回里像运行条件/基础设施问题的启发式（非定论）。 */
 const ENVIRONMENT_FAILURE_HINT_RE =
   /permission|权限|denied|forbidden|unauthorized|401|403|EACCES|sandbox|沙箱|quota|配额|rate\s*limit|超时|timed?\s*out|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|unavailable|不可用|连接失败|network|TLS|certificate|证书|磁盘|disk\s*full|内存不足|OOM|out of memory|ENOSPC|EPERM/i;
 
-function clipEnvText(value: string, limit = 280) {
-  const text = value.replace(/\s+/g, " ").trim();
-  if (!text) return "";
-  return text.length > limit ? `${text.slice(0, limit)}…` : text;
+function clipEnvText(value: string) {
+  return value.replace(/\s+/g, " ").trim();
 }
 
 function observationOutputText(observation: {
@@ -54,7 +50,7 @@ function observationOutputText(observation: {
   return String(observation.statusMessage ?? "").trim();
 }
 
-export type DeskEnvironmentClue = {
+type DeskEnvironmentClue = {
   id: string;
   kind: "alert" | "failure_hint" | "tag";
   name: string;
@@ -131,7 +127,9 @@ export function deskEnvironmentBreakdown(source: {
     // 已有 ERROR 等级时以异常条为准，避免重复刷同一条
     if (level === "ERROR") return;
     const body = observationOutputText(observation);
-    if (!body || !ENVIRONMENT_FAILURE_HINT_RE.test(body)) return;
+    // 关键词只扫输出头部（收窄的是匹配范围，不是材料）：
+    // 超长成功返回的深处碰巧含关键词（如大批量记录里出现 network/403），不算失败线索。
+    if (!body || !ENVIRONMENT_FAILURE_HINT_RE.test(body.slice(0, 2000))) return;
     const key = observation.id || `${observation.name}:${body.slice(0, 40)}`;
     if (seenHint.has(key)) return;
     seenHint.add(key);
@@ -221,17 +219,6 @@ export function deskEnvironmentBreakdown(source: {
   };
 }
 
-/** 由问题与预期派生「应当取回」条目。 */
-export function expectedRetrievalLines(brief: string): string[] {
-  const text = brief.replace(/\s+/g, " ").trim();
-  if (!text) return [];
-  const parts = text
-    .split(/[；;。\n]+/)
-    .map((part) => part.trim())
-    .filter(Boolean);
-  return parts.length ? parts : [text];
-}
-
 type DeskSource = {
   input: unknown;
   output: unknown;
@@ -242,9 +229,9 @@ type DeskSource = {
   issueBrief?: string;
 };
 
-export type DeskBlock = { heading: string; text: string };
-export type DeskParameter = { name: string; detail: string };
-export type DeskContrastLine = { label: string; text: string };
+type DeskBlock = { heading: string; text: string };
+type DeskParameter = { name: string; detail: string };
+type DeskContrastLine = { label: string; text: string };
 export type DeskContrast = {
   title: string;
   summary: string;
@@ -525,12 +512,6 @@ export function deskEvidence(nodeId: string, source: DeskSource): DeskEvidenceIt
   return [];
 }
 
-function contrastSummary(text: string, limit = 72) {
-  const flat = text.replace(/\s+/g, " ").trim();
-  if (!flat) return "";
-  return flat.length > limit ? flat.slice(0, limit) + "…" : flat;
-}
-
 function formatContrastArgs(args: unknown): string {
   if (args == null) return "无参数";
   if (typeof args === "string") {
@@ -539,7 +520,7 @@ function formatContrastArgs(args: unknown): string {
     try {
       return formatContrastArgs(JSON.parse(trimmed));
     } catch {
-      return contrastSummary(trimmed, 80);
+      return trimmed.replace(/\s+/g, " ").trim();
     }
   }
   if (typeof args === "object") {
@@ -548,7 +529,6 @@ function formatContrastArgs(args: unknown): string {
       : Object.entries(args as Record<string, unknown>);
     if (!entries.length) return "无参数";
     return entries
-      .slice(0, 8)
       .map(([key, value]) => `${key}=${typeof value === "object" ? JSON.stringify(value) : String(value)}`)
       .join("、");
   }
@@ -612,7 +592,7 @@ export function deskContrast(nodeId: string, source: DeskSource): DeskContrast |
   return null;
 }
 
-export type DeskSettlement = {
+type DeskSettlement = {
   kind: "open" | "candidate" | "pending";
   candidateId: string | null;
   stoppedNodeId: string | null;
@@ -684,7 +664,7 @@ export function deskSettlement(input: {
 
 const criteria: Criterion[] = ["complete", "precise", "consistent"];
 
-export type DeskTrailState = "answered" | "current" | "stopped";
+type DeskTrailState = "answered" | "current" | "stopped";
 
 export type DeskTrailItem = {
   id: string;
@@ -693,7 +673,7 @@ export type DeskTrailItem = {
   answer?: Answer;
 };
 
-export type DeskSurface = {
+type DeskSurface = {
   panel: "criteria" | "node" | "candidate";
   nodeId: string | null;
   candidateId: string | null;
@@ -724,10 +704,10 @@ export const assemblyMaterialParts: [string, string][] = [
   ["tools", "Skill 与工具说明"],
 ];
 
-export const ASSEMBLY_BOUNDARY =
+const ASSEMBLY_BOUNDARY =
   "装配≠源文写差：工具/Skill 源文误导但已按规范原样装入时，本节点记「是」。";
 
-export type DeskAssemblySlot = {
+type DeskAssemblySlot = {
   id: string;
   label: string;
   short: string;
@@ -750,7 +730,7 @@ const assemblyShortLabels: Record<string, string> = {
   tools: "Skill·工具",
 };
 
-export function assemblySlotFilled(breakdown: DeskInputBreakdown, id: string): boolean {
+function assemblySlotFilled(breakdown: DeskInputBreakdown, id: string): boolean {
   if (id === "taskFeedback") return !!(breakdown.task || breakdown.priorSteps.length);
   if (id === "rules") return breakdown.rules.some((item) => !item.empty);
   if (id === "historyRelated") return breakdown.earlierTurns.length > 0;
@@ -803,21 +783,13 @@ export const selectionMaterialParts: [string, string][] = [
   ["tools", "Skill 点名工具"],
 ];
 
-/**
- * HT（直连工具选用）左侧：直连选用 | 工具目录
- */
-export const toolSelectionMaterialParts: [string, string][] = [
-  ["selection", "直连选用"],
-  ["tools", "工具目录"],
-];
-
-export type DeskSelectionCall = {
+type DeskSelectionCall = {
   key: string;
   name: string;
   argsText: string;
   sourcePath?: string;
   /** skill = Skill 本身；skill_tool = Skill 点名工具；direct = 直连工具 */
-  lane?: "skill" | "skill_tool" | "direct";
+  lane?: "skill" | "skill_tool";
 };
 
 export type DeskSelectionBreakdown = {
@@ -827,14 +799,12 @@ export type DeskSelectionBreakdown = {
   tools: DeskEvidenceItem[];
 };
 
-export type PartitionedSelection = {
+type PartitionedSelection = {
   hasSkill: boolean;
   skillNamedToolLabels: Set<string>;
   skillCalls: DeskSelectionCall[];
-  directCalls: DeskSelectionCall[];
   skillCatalog: DeskEvidenceItem[];
   skillNamedToolCatalog: DeskEvidenceItem[];
-  directToolCatalog: DeskEvidenceItem[];
 };
 
 function emptyCatalogItem(part: string, label: string): DeskEvidenceItem {
@@ -848,7 +818,7 @@ function emptyCatalogItem(part: string, label: string): DeskEvidenceItem {
 }
 
 /** 从 Skill 正文中匹配目录里的工具名，作为「Skill 点名工具」。 */
-export function skillNamedToolLabels(
+function skillNamedToolLabels(
   skills: DeskEvidenceItem[],
   toolLabels: string[],
 ): Set<string> {
@@ -864,10 +834,10 @@ export function skillNamedToolLabels(
 }
 
 /**
- * 将本步调用与目录拆成 Skill 侧 / 直连侧，供 H3、HT 台子与提示词共用。
- * 无 Skill 时全部工具调用归直连；有 Skill 时：目录 kind=skill、或名称出现在 Skill 正文中的工具 → Skill 侧。
+ * 将本步调用与目录拆出 Skill 侧，供 Skill 选用台子与提示词共用。
+ * 有 Skill 时：目录 kind=skill、或名称出现在 Skill 正文中的工具 → Skill 侧；无 Skill 时无 Skill 侧可核。
  */
-export function partitionSelectionCalls(source: {
+function partitionSelectionCalls(source: {
   input: unknown;
   output: unknown;
   inputPrefix?: string;
@@ -894,38 +864,28 @@ export function partitionSelectionCalls(source: {
   const skillLabelSet = new Set(skillCatalog.map((item) => item.label));
 
   const skillCalls: DeskSelectionCall[] = [];
-  const directCalls: DeskSelectionCall[] = [];
   details.forEach((item, index) => {
     const call: DeskSelectionCall = {
       key: `call:${index}:${item.name}`,
       name: item.name,
       argsText: item.argsText,
     };
-    if (!hasSkill) {
-      directCalls.push({ ...call, lane: "direct" });
-      return;
-    }
+    if (!hasSkill) return;
     if (skillLabelSet.has(item.name)) {
       skillCalls.push({ ...call, lane: "skill" });
       return;
     }
     if (named.has(item.name)) {
       skillCalls.push({ ...call, lane: "skill_tool" });
-      return;
     }
-    directCalls.push({ ...call, lane: "direct" });
   });
 
   return {
     hasSkill,
     skillNamedToolLabels: named,
     skillCalls,
-    directCalls,
     skillCatalog,
     skillNamedToolCatalog: toolCatalog.filter((item) => named.has(item.label)),
-    directToolCatalog: hasSkill
-      ? toolCatalog.filter((item) => !named.has(item.label))
-      : toolCatalog,
   };
 }
 
@@ -951,38 +911,7 @@ export function deskSkillSelectionBreakdown(source: {
   };
 }
 
-/** HT：直连工具选用及顺序。 */
-export function deskDirectToolSelectionBreakdown(source: {
-  input: unknown;
-  output: unknown;
-  inputPrefix?: string;
-  outputPrefix?: string;
-}): DeskSelectionBreakdown {
-  const part = partitionSelectionCalls(source);
-  const tools = part.directToolCatalog;
-  return {
-    scene: part.hasSkill
-      ? part.directCalls.length
-        ? "本步另有直连工具调用：只核直连选用与顺序"
-        : "本步无直连工具调用：无直连可核不算问题，判是"
-      : "未见 Skill 说明：本步工具选用均按直连核对",
-    hasSkill: part.hasSkill,
-    calls: part.directCalls,
-    tools: tools.length ? tools : [emptyCatalogItem("tools", "工具目录")],
-  };
-}
-
-/** @deprecated 兼容旧调用方；等价于 deskSkillSelectionBreakdown（H3 收窄后）。 */
-export function deskSelectionBreakdown(source: {
-  input: unknown;
-  output: unknown;
-  inputPrefix?: string;
-  outputPrefix?: string;
-}): DeskSelectionBreakdown {
-  return deskSkillSelectionBreakdown(source);
-}
-
-export type DeskDecisionCallDetail = {
+type DeskDecisionCallDetail = {
   key: string;
   name: string;
   args: unknown;
@@ -1170,7 +1099,7 @@ export function deskDecisionBreakdown(source: {
  * H4 左侧呈现（问题与预期在右栏；单面板，不拆 Tab）：
  * 短状态条 + 按调用：工具说明 / 参数说明 / 入参 / 返回
  */
-export type DeskExecutionCall = {
+type DeskExecutionCall = {
   key: string;
   name: string;
   args: unknown;
@@ -1301,7 +1230,7 @@ export function deskHistoryBreakdown(
   };
 }
 
-export type DeskHistoryActionCall = {
+type DeskHistoryActionCall = {
   key: string;
   name: string;
   argsText: string;
@@ -1395,21 +1324,39 @@ export function deskToolRuntimeBreakdown(
 ): DeskToolRuntimeBreakdown {
   const execution = deskExecutionBreakdown(source);
   const failedCalls = execution.calls.filter((call) => call.status !== "returned");
+  const pairedCalls = failedCalls.length ? failedCalls : execution.calls;
   const env = deskEnvironmentBreakdown({
     stepObservations: source.stepObservations,
     traceObservations: source.traceObservations,
   });
-  const environmentClues = [...env.alerts, ...env.failureHints];
+  // 失败线索与配对调用返回常来自同一条观测：全文已在「配对调用返回」里，
+  // 线索按来源（observation id）判同文后不再重复带全文，只留命中标记（去重，不截断）。
+  const pairedSources = new Set(
+    pairedCalls
+      .map((call) => (call.result?.sourcePath ? String(call.result.sourcePath) : ""))
+      .filter(Boolean),
+  );
+  const dedupHint = (clue: DeskEnvironmentClue): DeskEnvironmentClue => {
+    const source = String(clue.sourcePath ?? "");
+    if (!source.startsWith("observation:")) return clue;
+    const observationId = source.slice("observation:".length).replace(/\.output$/, "");
+    if (!observationId || !pairedSources.has(`observation:${observationId}`)) return clue;
+    return {
+      ...clue,
+      text: "（全文与配对调用返回相同，不重复带；该返回头部命中运行条件关键词）",
+    };
+  };
+  const environmentClues = [...env.alerts, ...env.failureHints.map(dedupHint)];
   const reason = priorReason.trim();
   return {
     summary: toolRuntimeSummary(failedCalls, environmentClues, reason),
     priorReason: reason,
-    calls: failedCalls.length ? failedCalls : execution.calls,
+    calls: pairedCalls,
     environmentClues,
   };
 }
 
-export type DeskStepDecision = {
+type DeskStepDecision = {
   name: string;
   args: unknown;
   argsText: string;
@@ -1422,7 +1369,7 @@ export type DeskStepOutput = {
   empty: boolean;
 };
 
-export type DeskPriorStep = {
+type DeskPriorStep = {
   key: string;
   step: number;
   title: string;
@@ -1434,7 +1381,7 @@ export type DeskPriorStep = {
   entries: DeskEvidenceItem[];
 };
 
-export type DeskEarlierTurn = {
+type DeskEarlierTurn = {
   key: string;
   turn: number;
   title: string;
@@ -1760,7 +1707,7 @@ function flattenBreakdown(breakdown: DeskInputBreakdown): DeskEvidenceItem[] {
   return items;
 }
 
-export function deskNodeTitle(id: string): string {
+function deskNodeTitle(id: string): string {
   if (id === "D1") return "本步模型输入是否齐全、精准、一致？";
   return decisionNodes.find((node) => node.id === id)?.title ?? id;
 }
@@ -1864,7 +1811,7 @@ const settleAnswerLabels: Record<string, string> = {
   na: "不适用",
 };
 
-export type DeskSettlePathItem = {
+type DeskSettlePathItem = {
   id: string;
   title: string;
   answerLabel: string;
@@ -1903,7 +1850,7 @@ export type DeskSettleRecord = {
   };
 };
 
-export type DeskSettleRecordInput = {
+type DeskSettleRecordInput = {
   submitted: boolean;
   verdicts: Record<Criterion, Verdict>;
   answers: Record<string, Answer>;

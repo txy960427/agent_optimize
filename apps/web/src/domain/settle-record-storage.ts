@@ -57,14 +57,6 @@ export function readTraceRecords(storage = defaultStorage()): Investigation[] {
   return Object.values(readAll(storage));
 }
 
-export function readTraceRecord(
-  traceId: string,
-  storage = defaultStorage(),
-): Investigation | null {
-  if (!storage) return null;
-  return readAll(storage)[traceId] ?? null;
-}
-
 /** stage≥3（已生成排查记录）才写；同 Trace 覆盖，只留最新一次。返回是否写入。 */
 export function saveTraceRecord(
   inv: Investigation,
@@ -78,15 +70,4 @@ export function saveTraceRecord(
   records[inv.traceId] = sanitizeInvestigation(inv);
   writeAll(storage, records);
   return true;
-}
-
-export function removeTraceRecord(
-  traceId: string,
-  storage = defaultStorage(),
-): void {
-  if (!storage) return;
-  const records = readAll(storage);
-  if (!(traceId in records)) return;
-  delete records[traceId];
-  writeAll(storage, records);
 }

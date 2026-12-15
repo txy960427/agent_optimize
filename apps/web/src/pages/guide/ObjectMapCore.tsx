@@ -14,7 +14,6 @@ import {
   type Node,
   type NodeProps,
   type Edge,
-  type ReactFlowInstance,
   type Viewport,
 } from "@xyflow/react";
 import {
@@ -306,7 +305,6 @@ const edgeTypes = { signal: SignalEdge };
 export function ObjectMap({
   selected,
   onSelect,
-  onReady,
   compact = false,
   moving = false,
   actor = "",
@@ -316,7 +314,6 @@ export function ObjectMap({
 }: {
   selected: string;
   onSelect: (id: string) => void;
-  onReady?: (instance: ReactFlowInstance<MapNode>) => void;
   compact?: boolean;
   moving?: boolean;
   actor?: string;
@@ -554,9 +551,6 @@ export function ObjectMap({
         onNodeClick={(event) =>
           inspectElement(event.currentTarget as HTMLElement)
         }
-        onInit={(instance) => {
-          onReady?.(instance);
-        }}
         viewport={viewport}
         onViewportChange={setViewport}
         elementsSelectable={false}
