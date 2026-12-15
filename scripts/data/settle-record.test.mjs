@@ -133,6 +133,112 @@ try {
     assert.equal(text.includes("次优化"), false);
   });
 
+  test("路径项带线索标记：判否为线索、首否为源头、落对象步带落点，短标题供时间线用", () => {
+    const record = deskSettleRecord({
+      submitted: true,
+      verdicts: { complete: "no", precise: "yes", consistent: "yes" },
+      answers: { H1: "yes", H2: "yes", H3: "yes", H4: "no", H4E: "yes" },
+      gate: "no",
+      landingNodeIds: ["H4E"],
+      issueBrief: "期望直接打开前台",
+      pending: "",
+      decisionNotes: {
+        D1: "登记号后四位没取到，输入缺字段",
+        H4: "工具选对了，但顺序先查后开拖慢一步",
+        H4E: "运行条件支撑本次调用",
+      },
+      reviewMode: "llm",
+      locationLabel: "步骤 1",
+      modelLabel: "m",
+      sessionId: "s",
+      traceId: "t",
+      traceStartTime: "",
+      platform: "本地",
+      inputSummary: "",
+      outputSummary: "",
+      stepCount: 1,
+      toolOrder: [],
+    });
+    assert.equal(record.outcome.kind, "candidate");
+    assert.equal(record.outcome.name, "工具");
+    assert.deepEqual(
+      record.path.map((item) => [
+        item.id,
+        item.answerLabel,
+        !!item.clue,
+        !!item.source,
+        !!item.landing,
+      ]),
+      [
+        ["D1", "否", true, true, false],
+        ["H1", "是", false, false, false],
+        ["H2", "是", false, false, false],
+        ["H3", "是", false, false, false],
+        ["H4", "否", true, false, false],
+        ["H4E", "是", true, false, true],
+      ],
+    );
+    assert.equal(record.path[0].shortTitle, "模型输入");
+    assert.equal(record.path[4].shortTitle, "工具侧");
+    assert.equal(record.path[5].shortTitle, "工具运行条件");
+    const text = formatSettleExport(record);
+    assert.match(text, /本步模型输入是否齐全、精准、一致？ → 否 ★源头/);
+    assert.match(text, /工具的运行条件是否支撑本次调用？ → 是 ⇒ 待优化对象/);
+    // 判否非首步不带源头标记
+    assert.match(text, /直连工具选用、顺序与执行是否合理？ → 否 ·/);
+  });
+
+  test("未传落对象步时按末步推导落点，人工记录同样分层", () => {
+    const record = deskSettleRecord({
+      submitted: true,
+      verdicts: yes,
+      answers: { E1: "yes", D2: "no" },
+      gate: "yes",
+      issueBrief: "期望打开前台",
+      pending: "",
+      decisionNotes: {},
+      reviewMode: "manual",
+      locationLabel: "步骤 1",
+      modelLabel: "m",
+      sessionId: "s",
+      traceId: "t",
+      traceStartTime: "",
+      platform: "本地",
+      inputSummary: "",
+      outputSummary: "",
+      stepCount: 1,
+      toolOrder: [],
+    });
+    const last = record.path.at(-1);
+    assert.equal(last.id, "D2");
+    assert.equal(last.clue, true);
+    assert.equal(last.source, true);
+    assert.equal(last.landing, true);
+    assert.equal(record.path[0].clue, undefined);
+    // 待补结案不推导落点
+    const pending = deskSettleRecord({
+      submitted: true,
+      verdicts: { complete: "unknown", precise: "unknown", consistent: "unknown" },
+      answers: {},
+      gate: "unknown",
+      issueBrief: "缺材料",
+      pending: "还缺状态字段",
+      decisionNotes: {},
+      reviewMode: "manual",
+      locationLabel: "步骤 2",
+      modelLabel: "未记录",
+      sessionId: "",
+      traceId: "t2",
+      traceStartTime: "",
+      platform: "本地",
+      inputSummary: "",
+      outputSummary: "",
+      stepCount: 1,
+      toolOrder: [],
+    });
+    assert.equal(pending.path.every((item) => !item.landing), true);
+  });
+
   test("模型判断答否且旁挂判是时，结案记录带次优化对象并导出该行；非否不带", () => {
     const base = {
       submitted: true,

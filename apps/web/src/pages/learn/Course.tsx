@@ -68,7 +68,7 @@ export function Course({
   const chapterLabel =
     id === "harness-overview" || id === "harness-context" || id === "harness-tools"
       ? "第 2 章 · Harness 调优"
-      : id === "model"
+      : id === "model-selection" || id === "model-training" || id === "model-rl"
       ? "第 3 章 · 模型调优"
       : id === "environment" || id === "observation" || id === "supervision"
         ? "第 4 章 · 运行环境优化"
@@ -82,7 +82,10 @@ export function Course({
   const chapterNext: Record<string, string> = {
     "harness-overview": "harness-context",
     "harness-context": "harness-tools",
-    "harness-tools": "model",
+    "harness-tools": "model-selection",
+    "model-selection": "model-training",
+    "model-training": "model-rl",
+    "model-rl": "environment",
     environment: "observation",
     observation: "supervision",
     personalization: "personalization-platform",

@@ -47,7 +47,7 @@ try{
  await shot('03-preface-anchor-desktop.png');
  for(const width of [1024,768,390]){
   await page.setViewportSize({width,height:width===390?844:1040});
-  for(const route of ['/','/preface','/guide','/learn/runtime','/learn/model','/learn/evaluation']){
+  for(const route of ['/','/preface','/guide','/learn/runtime','/learn/model-selection','/learn/evaluation']){
    await go(route);
    assert(!await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+2),'Page overflow at '+width+' '+route);
    if(width===390&&['/','/preface','/guide'].includes(route))await shot('mobile-'+(route==='/'?'home':route.slice(1))+'.png');

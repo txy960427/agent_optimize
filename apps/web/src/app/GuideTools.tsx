@@ -1,17 +1,18 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {ArrowUpRight,BookOpen,FileSearch,Printer,Search} from 'lucide-react';
-import {chapters,prefaceSections} from '../domain/curriculum';
+import {chapters,chapterForPath,prefaceSections} from '../domain/curriculum';
 import {lessons} from '../domain/lessons';
 import {Modal} from '../components/ui';
 
 const normalized=(value:string)=>value.toLocaleLowerCase().replace(/\s+/g,'');
 type Entry={id:string;title:string;location:string;terms:string;href?:string};
-const lessonAliases:Record<string,string>={context:'上下文 Context 输入 Prompt 记忆',runtime:'Agent Loop Trace Observation 循环',locate:'定位 排障 异常 错误',decisions:'决策 归因 优化方向',model:'模型 训练 微调 量化 蒸馏'};
+const lessonAliases:Record<string,string>={context:'上下文 Context 输入 Prompt 记忆',runtime:'Agent Loop Trace Observation 循环',locate:'定位 排障 异常 错误',decisions:'决策 归因 优化方向','model-selection':'模型 选型 候选 测评 决策 硬过滤','model-training':'训练 微调 SFT 监督 预训练 框架','model-rl':'强化学习 RL GRPO 奖励 Agentic 迭代'};
+const lessonLocation=(id:string)=>chapters.find(chapter=>chapter.id===chapterForPath('/learn/'+id))?.navTitle??'调优总纲';
 const entries:Entry[]=[
   {id:'outline-overview',title:'总览：优化对象与关系',location:'调优总纲',terms:'对象地图 模型 Harness 运行环境 跨对象改进 协同 个性化 测评 数据飞轮',href:'/guide?section=map'},
   ...chapters.map(chapter=>({id:'chapter-'+chapter.id,title:chapter.title,location:'第'+chapter.number+'章',terms:chapter.description+' '+chapter.topics.join(' '),href:chapter.href})),
   ...prefaceSections.flatMap(section=>[section,...(section.children??[])].map(item=>({id:'preface-'+item.id,title:item.title,location:'前言',terms:section.title,href:'/preface?section='+item.id}))),
-  ...lessons.flatMap(lesson=>[{id:'lesson-'+lesson.id,title:lesson.title,location:lesson.id==='model'?'模型调优':'调优总纲',terms:lesson.intro+' '+(lessonAliases[lesson.id]??''),href:'/learn/'+lesson.id},...lesson.sections.map(section=>({id:lesson.id+'-'+section.id,title:section.title,location:lesson.title,terms:section.paragraphs.join(' ')+' '+(lessonAliases[lesson.id]??''),href:'/learn/'+lesson.id+'?section='+section.id}))]),
+  ...lessons.flatMap(lesson=>[{id:'lesson-'+lesson.id,title:lesson.title,location:lessonLocation(lesson.id),terms:lesson.intro+' '+(lessonAliases[lesson.id]??''),href:'/learn/'+lesson.id},...lesson.sections.map(section=>({id:lesson.id+'-'+section.id,title:section.title,location:lesson.title,terms:section.paragraphs.join(' ')+' '+(lessonAliases[lesson.id]??''),href:'/learn/'+lesson.id+'?section='+section.id}))]),
   {id:'practice',title:'调优定位实操—langfuse',location:'实际案例',terms:'Langfuse Session Trace 真实排查 工作台',href:'/cases'},
   {id:'agent-runtime',title:'Agent 怎样运行',location:'运行原理',terms:'架构演示 Harness 模型 工具 情境 循环 三层职责',href:'/agent-runtime'},
 ];

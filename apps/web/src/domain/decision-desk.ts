@@ -10,6 +10,7 @@ import { promptSections } from '@agent-optimize/shared/step-reading.mjs';
 import { looksLikeRetrievalCall } from "@agent-optimize/shared/assist-history-action.mjs";
 import {
   decisionNodes,
+  decisionQuestionShortLabel,
   deriveDecision,
   objectById,
   type Answer,
@@ -1814,9 +1815,17 @@ const settleAnswerLabels: Record<string, string> = {
 type DeskSettlePathItem = {
   id: string;
   title: string;
+  /** 时间线紧凑短标题（模型输入/工具侧/工具运行条件…）；完整问题放 title 悬浮 */
+  shortTitle: string;
   answerLabel: string;
   note: string;
   llmAssisted: boolean;
+  /** 线索步：判否或落对象，时间线中完整展示理由 */
+  clue?: boolean;
+  /** 源头步：首个判否步（★源头） */
+  source?: boolean;
+  /** 落对象步：判定收敛到候选对象的那一步（⇒ 待优化对象） */
+  landing?: boolean;
 };
 
 export type DeskSettleRecord = {
@@ -1872,6 +1881,8 @@ type DeskSettleRecordInput = {
   outputSummary?: string;
   stepCount?: number;
   toolOrder?: string[];
+  /** 落对象步（级联 findings 的 nodeId）；不传则结案为候选时按末步推导 */
+  landingNodeIds?: string[];
   secondary?: { object: "prompt" | "skill" | "tool" | "memory"; note: string };
 };
 
@@ -1903,6 +1914,7 @@ export function deskSettleRecord(input: DeskSettleRecordInput): DeskSettleRecord
       return {
         id: item.id,
         title: item.title,
+        shortTitle: decisionQuestionShortLabel(item.id),
         answerLabel: item.answer
           ? settleAnswerLabels[item.answer] ?? item.answer
           : item.state === "stopped"
@@ -1945,6 +1957,25 @@ export function deskSettleRecord(input: DeskSettleRecordInput): DeskSettleRecord
     };
   }
 
+  // 线索链标记：判否步与落对象步为线索（时间线完整展示），首个判否步为源头，落对象步带 ⇒。
+  // 落对象步优先取调用方传入（级联 findings），未传则在结案为候选时按末步推导（人工记录同样分层）。
+  const landingIds = new Set(
+    outcome.kind === "candidate" && path.length
+      ? input.landingNodeIds && input.landingNodeIds.length
+        ? input.landingNodeIds
+        : [path[path.length - 1].id]
+      : [],
+  );
+  const sourceIndex = path.findIndex((item) => item.answerLabel === "否");
+  const markedPath = path.map((item, index) => ({
+    ...item,
+    ...(item.answerLabel === "否" || landingIds.has(item.id)
+      ? { clue: true }
+      : {}),
+    ...(index === sourceIndex ? { source: true } : {}),
+    ...(landingIds.has(item.id) ? { landing: true } : {}),
+  }));
+
   // 旁挂次优化只在模型判断答否时成立；对象名取自对象表，保持单一来源
   const secondary =
     input.answers.D2 === "no" &&
@@ -1980,7 +2011,7 @@ export function deskSettleRecord(input: DeskSettleRecordInput): DeskSettleRecord
     },
     issueBrief: settlement.issueBrief,
     reviewMode,
-    path,
+    path: markedPath,
     outcome,
     ...(secondary ? { secondary } : {}),
   };
@@ -2028,7 +2059,12 @@ export function formatSettleExport(record: DeskSettleRecord): string {
             ? " · LLM 辅助"
             : "";
       const note = item.note ? ` · 依据：${item.note}` : "";
-      return `${index + 1}. ${item.title} → ${item.answerLabel}${assist}${note}`;
+      const marks = [
+        ...(item.source ? ["★源头"] : []),
+        ...(item.landing ? ["⇒ 待优化对象"] : []),
+      ].join(" ");
+      const mark = marks ? ` ${marks}` : "";
+      return `${index + 1}. ${item.title} → ${item.answerLabel}${mark}${assist}${note}`;
     }),
     record.outcome.summary ? `收敛：${record.outcome.summary}` : "",
   ];

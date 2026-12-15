@@ -1296,6 +1296,7 @@ export function LlmCascadeDesk({ trace, inv, update, notify, onOpenDebug }: Prop
     ),
     reviewMode: "llm",
     pending: "",
+    landingNodeIds: run.findings.map((finding) => finding.nodeId),
     secondary:
       run.sideJudgment?.decision === "yes" && run.sideJudgment.secondary
         ? { object: run.sideJudgment.secondary, note: run.sideJudgment.reason }
@@ -1524,7 +1525,13 @@ export function LlmCascadeDesk({ trace, inv, update, notify, onOpenDebug }: Prop
                   return (
                     <li key={finding.id}>
                       <strong>{parts.join(" · ")}</strong>
-                      <p>{source.reason}</p>
+                      <button
+                        type="button"
+                        className="pt-cascade-clue-link"
+                        onClick={() => setSettleOpen(true)}
+                      >
+                        查看线索
+                      </button>
                     </li>
                   );
                 })}
@@ -1603,6 +1610,15 @@ export function LlmCascadeDesk({ trace, inv, update, notify, onOpenDebug }: Prop
         onOpenChange={setSettleOpen}
         record={settleRecord}
         candidateId={recordReady && primaryFinding ? primaryFinding.objectId : null}
+        onShowEvidence={(nodeId) => {
+          // 记录弹窗里点「依据」：关记录、开该步的核对证据（主线程优先）
+          const step =
+            run.steps.find((s) => s.nodeId === nodeId && s.threadId === "main") ??
+            run.steps.find((s) => s.nodeId === nodeId);
+          if (!step) return;
+          setSettleOpen(false);
+          setDetailStep(step);
+        }}
         onReview={() => {
           update({ stage: 4 });
           setSettleOpen(false);

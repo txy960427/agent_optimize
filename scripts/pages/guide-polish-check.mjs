@@ -34,7 +34,8 @@ try{
  await page.getByRole('textbox',{name:'章节关键词',exact:true}).fill('一个不存在的章节xyz');
  await expect(page.locator('.guide-search-empty')).toBeVisible();
  await page.getByRole('textbox',{name:'章节关键词',exact:true}).fill('Harness调优技术');
- await expect(page.locator('.guide-search-results button').filter({hasText:'Harness 调优技术'})).toBeDisabled();
+ // 第 2 章已上线：搜索结果中的章节条目应可点击进入，不再显示“待补充”。
+ await expect(page.locator('.guide-search-results button').filter({hasText:'Harness 调优技术'})).toBeEnabled();
  await page.keyboard.press('Escape');
  await expect(page.getByRole('button',{name:'查找章节',exact:true})).toBeFocused();
  await go('/preface');

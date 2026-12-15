@@ -5,10 +5,10 @@ export type Criterion = 'complete' | 'precise' | 'consistent';
 interface ObjectDef { id: string; name: string; definition: string; purpose: string; course: string; group?: boolean }
 export const objects: ObjectDef[] = [
   {id:'system', name:'智能体系统', definition:'由模型、组织与执行机制及运行环境共同构成的任务系统。', purpose:'把用户请求转化为可执行的任务，并根据执行反馈完成交付。',course:'runtime',group:true},
-  {id:'model',name:'模型',definition:'根据实际收到的上下文，生成判断、回答或动作建议的模型。',purpose:'理解任务、选择下一步，并组织输出。',course:'model',group:true},
-  {id:'selection',name:'选型与替换',definition:'在统一任务和约束下比较候选模型。',purpose:'找到基础能力、响应速度和部署成本合适的模型。',course:'model'},
-  {id:'training',name:'训练与能力提升',definition:'通过训练调整模型参数，适配任务能力或业务判断习惯。',purpose:'在基础能力已确认的前提下，改善特定任务表现。',course:'model'},
-  {id:'quantization',name:'量化压缩',definition:'通过降低数值精度或压缩模型降低推理资源需求。',purpose:'在可接受的效果范围内改善速度、内存和部署成本。',course:'model'},
+  {id:'model',name:'模型',definition:'根据实际收到的上下文，生成判断、回答或动作建议的模型。',purpose:'理解任务、选择下一步，并组织输出。',course:'model-selection',group:true},
+  {id:'selection',name:'选型与替换',definition:'在统一任务和约束下比较候选模型。',purpose:'找到基础能力、响应速度和部署成本合适的模型。',course:'model-selection'},
+  {id:'training',name:'训练与能力提升',definition:'通过训练调整模型参数，适配任务能力或业务判断习惯。',purpose:'在基础能力已确认的前提下，改善特定任务表现。',course:'model-training'},
+  {id:'quantization',name:'量化压缩',definition:'通过降低数值精度或压缩模型降低推理资源需求。',purpose:'在可接受的效果范围内改善速度、内存和部署成本。',course:'model-selection'},
   {id:'harness',name:'Harness',definition:'围绕模型组织信息、调度动作并管理任务状态的机制。',purpose:'准备输入、校验和执行动作，把结果反馈给后续调用。',course:'harness-overview',group:true},
   {id:'prompt',name:'Prompt',definition:'为当前任务提供的角色、规则、约束和指令。',purpose:'让模型清楚任务要求及行为边界。',course:'harness-context'},
   {id:'skill',name:'Skill',definition:'具有适用条件、操作步骤和所需资源的任务说明。',purpose:'把业务流程组织成可以选择和执行的工作方法。',course:'harness-tools'},

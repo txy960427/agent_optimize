@@ -37,7 +37,7 @@ async function sidebarDoesNotOverlap() {
   return geometry;
 }
 try {
-  const routes = ['/preface', '/guide', ...['runtime','locate','context','decisions','verify','case','harness-overview','harness-context','harness-tools','model','environment','observation','supervision','personalization','personalization-platform','evaluation','benchmark','evaluation-loop','conclusion'].map(id => '/learn/' + id)];
+  const routes = ['/preface', '/guide', ...['runtime','locate','context','decisions','verify','case','harness-overview','harness-context','harness-tools','model-selection','model-training','model-rl','environment','observation','supervision','personalization','personalization-platform','evaluation','benchmark','evaluation-loop','conclusion'].map(id => '/learn/' + id)];
   const openings = [];
   for (const route of routes) {
     await go(route);
@@ -101,6 +101,8 @@ try {
   await go('/preface');
   await page.locator('.sidebar-chapter-row button[aria-expanded="false"]').evaluateAll(buttons => buttons.forEach(button => button.click()));
   await page.locator('.preface-directory-row > button[aria-expanded="false"]').evaluateAll(buttons => buttons.forEach(button => button.click()));
+  // 展开触发的 RAF 滚动跟随会改写 scrollTop：等它稳定后再手动滚到底，避免滚动被重置。
+  await page.waitForTimeout(300);
   const navGeometry = await sidebarDoesNotOverlap();
   assert(navGeometry.scrollHeight > navGeometry.height, 'The long directory did not become scrollable');
   await page.locator('.app-sidebar nav').evaluate(el => { el.scrollTop = el.scrollHeight; });
@@ -110,7 +112,7 @@ try {
 
   for (const width of [1920, 1440, 1280, 1024, 900, 768, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
-    for (const route of ['/preface','/guide','/learn/runtime','/learn/context','/learn/model']) {
+    for (const route of ['/preface','/guide','/learn/runtime','/learn/context','/learn/model-selection']) {
       await go(route);
       await atTop();
       assert(!await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), 'Horizontal page overflow: ' + width + route);

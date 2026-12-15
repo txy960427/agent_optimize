@@ -818,7 +818,7 @@ export function MapSection({
                   <strong>{object.name}</strong>
                   <p>{object.definition}</p>
                   <p>{object.purpose}</p>
-                  {selected === "model" ? <Button onClick={() => onLearn("model")}>进入模型优化</Button> : <p className="expanded-map-status">章节内容待补充</p>}
+                  {selected === "model" ? <Button onClick={() => onLearn("model-selection")}>进入模型优化</Button> : <p className="expanded-map-status">章节内容待补充</p>}
                 </div>
               </div>
             </Modal>
@@ -898,7 +898,7 @@ export function MapSection({
                 className="object-inspector-action"
                 onClick={() => {
                   setPopup(null);
-                  onLearn("model");
+                  onLearn("model-selection");
                 }}
               >
                 进入模型优化
