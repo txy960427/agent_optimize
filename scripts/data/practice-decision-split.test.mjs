@@ -5,6 +5,7 @@ import { createServer } from "../../apps/web/node_modules/vite/dist/node/index.j
 
 // 等级 4 · 阶段 2 文件 1：实操决策页材料组件分家（PracticeDecision.tsx → 输入侧 / 判断侧两件，主件保留）。
 // 阶段 3 步骤 3.3A：材料管线下沉 → domain/practice-judge-deps.ts（buildPracticeJudgeDeps）。
+// 阶段 3 步骤 3.3B：调试台跳转与刷新清草稿两个独立效应 → pages/work/practice-decision-hooks.ts。
 // 三组断言：导出不变量（拆前后都须过）、拆分结构（拆后须过）、引用方零改动。
 
 const server = await createServer({
@@ -23,6 +24,7 @@ const workUrl = new URL("../../apps/web/src/pages/work/", import.meta.url);
 const inputUrl = new URL("./practice-materials-input.tsx", workUrl);
 const judgeUrl = new URL("./practice-materials-judge.tsx", workUrl);
 const mainUrl = new URL("./PracticeDecision.tsx", workUrl);
+const hooksUrl = new URL("./practice-decision-hooks.ts", workUrl);
 const depsUrl = new URL("../../apps/web/src/domain/practice-judge-deps.ts", import.meta.url);
 
 test("导出不变量：PracticeDecision 仍是主文件唯一导出（拆分前后都必须成立）", () => {
@@ -76,6 +78,26 @@ test("拆分结构（3.3A）：材料管线下沉 practice-judge-deps、主件 <
   assert.ok(!main.includes("const assistJudgeDeps: AssistJudgeDeps"), "主件不应再内联辅助面板材料装配");
   assert.match(main, /from ["']\.\.\/\.\.\/domain\/practice-judge-deps["']/, "主件应从 domain/practice-judge-deps 导入");
   assert.match(main, /buildPracticeJudgeDeps\(\{ trace, inv, practice, model, brief, evidenceNode \}\)/, "主件应以六参调用装配材料");
+});
+
+test("拆分结构（3.3B）：两个独立效应入 practice-decision-hooks、主件 <960 且不再内联效应", () => {
+  assert.equal(existsSync(hooksUrl), true, "practice-decision-hooks.ts 必须存在");
+  const hooks = readFileSync(hooksUrl, "utf8");
+  const hooksLines = hooks.split("\n").length;
+  assert.ok(hooksLines < 200, `practice-decision-hooks.ts 行数 ${hooksLines} 应 <200`);
+  assert.match(hooks, /export function useDebugChatUrl[( ]/, "应导出 useDebugChatUrl");
+  assert.match(hooks, /export function useClearDraftsOnReload[( ]/, "应导出 useClearDraftsOnReload");
+  assert.ok(hooks.includes("loadDebugHealth"), "调试台预取应随效应搬走");
+  assert.ok(hooks.includes('getEntriesByType("navigation")'), "刷新清草稿效应应随迁");
+  const main = readFileSync(mainUrl, "utf8");
+  const mainLines = main.split("\n").length;
+  assert.ok(mainLines < 960, `主件行数 ${mainLines} 应 <960`);
+  assert.ok(!main.includes("loadDebugHealth"), "主件不应再内联调试台预取");
+  assert.ok(!main.includes("clearedAssistOnReload"), "主件不应再含清草稿 ref");
+  assert.ok(!main.includes("getEntriesByType"), "主件不应再内联刷新清草稿效应");
+  assert.match(main, /from ["']\.\/practice-decision-hooks["']/, "主件应从 ./practice-decision-hooks 导入");
+  assert.match(main, /useDebugChatUrl\(settlement\)/, "主件应以 settlement 接线调试跳转 hook");
+  assert.match(main, /useClearDraftsOnReload\(inv, practice, update\)/, "主件应以三参接线清草稿 hook");
 });
 
 test("引用方零改动：PracticeWorkbench 导入不变", () => {
