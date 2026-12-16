@@ -5,7 +5,7 @@ import { useCitationArchive } from "../../components/useCitationArchive";
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Quote } from "lucide-react";
 import { AssistJudgePanel } from "./AssistJudgePanel";
-import { assistJudgeSpecs, type AssistJudgeDeps } from "./assist-judge-specs";
+import { assistJudgeSpecs } from "./assist-judge-specs";
 import { LlmCascadeDesk } from "./LlmCascadeDesk";
 import { SettleRecordModal } from "./SettleRecordModal";
 import { fixRouteForCandidate } from "../../domain/fix-route";
@@ -20,32 +20,20 @@ import {
   type Verdict,
 } from "../../domain/data";
 import {
-  deskAssemblyStructure,
-  deskContrast,
-  deskDecisionBreakdown,
-  deskEnvironmentBreakdown,
-  deskEvidence,
-  deskExecutionBreakdown,
-  deskHistoryActionBreakdown,
-  deskHistoryBreakdown,
-  deskInputBreakdown,
-  deskToolRuntimeBreakdown,
-  deskSkillSelectionBreakdown,
   deskSettlement,
   deskSettleRecord,
-  deskStepOutput,
   deskSubmitError,
   deskSurface,
   type DeskEvidenceItem,
   type DeskTrailItem,
 } from "../../domain/decision-desk";
-import { practiceState, keepAnswersBefore, stepToolEvidence, stepsFor } from "../../domain/practice";
-import { normalizeAssistPreviewText } from "@agent-optimize/shared/assist-preview-text.mjs";
+import { practiceState, keepAnswersBefore, stepsFor } from "../../domain/practice";
+import { buildPracticeJudgeDeps } from "../../domain/practice-judge-deps";
 import {
   buildSessionNeighborsJson,
   buildTraceStepsJson,
 } from '@agent-optimize/shared/assist-verdict.mjs';
-import { contentText, recordText, type RealTrace } from "../../api/realData";
+import { contentText, type RealTrace } from "../../api/realData";
 import { Button, Modal, Notice } from "../../components/ui";
 import { DecisionDiagram } from "../learn/DecisionExplorer";
 import { type Reference } from "./RecordReader";
@@ -239,88 +227,22 @@ export function PracticeDecision({
   const draft = practice.drafts?.[inspected] ?? inv.answers[inspected];
   const note = practice.draftNotes?.[inspected] ?? inv.decisionNotes[inspected] ?? "";
   const evidenceNode = decisionIds.has(inspected) ? inspected : null;
-  const relatedTools = stepToolEvidence(trace, inv);
-  const stepEnvObservations = [
-    ...(model ? [model] : []),
-    ...relatedTools,
-  ];
-  const environmentBreakdown = deskEnvironmentBreakdown({
-    stepObservations: stepEnvObservations,
-    traceObservations: trace.observations,
-  });
-  const evidenceSource = {
-    input: model?.input,
-    output: model?.output,
-    tools: relatedTools.map((record) => ({
-      id: record.id,
-      name: record.name,
-      text: normalizeAssistPreviewText(
-        contentText(record.output).trim() || recordText(record.output),
-      ),
-    })),
-    environment: environmentBreakdown.records,
-    inputPrefix: model ? `observation:${model.id}.input` : "input",
-    outputPrefix: model ? `observation:${model.id}.output` : "output",
-    issueBrief: brief,
-  };
-  const evidence = evidenceNode ? deskEvidence(evidenceNode, evidenceSource) : [];
-  const contrast = evidenceNode ? deskContrast(evidenceNode, evidenceSource) : null;
-  const inputBreakdown = deskInputBreakdown(
-    evidenceSource.input,
-    evidenceSource.inputPrefix,
-  );
-  const assemblyStructure = deskAssemblyStructure(inputBreakdown);
-  const historyBreakdown = deskHistoryBreakdown(
-    evidenceSource.input,
-    evidenceSource.inputPrefix,
-  );
-  const decisionBreakdown = deskDecisionBreakdown({
-    ...evidenceSource,
-    stepResults: evidenceSource.tools,
-  });
-  const executionBreakdown = deskExecutionBreakdown({
-    ...evidenceSource,
-    stepResults: evidenceSource.tools,
-  });
-  const historyActionBreakdown = deskHistoryActionBreakdown({
-    ...evidenceSource,
-    stepResults: evidenceSource.tools,
-  });
-  const h4PriorReason =
-    practice.draftNotes?.H4 ??
-    inv.decisionNotes?.H4 ??
-    "";
-  const toolRuntimeBreakdown = deskToolRuntimeBreakdown(
-    {
-      ...evidenceSource,
-      stepResults: evidenceSource.tools,
-      stepObservations: stepEnvObservations,
-      traceObservations: trace.observations,
-    },
-    h4PriorReason,
-  );
-  const selectionSource = {
-    input: evidenceSource.input,
-    output: evidenceSource.output,
-    inputPrefix: evidenceSource.inputPrefix,
-    outputPrefix: evidenceSource.outputPrefix,
-  };
-  const skillSelectionBreakdown = deskSkillSelectionBreakdown(selectionSource);
-  const stepOutput = deskStepOutput(evidenceSource.output);
-  // 10 个辅助面板共用的一次性材料入参（各面板规格按需取用）
-  const assistJudgeDeps: AssistJudgeDeps = {
+  const {
+    relatedTools,
+    environmentBreakdown,
+    evidenceSource,
+    evidence,
+    contrast,
     inputBreakdown,
-    stepOutput,
-    stepResults: evidenceSource.tools,
     historyBreakdown,
-    historyActionBreakdown,
-    skillSelectionBreakdown,
     decisionBreakdown,
     executionBreakdown,
+    historyActionBreakdown,
     toolRuntimeBreakdown,
-    environmentRecords: evidenceSource.environment,
-    assemblyStructure,
-  };
+    skillSelectionBreakdown,
+    stepOutput,
+    assistJudgeDeps,
+  } = buildPracticeJudgeDeps({ trace, inv, practice, model, brief, evidenceNode });
   const showPendingSettlement =
     settlement.kind === "pending" &&
     (inspected === settlement.stoppedNodeId || !decisionIds.has(inspected));

@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { createServer } from "../../apps/web/node_modules/vite/dist/node/index.js";
 
 // 等级 4 · 阶段 2 文件 1：实操决策页材料组件分家（PracticeDecision.tsx → 输入侧 / 判断侧两件，主件保留）。
+// 阶段 3 步骤 3.3A：材料管线下沉 → domain/practice-judge-deps.ts（buildPracticeJudgeDeps）。
 // 三组断言：导出不变量（拆前后都须过）、拆分结构（拆后须过）、引用方零改动。
 
 const server = await createServer({
@@ -22,6 +23,7 @@ const workUrl = new URL("../../apps/web/src/pages/work/", import.meta.url);
 const inputUrl = new URL("./practice-materials-input.tsx", workUrl);
 const judgeUrl = new URL("./practice-materials-judge.tsx", workUrl);
 const mainUrl = new URL("./PracticeDecision.tsx", workUrl);
+const depsUrl = new URL("../../apps/web/src/domain/practice-judge-deps.ts", import.meta.url);
 
 test("导出不变量：PracticeDecision 仍是主文件唯一导出（拆分前后都必须成立）", () => {
   assert.equal(typeof mod.PracticeDecision, "function", "PracticeDecision 必须是组件函数");
@@ -56,6 +58,24 @@ test("拆分结构：材料组件按侧别分两件（新件 <800、主件 <1200
   }
   assert.match(mainText, /from ["']\.\/practice-materials-input["']/, "主件应从输入侧文件导入");
   assert.match(mainText, /from ["']\.\/practice-materials-judge["']/, "主件应从判断侧文件导入");
+});
+
+test("拆分结构（3.3A）：材料管线下沉 practice-judge-deps、主件 <1000 且不再内联管线", () => {
+  assert.equal(existsSync(depsUrl), true, "practice-judge-deps.ts 必须存在");
+  const deps = readFileSync(depsUrl, "utf8");
+  const depsLines = deps.split("\n").length;
+  assert.ok(depsLines < 400, `practice-judge-deps.ts 行数 ${depsLines} 应 <400`);
+  assert.match(deps, /export function buildPracticeJudgeDeps[( ]/, "应导出 buildPracticeJudgeDeps");
+  assert.match(deps, /export type PracticeJudgeDepsInput/, "应导出 PracticeJudgeDepsInput 类型");
+  assert.match(deps, /stepToolEvidence\(trace, inv\)/, "工具证据计算应随管线搬走");
+  assert.match(deps, /const assistJudgeDeps: AssistJudgeDeps = \{/, "辅助面板材料装配应随管线搬走");
+  const main = readFileSync(mainUrl, "utf8");
+  const mainLines = main.split("\n").length;
+  assert.ok(mainLines < 1000, `主件行数 ${mainLines} 应 <1000`);
+  assert.ok(!main.includes("stepToolEvidence(trace, inv)"), "主件不应再内联工具证据计算");
+  assert.ok(!main.includes("const assistJudgeDeps: AssistJudgeDeps"), "主件不应再内联辅助面板材料装配");
+  assert.match(main, /from ["']\.\.\/\.\.\/domain\/practice-judge-deps["']/, "主件应从 domain/practice-judge-deps 导入");
+  assert.match(main, /buildPracticeJudgeDeps\(\{ trace, inv, practice, model, brief, evidenceNode \}\)/, "主件应以六参调用装配材料");
 });
 
 test("引用方零改动：PracticeWorkbench 导入不变", () => {
