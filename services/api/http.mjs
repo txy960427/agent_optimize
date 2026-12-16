@@ -2,7 +2,9 @@ import { randomUUID, timingSafeEqual } from 'node:crypto';
 import http from 'node:http';
 import { localDataPlugin } from './plugin.mjs';
 
-const DEFAULT_RATE_LIMIT = 20;
+// 默认 30 次/分：一次完整级联最多 9+1 次调用，加上前置两个定位与网络重试，
+// 20 偏紧（mock 模式下连续两次级联即触顶）；需要更紧可设 ASSIST_RATE_LIMIT。
+const DEFAULT_RATE_LIMIT = 30;
 const DEFAULT_RATE_WINDOW_MS = 60_000;
 
 function positiveInt(raw, name, fallback) {
@@ -119,7 +121,7 @@ export async function startHttpServer({
         const key = clientAddress(req, trustProxy);
         if (!takeRateSlot(buckets, key, rateLimit, rateWindowMs, Date.now())) {
           res.setHeader('Retry-After', String(Math.ceil(rateWindowMs / 1000)));
-          sendJson(res, 429, { error: '辅助接口请求过于频繁，请稍后再试。' });
+          sendJson(res, 429, { error: '辅助接口请求过于频繁，请稍后再试（可用环境变量 ASSIST_RATE_LIMIT 调整上限）。' });
           return;
         }
       }

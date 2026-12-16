@@ -107,6 +107,38 @@ test('辅助接口超过 20 次/60 秒返回 429，且不带令牌仍是 401', a
   }
 });
 
+test('默认限流 30 次/60 秒：第 31 次才 429，文案提示可用 ASSIST_RATE_LIMIT 调整', async () => {
+  // 一次完整级联最多 9+1 次调用，加上前置两个定位与网络重试，默认 20 偏紧；
+  // 默认值提到 30（审查修复 #2）。显式传 rateLimit 的用例不受影响。
+  const saved = process.env.ASSIST_RATE_LIMIT;
+  delete process.env.ASSIST_RATE_LIMIT;
+  const started = await listen({ rateLimit: undefined });
+  try {
+    const headers = { 'X-Gateway-Token': 'gate-test', 'Content-Type': 'application/json' };
+    for (let i = 0; i < 30; i += 1) {
+      const response = await fetch(`http://127.0.0.1:${started.port}/api/assist/judge-gate`, {
+        method: 'POST',
+        headers,
+        body: '{}',
+      });
+      assert.notEqual(response.status, 429, `第 ${i + 1} 次不应 429`);
+      await response.arrayBuffer();
+    }
+    const limited = await fetch(`http://127.0.0.1:${started.port}/api/assist/judge-gate`, {
+      method: 'POST',
+      headers,
+      body: '{}',
+    });
+    assert.equal(limited.status, 429);
+    const body = await limited.json();
+    assert.match(body.error, /频繁/);
+    assert.match(body.error, /ASSIST_RATE_LIMIT/, '429 文案应提示可用环境变量调整');
+  } finally {
+    if (saved !== undefined) process.env.ASSIST_RATE_LIMIT = saved;
+    started.server.close();
+  }
+});
+
 function runMain(env) {
   return new Promise((resolve) => {
     const child = spawn(process.execPath, ['services/api/main.mjs'], {
