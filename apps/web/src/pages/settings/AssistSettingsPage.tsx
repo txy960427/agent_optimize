@@ -9,6 +9,7 @@ import {
 import { Button, downloadFile } from "../../components/ui";
 import { DataSourceSwitch } from "../../app/DataSourceSwitch";
 import {
+  ASSIST_CAPABILITIES,
   defaultAssistSettings,
   validateAssistSettings,
   assistValueFingerprint,
@@ -293,7 +294,7 @@ export function AssistSettingsPage() {
                 <div>
                   <h2>模型连接</h2>
                   <p>
-                    全部 9 项辅助能力共用。当前生效模型：
+                    全部 {ASSIST_CAPABILITIES.length} 项辅助能力共用。当前生效模型：
                     {runtime.model || document.active.global.model || "未配置"}
                     。
                   </p>
