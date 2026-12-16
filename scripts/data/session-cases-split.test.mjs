@@ -6,6 +6,7 @@ import { createServer } from "../../apps/web/node_modules/vite/dist/node/index.j
 // 等级 4 · 阶段 3 步骤 3.1A：会话案例页展示辅助函数族下沉
 // → pages/cases/session-cases-format.tsx，主件保留 Cases。
 // 步骤 3.1B：原始数据速览弹窗 → pages/cases/TraceRawDataModal.tsx。
+// 步骤 3.1C：详情视图（viewing 分支 + 详情专属状态/效应）→ pages/cases/SessionCasesDetail.tsx。
 // 断言组：导出不变量（拆前后都须过）、拆分结构（拆后须过）、引用方零改动。
 
 const server = await createServer({
@@ -23,6 +24,7 @@ await server.close();
 const casesUrl = new URL("../../apps/web/src/pages/cases/", import.meta.url);
 const formatUrl = new URL("./session-cases-format.tsx", casesUrl);
 const rawModalUrl = new URL("./TraceRawDataModal.tsx", casesUrl);
+const detailUrl = new URL("./SessionCasesDetail.tsx", casesUrl);
 const mainUrl = new URL("./SessionCases.tsx", casesUrl);
 
 // 13 个搬出声明：const 标签表/箭头函数 + function 声明。
@@ -91,6 +93,27 @@ test("拆分结构（3.1B）：原始数据速览弹窗入 TraceRawDataModal、�
   assert.ok(mainLines < 1100, `主件行数 ${mainLines} 应 <1100`);
   assert.ok(!main.includes("pt-raw-dialog"), "主件不应再含弹窗正文 JSX");
   assert.ok(!main.includes("原始数据速览"), "主件不应再含弹窗触发器文案");
-  assert.match(main, /from ["']\.\/TraceRawDataModal["']/, "主件应从 ./TraceRawDataModal 导入");
-  assert.match(main, /<TraceRawDataModal trace=\{trace\} \/>/, "主件应以 <TraceRawDataModal trace={trace} /> 接线");
+  // 3.1C 后接线随详情视图迁入 SessionCasesDetail
+  const detailForModal = readFileSync(detailUrl, "utf8");
+  assert.match(detailForModal, /from ["']\.\/TraceRawDataModal["']/, "详情件应从 ./TraceRawDataModal 导入");
+  assert.match(detailForModal, /<TraceRawDataModal trace=\{trace\} \/>/, "详情件应以 <TraceRawDataModal trace={trace} /> 接线");
+});
+
+test("拆分结构（3.1C）：详情视图入 SessionCasesDetail、主件 <800 且不再含详情 JSX", () => {
+  assert.equal(existsSync(detailUrl), true, "SessionCasesDetail.tsx 必须存在");
+  const detail = readFileSync(detailUrl, "utf8");
+  const detailLines = detail.split("\n").length;
+  assert.ok(detailLines < 800, `SessionCasesDetail.tsx 行数 ${detailLines} 应 <800`);
+  assert.match(detail, /export function SessionCasesDetail[( ]/, "SessionCasesDetail.tsx 应导出 SessionCasesDetail");
+  assert.match(detail, /会话中的运行/, "详情 JSX（运行列表）应随组件搬走");
+  assert.match(detail, /拆解这条 Trace/, "拆解入口应随组件搬走");
+  assert.match(detail, /返回列表/, "面包屑返回按钮应随组件搬走");
+  const main = readFileSync(mainUrl, "utf8");
+  const mainLines = main.split("\n").length;
+  assert.ok(mainLines < 800, `主件行数 ${mainLines} 应 <800`);
+  assert.ok(!main.includes("会话中的运行"), "主件不应再含运行列表 JSX");
+  assert.ok(!main.includes("拆解这条 Trace"), "主件不应再含拆解入口 JSX");
+  assert.ok(!main.includes("返回列表"), "主件不应再含详情面包屑 JSX");
+  assert.match(main, /from ["']\.\/SessionCasesDetail["']/, "主件应从 ./SessionCasesDetail 导入");
+  assert.match(main, /<SessionCasesDetail/, "主件应以 <SessionCasesDetail 接线");
 });
