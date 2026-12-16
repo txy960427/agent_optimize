@@ -7,7 +7,7 @@
     "dev:split": "node scripts/dev-split.mjs",
     "start:api": "node services/api/main.mjs",
     "build": "npm run build --prefix apps/web",
-    "test:unit": "npm run test:unit --prefix apps/web ../../scripts/data/decision-desk-split.test.mjs ../../scripts/data/cascade-desk-split.test.mjs",
+    "test:unit": "npm run test:unit --prefix apps/web ../../scripts/data/decision-desk-split.test.mjs ../../scripts/data/cascade-desk-split.test.mjs ../../scripts/data/assist-locate-mocks-split.test.mjs",
     "test:assist:config": "npm run test:assist:config --prefix apps/web"
   }
 }
