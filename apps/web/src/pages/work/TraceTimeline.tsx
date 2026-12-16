@@ -41,6 +41,7 @@ import { DataSourceSwitch } from "../../app/DataSourceSwitch";
 import { TraceAssistLocate } from "./TraceAssistLocate";
 import { buildConfirmPayload } from "./trace-confirm-payload";
 import { buildAssistSteps, clipLine, seconds, skillLabel, stepCode } from "./trace-timeline-steps";
+import { TraceCheckCard } from "./TraceCheckCard";
 import "../../styles/trace-timeline.css";
 
 type Props = {
@@ -816,100 +817,17 @@ export function TraceTimeline({
                       onEnter={enter}
                     />
                     {checking === selected && (
-                      <section className="tw-check">
-                        <h3>确认这里是偏差起点</h3>
-                        {externalBrief ? (
-                          <p className="tw-check-expected">
-                            <span>问题与预期</span>
-                            <em title={externalBrief}>{externalBrief}</em>
-                          </p>
-                        ) : (
-                          <label>
-                            问题与预期
-                            <textarea
-                              aria-label="问题与预期"
-                              rows={2}
-                              value={check.expected}
-                              onChange={(event) =>
-                                writeCheck({ expected: event.target.value })
-                              }
-                              placeholder="左上辅助定位未填时，在这里补：哪里不对，期望怎样"
-                            />
-                          </label>
-                        )}
-                        {check.verdict === "unknown" ? (
-                          <label>
-                            缺少的信息
-                            <textarea
-                              aria-label="缺少的信息"
-                              rows={2}
-                              value={check.missing}
-                              onChange={(event) =>
-                                writeCheck({ missing: event.target.value })
-                              }
-                            />
-                          </label>
-                        ) : null}
-                        {check.verdict !== "unknown" && modelOptions.length > 1 && (
-                          <label>
-                            这一步有多次模型调用
-                            <select
-                              aria-label="关联模型调用"
-                              value={chosen?.id ?? ""}
-                              onChange={(event) =>
-                                setModelChoice(event.target.value)
-                              }
-                            >
-                              <option value="">请选择这一步的调用</option>
-                              {modelOptions.map((option) => (
-                                <option
-                                  key={option.model.id}
-                                  value={option.model.id}
-                                >
-                                  {option.model.name} ·{" "}
-                                  {option.model.id.slice(0, 8)}
-                                </option>
-                              ))}
-                            </select>
-                          </label>
-                        )}
-                        {check.verdict !== "unknown" && !modelOptions.length && (
-                          <p>当前没有关联决策模型，确认后直接检查执行与流程。</p>
-                        )}
-                        <div className="tw-check-actions">
-                          <button
-                            type="button"
-                            className="tw-check-dismiss"
-                            onClick={() => nav({ checking: undefined })}
-                          >
-                            收起
-                          </button>
-                          <div className="tw-check-actions-main">
-                            {check.verdict === "unknown" ? (
-                              <>
-                                <Button
-                                  variant="secondary"
-                                  onClick={() => writeCheck({ verdict: "no" })}
-                                >
-                                  改回确认偏差
-                                </Button>
-                                <Button onClick={confirm}>记录缺口</Button>
-                              </>
-                            ) : (
-                              <>
-                                <Button
-                                  variant="secondary"
-                                  onClick={() => writeCheck({ verdict: "unknown" })}
-                                >
-                                  证据不足
-                                </Button>
-                                <Button onClick={confirm}>确认候选位置</Button>
-                              </>
-                            )}
-                          </div>
-                        </div>
-                        {error && <p role="alert">{error}</p>}
-                      </section>
+                      <TraceCheckCard
+                        externalBrief={externalBrief}
+                        check={check}
+                        writeCheck={writeCheck}
+                        modelOptions={modelOptions}
+                        chosen={chosen}
+                        setModelChoice={setModelChoice}
+                        nav={nav}
+                        confirm={confirm}
+                        error={error}
+                      />
                     )}
                   </div>
                   {checking !== selected && (
