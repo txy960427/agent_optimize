@@ -17,9 +17,7 @@ import {
 } from "@agent-optimize/shared/assist-locate-trace.mjs";
 import { decisionSideJudgment } from "../../domain/data";
 import {
-  fetchAssistStatus,
   type AssistPromptPayload,
-  type AssistStatus,
 } from "../../api/assistLocate";
 import { Button } from "../../components/ui";
 import {
@@ -82,7 +80,6 @@ export function AssistJudgePanel({
   onApplySecondary,
 }: Props) {
   const runtime = useAssistRuntime();
-  const [status, setStatus] = useState<AssistStatus | null>(null);
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -95,15 +92,9 @@ export function AssistJudgePanel({
   const [objectChoice, setObjectChoice] = useState("");
   const materials = useMemo(() => spec.buildMaterials(deps), [spec, deps]);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    fetchAssistStatus(controller.signal)
-      .then(setStatus)
-      .catch(() => setStatus({ configured: false, mode: "off", model: null }));
-    return () => controller.abort();
-  }, []);
-
-  const configured = runtime.loaded ? runtime.configured : !!status?.configured;
+  // 状态走 useAssistRuntime 单例（ensureAssistRuntime 去重，同屏只发一次
+  // status GET）；不再每面板各自请求（审查修复 #5）。
+  const configured = runtime.configured;
   const disabledReason = configured
     ? ""
     : "LLM辅助判断尚未配置。请在统一 AI 配置中设置模型，保存并重新加载。";
@@ -357,7 +348,7 @@ export function AssistJudgePanel({
               ? spec.buttonLabel
               : `${spec.buttonLabel} · 尚未配置`}
         </Button>
-        {status?.mode === "mock" && <span className="pt-assist-mode">当前 mock 模式</span>}
+        {runtime.mode === "mock" && <span className="pt-assist-mode">当前 mock 模式</span>}
       </div>
 
       {showPanel && (

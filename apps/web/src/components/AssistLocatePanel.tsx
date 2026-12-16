@@ -17,10 +17,8 @@ import {
   writeAssistIssue,
 } from "@agent-optimize/shared/assist-locate-step.mjs";
 import {
-  fetchAssistStatus,
   type AssistPostResponse,
   type AssistPromptPayload,
-  type AssistStatus,
 } from "../api/assistLocate";
 import { Button, Modal } from "./ui";
 import type { LocateEvidenceDetail } from "./LocateEvidenceModal";
@@ -110,7 +108,6 @@ export function AssistLocatePanel<
   TCandidate extends AssistLocateCandidate,
 >({ spec }: { spec: AssistLocatePanelSpec<TResult, TCandidate> }) {
   const runtime = useAssistRuntime();
-  const [status, setStatus] = useState<AssistStatus | null>(null);
   const [issueOpen, setIssueOpen] = useState(false);
   const [issueIntent, setIssueIntent] = useState<"start" | "edit">("edit");
   const [issue, setIssue] = useState("");
@@ -122,16 +119,6 @@ export function AssistLocatePanel<
   const [citation, setCitation] = useState<CitationContext>();
   const [promptPayload, setPromptPayload] = useState<AssistPromptPayload>();
   const [rawPayload, setRawPayload] = useState("");
-
-  useEffect(() => {
-    const controller = new AbortController();
-    fetchAssistStatus(controller.signal)
-      .then(setStatus)
-      .catch(() =>
-        setStatus({ configured: false, mode: "off", model: null }),
-      );
-    return () => controller.abort();
-  }, []);
 
   useEffect(() => {
     const saved = readAssistIssue(window.localStorage, spec.issueOwnerId);
@@ -305,7 +292,9 @@ export function AssistLocatePanel<
     );
   }
 
-  const configured = runtime.loaded ? runtime.configured : !!status?.configured;
+  // 状态走 useAssistRuntime 单例（ensureAssistRuntime 去重，同屏只发一次
+  // status GET）；不再每面板各自请求（审查修复 #5）。
+  const configured = runtime.configured;
   const disabledReason = configured
     ? ""
     : "LLM辅助定位尚未配置。请在服务端打开辅助模型后重启 API。密钥只留在服务端。";
@@ -465,7 +454,7 @@ export function AssistLocatePanel<
       {askUser && !issueOpen ? (
         <p className={`${spec.cssPrefix}-ask`}>需要补充：{askUser}</p>
       ) : null}
-      {status?.mode === "mock" && loading ? (
+      {runtime.mode === "mock" && loading ? (
         <p className={`${spec.cssPrefix}-mode`}>当前 mock 模式</p>
       ) : null}
 
