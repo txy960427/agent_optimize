@@ -5,6 +5,7 @@ import {
   DEFAULT_LOCATE_STEP_SYSTEM,
   DEFAULT_LOCATE_STEP_USER_TEMPLATE,
   buildLocateStepPrompt,
+  locateIssueOwnerId,
   normalizeAssistPreviewText,
   parseLocateStepResult,
   readAssistIssue,
@@ -206,4 +207,37 @@ test("issue 可写入本机并按 session 读取", () => {
   assert.equal(readAssistIssue(storage, "other"), "");
   assert.equal(normalizeLocateIssue(readAssistIssue(storage)), "希望前台打开");
   assert.ok(store.get(ASSIST_ISSUE_STORAGE_KEY));
+});
+
+test("问题存储键：无会话时退回 traceId，无会话 Trace 互不覆盖、不污染会话读取", () => {
+  // 审查修复 #4：定位·步骤模式无会话 id 时此前用空串做键——空串读会命中任意
+  // 已存记录、写会覆盖唯一记录，无会话 Trace 之间互相污染。退回 traceId 后
+  // 每条无会话 Trace 各自隔离。
+  assert.equal(locateIssueOwnerId("s1", "t1"), "s1", "有会话仍用会话 id（跨 Trace 共享）");
+  assert.equal(locateIssueOwnerId("", "t1"), "t1", "无会话退回 traceId");
+  const store = new Map();
+  const storage = {
+    getItem: (key) => (store.has(key) ? store.get(key) : null),
+    setItem: (key, value) => store.set(key, value),
+    removeItem: (key) => store.delete(key),
+  };
+  writeAssistIssue(storage, {
+    sessionId: locateIssueOwnerId("", "t-a"),
+    issue: "希望前台打开",
+  });
+  assert.equal(
+    readAssistIssue(storage, locateIssueOwnerId("", "t-a")),
+    "希望前台打开",
+    "同一条无会话 Trace 能读回自己的问题",
+  );
+  assert.equal(
+    readAssistIssue(storage, locateIssueOwnerId("", "t-b")),
+    "",
+    "另一条无会话 Trace 不应读到 t-a 的问题",
+  );
+  assert.equal(
+    readAssistIssue(storage, "s1"),
+    "",
+    "有会话的读取不应被无会话记录污染",
+  );
 });

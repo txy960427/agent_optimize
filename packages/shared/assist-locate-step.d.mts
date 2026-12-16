@@ -85,6 +85,10 @@ export function buildLocateStepPrompt(input?: {
   userTemplate?: string;
 }): { system: string; user: string };
 
+export function locateIssueOwnerId(
+  sessionId: string | undefined,
+  traceId: string,
+): string;
 export function writeAssistIssue(
   storage: PromptStorage,
   input: { sessionId?: string; issue: string },

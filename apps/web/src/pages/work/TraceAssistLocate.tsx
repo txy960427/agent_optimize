@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import {
+  locateIssueOwnerId,
   resolveLocateStepFocus,
   summarizeStepsForAssist,
   type AssistStepSummary,
@@ -49,7 +50,7 @@ export function TraceAssistLocate({
   const spec: AssistLocatePanelSpec<LocateStepResult, StepCandidate> = {
     kind: "locate-step",
     ownerId: traceId,
-    issueOwnerId: sessionId,
+    issueOwnerId: locateIssueOwnerId(sessionId, traceId),
     issueReloadKey: `${sessionId}::${traceId}`,
     cssPrefix: "tw-assist",
     hasTargets: summary.length > 0,

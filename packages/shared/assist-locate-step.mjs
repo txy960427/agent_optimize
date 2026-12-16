@@ -296,6 +296,14 @@ export function buildLocateStepPrompt({
 }
 
 
+// 问题与预期的存储键：定位·步骤模式优先用会话 id（同会话跨 Trace 共享问题）；
+// 无会话 id 时退回 Trace id——空串做键会让无会话的 Trace 互相覆盖问题、
+// 还会污染有会话的读取（readAssistIssue 对空键跳过会话比对）。
+export function locateIssueOwnerId(sessionId, traceId) {
+  const session = asString(sessionId).trim();
+  return session ? session : asString(traceId).trim();
+}
+
 export function writeAssistIssue(storage, { sessionId = "", issue }) {
   const text = normalizeLocateIssue(issue);
   if (!text) return;

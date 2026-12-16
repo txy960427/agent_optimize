@@ -59,7 +59,7 @@ export type AssistLocatePanelSpec<
   kind: "locate-trace" | "locate-step";
   /** 持久化与恢复应用的去重键：定位·会话=会话 id，定位·步骤=Trace id */
   ownerId: string;
-  /** 问题与预期的存取键：两模式都用会话 id（步骤模式无会话时为空串） */
+  /** 问题与预期的存取键：两模式都用会话 id（步骤模式无会话时退回 Trace id） */
   issueOwnerId: string;
   /** 变化时重读已存问题：定位·会话=会话 id，定位·步骤=会话 id+Trace id */
   issueReloadKey: string;
