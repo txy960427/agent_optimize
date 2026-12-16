@@ -14,13 +14,6 @@ import type {
   WorkspaceSegment,
 } from '@agent-optimize/shared/trace-workspace.mjs';
 import {
-  actualOutputText,
-  callName,
-  toolCalls,
-} from '@agent-optimize/shared/trace-workspace.mjs';
-import type { AssistStepSummary } from '@agent-optimize/shared/assist-locate-step.mjs';
-import {
-  normalizeAssistPreviewText,
   normalizeLocateIssue,
   readAssistIssue,
   writeAssistIssue,
@@ -32,7 +25,7 @@ import {
   practiceState,
   resetDecisions,
 } from "../../domain/practice";
-import { contentText, localTime, recordText } from "../../api/realData";
+import { localTime } from "../../api/realData";
 import { Button, Notice } from "../../components/ui";
 import {
   LocateEvidenceModal,
@@ -47,6 +40,7 @@ import type { Reference } from "./RecordReader";
 import { DataSourceSwitch } from "../../app/DataSourceSwitch";
 import { TraceAssistLocate } from "./TraceAssistLocate";
 import { buildConfirmPayload } from "./trace-confirm-payload";
+import { buildAssistSteps, clipLine, seconds, skillLabel, stepCode } from "./trace-timeline-steps";
 import "../../styles/trace-timeline.css";
 
 type Props = {
@@ -326,47 +320,6 @@ export function TraceTimeline({
     if (!(inv.references ?? []).some((old) => old.path === ref.path))
       update({ references: [...(inv.references ?? []), ref] });
     notify("已添加原文引用");
-  }
-  function names(position: WorkspacePosition) {
-    return (
-      position.rawName ||
-      position.executions.map((e) => e.name).join("、") ||
-      position.models
-        .flatMap((model) => toolCalls(model.output).map(callName))
-        .map((name) => "请求 " + name)
-        .join("、") ||
-      (position.models.length ? "模型调用" : "未记录动作名称")
-    );
-  }
-  function stepCode(position: WorkspacePosition) {
-    const text = names(position);
-    if (
-      !text ||
-      text === position.title ||
-      text === "未记录动作名称" ||
-      text === "模型调用"
-    )
-      return "";
-    return text;
-  }
-  function skillLabel(position: WorkspacePosition) {
-    const followed =
-      "followsSkill" in position.source && position.source.followsSkill
-        ? String(position.source.followsSkill)
-        : "";
-    const ids = [
-      ...new Set(
-        [followed, ...position.skillReads.map((skill) => skill.skillId)].filter(
-          Boolean,
-        ),
-      ),
-    ];
-    return ids.join("、");
-  }
-  function clipLine(text: string, limit = 42, empty = "未提取到文本") {
-    const flat = text.replace(/\s+/g, " ").trim();
-    if (!flat) return empty;
-    return flat.length > limit ? flat.slice(0, limit) + "…" : flat;
   }
   const alertIds = new Set(
     trace.observations
@@ -1022,61 +975,4 @@ export function TraceTimeline({
       />
     </main>
   );
-}
-
-function buildAssistSteps(
-  steps: WorkspacePosition[],
-  byId: Map<string, { level?: string; name?: string }>,
-): AssistStepSummary[] {
-  return steps.map((step, index) => {
-    const start = Date.parse(step.source?.startTime);
-    const end = Date.parse(step.source?.endTime ?? "");
-    const durationMs =
-      Number.isFinite(start) && Number.isFinite(end) && end >= start
-        ? end - start
-        : null;
-    const toolNames = (step.executions ?? [])
-      .map((execution) => execution.name)
-      .filter(Boolean);
-    const textPreview = normalizeAssistPreviewText(
-      actualOutputText(step.models?.[0]),
-    );
-    const handoffPreview = (step.executions ?? [])
-      .map((execution) => {
-        const raw = execution.record?.output;
-        if (raw == null) return "";
-        // 先抽正文，再解开嵌套 JSON 字符串，避免 \\\" 多层转义
-        const readable = normalizeAssistPreviewText(
-          contentText(raw).trim() || recordText(raw),
-        );
-        if (!readable) return "";
-        const toolName = String(execution.name || "").trim();
-        return toolName ? `${toolName}: ${readable}` : readable;
-      })
-      .filter(Boolean)
-      .join(" | ");
-    const errorCount = (step.ids ?? []).filter((id) => {
-      const level = byId.get(id)?.level;
-      return level === "ERROR" || level === "WARNING";
-    }).length;
-    return {
-      index: index + 1,
-      positionKey: step.key,
-      kind: String(step.kind ?? ""),
-      name: toolNames[0] || step.rawName || step.title || `步骤 ${index + 1}`,
-      durationMs,
-      errorCount,
-      toolNames,
-      textPreview,
-      handoffPreview,
-    };
-  });
-}
-
-function seconds(position: WorkspacePosition) {
-  const start = Date.parse(position.source?.startTime),
-    end = Date.parse(position.source?.endTime ?? "");
-  return Number.isFinite(start) && Number.isFinite(end) && end >= start
-    ? ((end - start) / 1000).toFixed(2) + " s"
-    : "耗时未记录";
 }
