@@ -6,6 +6,7 @@ import { createServer } from "../../apps/web/node_modules/vite/dist/node/index.j
 // 等级 4 · 阶段 2 文件 1：实操决策页材料组件分家（PracticeDecision.tsx → 输入侧 / 判断侧两件，主件保留）。
 // 阶段 3 步骤 3.3A：材料管线下沉 → domain/practice-judge-deps.ts（buildPracticeJudgeDeps）。
 // 阶段 3 步骤 3.3B：调试台跳转与刷新清草稿两个独立效应 → pages/work/practice-decision-hooks.ts。
+// 阶段 3 步骤 3.3C：右栏判断作答区 → pages/work/PracticeJudgePane.tsx（辅助面板行以插槽传入）。
 // 三组断言：导出不变量（拆前后都须过）、拆分结构（拆后须过）、引用方零改动。
 
 const server = await createServer({
@@ -25,6 +26,7 @@ const inputUrl = new URL("./practice-materials-input.tsx", workUrl);
 const judgeUrl = new URL("./practice-materials-judge.tsx", workUrl);
 const mainUrl = new URL("./PracticeDecision.tsx", workUrl);
 const hooksUrl = new URL("./practice-decision-hooks.ts", workUrl);
+const paneUrl = new URL("./PracticeJudgePane.tsx", workUrl);
 const depsUrl = new URL("../../apps/web/src/domain/practice-judge-deps.ts", import.meta.url);
 
 test("导出不变量：PracticeDecision 仍是主文件唯一导出（拆分前后都必须成立）", () => {
@@ -98,6 +100,26 @@ test("拆分结构（3.3B）：两个独立效应入 practice-decision-hooks、�
   assert.match(main, /from ["']\.\/practice-decision-hooks["']/, "主件应从 ./practice-decision-hooks 导入");
   assert.match(main, /useDebugChatUrl\(settlement\)/, "主件应以 settlement 接线调试跳转 hook");
   assert.match(main, /useClearDraftsOnReload\(inv, practice, update\)/, "主件应以三参接线清草稿 hook");
+});
+
+test("拆分结构（3.3C）：判断作答区入 PracticeJudgePane、主件 <800 且不再含作答 JSX", () => {
+  assert.equal(existsSync(paneUrl), true, "PracticeJudgePane.tsx 必须存在");
+  const pane = readFileSync(paneUrl, "utf8");
+  const paneLines = pane.split("\n").length;
+  assert.ok(paneLines < 400, `PracticeJudgePane.tsx 行数 ${paneLines} 应 <400`);
+  assert.match(pane, /export function PracticeJudgePane[( ]/, "应导出 PracticeJudgePane");
+  assert.ok(pane.includes("pt-desk-judge"), "判断作答区 JSX 应随组件搬走");
+  assert.ok(pane.includes("提交这一节点"), "提交按钮应随组件搬走");
+  assert.ok(pane.includes("待补材料"), "待补结案分支应随组件搬走");
+  assert.ok(pane.includes("{rootAssist}") && pane.includes("{nodeAssist}"), "辅助面板行应以插槽接入");
+  const main = readFileSync(mainUrl, "utf8");
+  const mainLines = main.split("\n").length;
+  assert.ok(mainLines < 800, `主件行数 ${mainLines} 应 <800`);
+  assert.ok(!main.includes("pt-desk-judge"), "主件不应再含判断作答区 JSX");
+  assert.ok(!main.includes("提交这一节点"), "主件不应再含提交按钮 JSX");
+  assert.ok(!main.includes("待补材料"), "主件不应再含待补结案 JSX");
+  assert.match(main, /from ["']\.\/PracticeJudgePane["']/, "主件应从 ./PracticeJudgePane 导入");
+  assert.match(main, /<PracticeJudgePane/, "主件应以 <PracticeJudgePane 接线");
 });
 
 test("引用方零改动：PracticeWorkbench 导入不变", () => {
