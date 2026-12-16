@@ -5,7 +5,8 @@ import { createServer } from "../../apps/web/node_modules/vite/dist/node/index.j
 
 // 等级 4 · 阶段 3 步骤 3.1A：会话案例页展示辅助函数族下沉
 // → pages/cases/session-cases-format.tsx，主件保留 Cases。
-// 三组断言：导出不变量（拆前后都须过）、拆分结构（拆后须过）、引用方零改动。
+// 步骤 3.1B：原始数据速览弹窗 → pages/cases/TraceRawDataModal.tsx。
+// 断言组：导出不变量（拆前后都须过）、拆分结构（拆后须过）、引用方零改动。
 
 const server = await createServer({
   root: new URL("../../apps/web", import.meta.url).pathname.replace(
@@ -21,6 +22,7 @@ await server.close();
 
 const casesUrl = new URL("../../apps/web/src/pages/cases/", import.meta.url);
 const formatUrl = new URL("./session-cases-format.tsx", casesUrl);
+const rawModalUrl = new URL("./TraceRawDataModal.tsx", casesUrl);
 const mainUrl = new URL("./SessionCases.tsx", casesUrl);
 
 // 13 个搬出声明：const 标签表/箭头函数 + function 声明。
@@ -74,4 +76,21 @@ test("引用方零改动：App.tsx 导入不变", () => {
     /import \{ Cases \} from ["']\.\.\/pages\/cases\/SessionCases["']/,
     "App.tsx 导入应保持不变",
   );
+});
+
+test("拆分结构（3.1B）：原始数据速览弹窗入 TraceRawDataModal、主件 <1100 且不再含弹窗 JSX", () => {
+  assert.equal(existsSync(rawModalUrl), true, "TraceRawDataModal.tsx 必须存在");
+  const rawModal = readFileSync(rawModalUrl, "utf8");
+  const rawModalLines = rawModal.split("\n").length;
+  assert.ok(rawModalLines < 400, `TraceRawDataModal.tsx 行数 ${rawModalLines} 应 <400`);
+  assert.match(rawModal, /export function TraceRawDataModal[( ]/, "TraceRawDataModal.tsx 应导出 TraceRawDataModal");
+  assert.match(rawModal, /pt-raw-dialog/, "弹窗正文应随组件搬走");
+  assert.match(rawModal, /下载原始 JSON/, "下载入口应随组件搬走");
+  const main = readFileSync(mainUrl, "utf8");
+  const mainLines = main.split("\n").length;
+  assert.ok(mainLines < 1100, `主件行数 ${mainLines} 应 <1100`);
+  assert.ok(!main.includes("pt-raw-dialog"), "主件不应再含弹窗正文 JSX");
+  assert.ok(!main.includes("原始数据速览"), "主件不应再含弹窗触发器文案");
+  assert.match(main, /from ["']\.\/TraceRawDataModal["']/, "主件应从 ./TraceRawDataModal 导入");
+  assert.match(main, /<TraceRawDataModal trace=\{trace\} \/>/, "主件应以 <TraceRawDataModal trace={trace} /> 接线");
 });
