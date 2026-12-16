@@ -1,0 +1,535 @@
+{
+  "traceId": "cd5c0f884399faff1f8d73bad9b6b95f",
+  "note": "金样采集自重构前真实界面（tmp/tt-golden-capture.mjs）；payload 为落库后记录在载荷键集上的投影（App 浅合并，取值即载荷）。undefined 值键（gateAnswer 等）JSON 序列化时丢弃，复放时两侧同样剥离。",
+  "cases": {
+    "startAutoManual": {
+      "label": "人工路径·开始人工核对自动落库（载荷点1）",
+      "desk": "decision",
+      "inputs": {
+        "inv": {
+          "id": "inv-golden",
+          "traceId": "cd5c0f884399faff1f8d73bad9b6b95f",
+          "contrastIds": [],
+          "createdAt": "2026-01-01T00:00:00.000Z",
+          "updatedAt": "2026-01-01T00:00:00.000Z",
+          "stage": 0,
+          "loop": 1,
+          "phase": 3,
+          "method": "keyword",
+          "keyword": "",
+          "symptom": "输出与预期不符",
+          "expected": "应按预期输出",
+          "issueBrief": "应按预期输出",
+          "gateAnswer": "",
+          "checks": {},
+          "verdicts": {
+            "complete": "",
+            "precise": "",
+            "consistent": ""
+          },
+          "notes": {
+            "complete": "",
+            "precise": "",
+            "consistent": ""
+          },
+          "answers": {},
+          "selectionFault": {},
+          "decisionNotes": {},
+          "pending": "",
+          "candidateLoops": [],
+          "reviewRequired": false,
+          "noIssue": false,
+          "history": [],
+          "practice": {
+            "pane": "inspect",
+            "scope": "all",
+            "stepChecks": {
+              "1": {
+                "expected": "应按预期输出",
+                "verdict": "",
+                "note": "",
+                "missing": ""
+              }
+            },
+            "rootSubmitted": false,
+            "timeline": {
+              "selected": "step:790c2349c7374de7",
+              "scopePath": []
+            }
+          }
+        },
+        "practice": {
+          "pane": "inspect",
+          "scope": "all",
+          "stepChecks": {
+            "1": {
+              "expected": "应按预期输出",
+              "verdict": "",
+              "note": "",
+              "missing": ""
+            }
+          },
+          "rootSubmitted": false,
+          "timeline": {
+            "selected": "step:790c2349c7374de7",
+            "scopePath": []
+          }
+        },
+        "timeline": {
+          "selected": "step:790c2349c7374de7",
+          "scopePath": []
+        },
+        "item": {
+          "key": "step:790c2349c7374de7",
+          "index": 2,
+          "kind": "step",
+          "ids": [
+            "a607e69c5b7e4eae",
+            "790c2349c7374de7",
+            "89ffc510e5134561",
+            "2ea018e14b37a77f",
+            "950ef083bcb558d3"
+          ]
+        },
+        "itemLabel": "步骤 2",
+        "brief": "应按预期输出",
+        "note": "应按预期输出",
+        "chosen": {
+          "id": "790c2349c7374de7"
+        },
+        "mode": "manual",
+        "assistPickKey": "",
+        "assistPickReason": "",
+        "sourceVersion": "5c40113cab8ce64f800a1c1edfab6dd993a2591f3d0bd3d61f8e0fd271087cc9",
+        "sourceFingerprint": "4629b364e50a47f9b0ff0a6220bee89d6206c95ebe9f5d6b961a4b181a1c8de0",
+        "stepCheck": {
+          "expected": "应按预期输出",
+          "verdict": "no",
+          "note": "应按预期输出",
+          "missing": ""
+        }
+      },
+      "payload": {
+        "answers": {},
+        "decisionNotes": {},
+        "selectionFault": {},
+        "verdicts": {
+          "complete": "",
+          "precise": "",
+          "consistent": ""
+        },
+        "notes": {
+          "complete": "",
+          "precise": "",
+          "consistent": ""
+        },
+        "pending": "",
+        "noIssue": false,
+        "history": [
+          "确认步骤 2；原判断：{\"loop\":1,\"verdicts\":{\"complete\":\"\",\"precise\":\"\",\"consistent\":\"\"},\"notes\":{\"complete\":\"\",\"precise\":\"\",\"consistent\":\"\"},\"answers\":{},\"gateAnswer\":\"\",\"decisionNotes\":{}}"
+        ],
+        "stage": 2,
+        "loop": 2,
+        "phase": 3,
+        "location": {
+          "key": "step:790c2349c7374de7",
+          "label": "步骤 2",
+          "entry": "D1"
+        },
+        "modelObservationId": "790c2349c7374de7",
+        "observationId": "790c2349c7374de7",
+        "expected": "应按预期输出",
+        "symptom": "应按预期输出",
+        "issueBrief": "应按预期输出",
+        "mappingConfirmed": true,
+        "reviewRequired": false,
+        "sourceVersion": "5c40113cab8ce64f800a1c1edfab6dd993a2591f3d0bd3d61f8e0fd271087cc9",
+        "sourceFingerprint": "4629b364e50a47f9b0ff0a6220bee89d6206c95ebe9f5d6b961a4b181a1c8de0",
+        "practice": {
+          "pane": "inspect",
+          "scope": "all",
+          "stepChecks": {
+            "1": {
+              "expected": "应按预期输出",
+              "verdict": "",
+              "note": "",
+              "missing": ""
+            },
+            "step:790c2349c7374de7": {
+              "expected": "应按预期输出",
+              "verdict": "no",
+              "note": "应按预期输出",
+              "missing": ""
+            }
+          },
+          "rootSubmitted": false,
+          "timeline": {
+            "selected": "step:790c2349c7374de7",
+            "scopePath": []
+          },
+          "reviewMode": "manual",
+          "drafts": {},
+          "draftNotes": {},
+          "gateNote": "",
+          "selectionFaultDrafts": {}
+        }
+      }
+    },
+    "cardManual": {
+      "label": "人工路径·确认卡确认候选位置（载荷点2）",
+      "desk": "cascade",
+      "inputs": {
+        "inv": {
+          "id": "inv-golden",
+          "traceId": "cd5c0f884399faff1f8d73bad9b6b95f",
+          "contrastIds": [],
+          "createdAt": "2026-01-01T00:00:00.000Z",
+          "updatedAt": "2026-01-01T00:00:00.000Z",
+          "stage": 1,
+          "loop": 1,
+          "phase": 3,
+          "method": "keyword",
+          "keyword": "",
+          "symptom": "",
+          "expected": "",
+          "issueBrief": "",
+          "gateAnswer": "",
+          "checks": {},
+          "verdicts": {
+            "complete": "",
+            "precise": "",
+            "consistent": ""
+          },
+          "notes": {
+            "complete": "",
+            "precise": "",
+            "consistent": ""
+          },
+          "answers": {},
+          "selectionFault": {},
+          "decisionNotes": {},
+          "pending": "",
+          "candidateLoops": [],
+          "reviewRequired": false,
+          "noIssue": false,
+          "history": [],
+          "practice": {
+            "pane": "inspect",
+            "scope": "all",
+            "stepChecks": {
+              "1": {
+                "expected": "",
+                "verdict": "",
+                "note": "",
+                "missing": ""
+              },
+              "step:790c2349c7374de7": {
+                "expected": "输出与预期不符",
+                "verdict": "",
+                "note": "",
+                "missing": ""
+              }
+            },
+            "rootSubmitted": false,
+            "timeline": {
+              "selected": "step:790c2349c7374de7",
+              "scopePath": [],
+              "checking": "step:790c2349c7374de7",
+              "checkingScope": []
+            }
+          },
+          "sourceVersion": "5c40113cab8ce64f800a1c1edfab6dd993a2591f3d0bd3d61f8e0fd271087cc9",
+          "sourceFingerprint": "4629b364e50a47f9b0ff0a6220bee89d6206c95ebe9f5d6b961a4b181a1c8de0"
+        },
+        "practice": {
+          "pane": "inspect",
+          "scope": "all",
+          "stepChecks": {
+            "1": {
+              "expected": "",
+              "verdict": "",
+              "note": "",
+              "missing": ""
+            },
+            "step:790c2349c7374de7": {
+              "expected": "输出与预期不符",
+              "verdict": "",
+              "note": "",
+              "missing": ""
+            }
+          },
+          "rootSubmitted": false,
+          "timeline": {
+            "selected": "step:790c2349c7374de7",
+            "scopePath": [],
+            "checking": "step:790c2349c7374de7",
+            "checkingScope": []
+          }
+        },
+        "timeline": {
+          "selected": "step:790c2349c7374de7",
+          "scopePath": [],
+          "checking": "step:790c2349c7374de7",
+          "checkingScope": []
+        },
+        "item": {
+          "key": "step:790c2349c7374de7",
+          "index": 2,
+          "kind": "step",
+          "ids": [
+            "a607e69c5b7e4eae",
+            "790c2349c7374de7",
+            "89ffc510e5134561",
+            "2ea018e14b37a77f",
+            "950ef083bcb558d3"
+          ]
+        },
+        "itemLabel": "步骤 2",
+        "brief": "输出与预期不符",
+        "note": "",
+        "chosen": {
+          "id": "790c2349c7374de7"
+        },
+        "mode": "llm",
+        "assistPickKey": "",
+        "assistPickReason": "",
+        "sourceVersion": "5c40113cab8ce64f800a1c1edfab6dd993a2591f3d0bd3d61f8e0fd271087cc9",
+        "sourceFingerprint": "4629b364e50a47f9b0ff0a6220bee89d6206c95ebe9f5d6b961a4b181a1c8de0"
+      },
+      "payload": {
+        "answers": {},
+        "decisionNotes": {},
+        "selectionFault": {},
+        "verdicts": {
+          "complete": "",
+          "precise": "",
+          "consistent": ""
+        },
+        "notes": {
+          "complete": "",
+          "precise": "",
+          "consistent": ""
+        },
+        "pending": "",
+        "noIssue": false,
+        "history": [
+          "确认步骤 2；原判断：{\"loop\":1,\"verdicts\":{\"complete\":\"\",\"precise\":\"\",\"consistent\":\"\"},\"notes\":{\"complete\":\"\",\"precise\":\"\",\"consistent\":\"\"},\"answers\":{},\"gateAnswer\":\"\",\"decisionNotes\":{}}"
+        ],
+        "stage": 2,
+        "loop": 2,
+        "phase": 3,
+        "location": {
+          "key": "step:790c2349c7374de7",
+          "label": "步骤 2",
+          "entry": "D1"
+        },
+        "modelObservationId": "790c2349c7374de7",
+        "observationId": "790c2349c7374de7",
+        "expected": "输出与预期不符",
+        "symptom": "输出与预期不符",
+        "issueBrief": "输出与预期不符",
+        "mappingConfirmed": true,
+        "reviewRequired": false,
+        "sourceVersion": "5c40113cab8ce64f800a1c1edfab6dd993a2591f3d0bd3d61f8e0fd271087cc9",
+        "sourceFingerprint": "4629b364e50a47f9b0ff0a6220bee89d6206c95ebe9f5d6b961a4b181a1c8de0",
+        "practice": {
+          "pane": "inspect",
+          "scope": "all",
+          "stepChecks": {
+            "1": {
+              "expected": "",
+              "verdict": "",
+              "note": "",
+              "missing": ""
+            },
+            "step:790c2349c7374de7": {
+              "expected": "输出与预期不符",
+              "verdict": "",
+              "note": "",
+              "missing": ""
+            }
+          },
+          "rootSubmitted": false,
+          "timeline": {
+            "selected": "step:790c2349c7374de7",
+            "scopePath": []
+          },
+          "reviewMode": "llm",
+          "drafts": {},
+          "draftNotes": {},
+          "gateNote": "",
+          "selectionFaultDrafts": {}
+        }
+      }
+    },
+    "autoConfirm": {
+      "label": "辅助路径·带简述自动确认（载荷点2，简述走记录回退）",
+      "desk": "cascade",
+      "inputs": {
+        "inv": {
+          "id": "inv-golden",
+          "traceId": "cd5c0f884399faff1f8d73bad9b6b95f",
+          "contrastIds": [],
+          "createdAt": "2026-01-01T00:00:00.000Z",
+          "updatedAt": "2026-01-01T00:00:00.000Z",
+          "stage": 1,
+          "loop": 1,
+          "phase": 3,
+          "method": "keyword",
+          "keyword": "",
+          "symptom": "",
+          "expected": "输出与预期不符",
+          "issueBrief": "输出与预期不符",
+          "gateAnswer": "",
+          "checks": {},
+          "verdicts": {
+            "complete": "",
+            "precise": "",
+            "consistent": ""
+          },
+          "notes": {
+            "complete": "",
+            "precise": "",
+            "consistent": ""
+          },
+          "answers": {},
+          "selectionFault": {},
+          "decisionNotes": {},
+          "pending": "",
+          "candidateLoops": [],
+          "reviewRequired": false,
+          "noIssue": false,
+          "history": [],
+          "practice": {
+            "pane": "inspect",
+            "scope": "all",
+            "stepChecks": {
+              "1": {
+                "expected": "",
+                "verdict": "",
+                "note": "",
+                "missing": ""
+              }
+            },
+            "rootSubmitted": false,
+            "timeline": {
+              "selected": "step:790c2349c7374de7",
+              "scopePath": [],
+              "checking": "step:790c2349c7374de7",
+              "checkingScope": []
+            }
+          },
+          "sourceVersion": "5c40113cab8ce64f800a1c1edfab6dd993a2591f3d0bd3d61f8e0fd271087cc9",
+          "sourceFingerprint": "4629b364e50a47f9b0ff0a6220bee89d6206c95ebe9f5d6b961a4b181a1c8de0"
+        },
+        "practice": {
+          "pane": "inspect",
+          "scope": "all",
+          "stepChecks": {
+            "1": {
+              "expected": "",
+              "verdict": "",
+              "note": "",
+              "missing": ""
+            }
+          },
+          "rootSubmitted": false,
+          "timeline": {
+            "selected": "step:790c2349c7374de7",
+            "scopePath": [],
+            "checking": "step:790c2349c7374de7",
+            "checkingScope": []
+          }
+        },
+        "timeline": {
+          "selected": "step:790c2349c7374de7",
+          "scopePath": [],
+          "checking": "step:790c2349c7374de7",
+          "checkingScope": []
+        },
+        "item": {
+          "key": "step:790c2349c7374de7",
+          "index": 2,
+          "kind": "step",
+          "ids": [
+            "a607e69c5b7e4eae",
+            "790c2349c7374de7",
+            "89ffc510e5134561",
+            "2ea018e14b37a77f",
+            "950ef083bcb558d3"
+          ]
+        },
+        "itemLabel": "步骤 2",
+        "brief": "输出与预期不符",
+        "note": "",
+        "chosen": {
+          "id": "790c2349c7374de7"
+        },
+        "mode": "llm",
+        "assistPickKey": "",
+        "assistPickReason": "",
+        "sourceVersion": "5c40113cab8ce64f800a1c1edfab6dd993a2591f3d0bd3d61f8e0fd271087cc9",
+        "sourceFingerprint": "4629b364e50a47f9b0ff0a6220bee89d6206c95ebe9f5d6b961a4b181a1c8de0"
+      },
+      "payload": {
+        "answers": {},
+        "decisionNotes": {},
+        "selectionFault": {},
+        "verdicts": {
+          "complete": "",
+          "precise": "",
+          "consistent": ""
+        },
+        "notes": {
+          "complete": "",
+          "precise": "",
+          "consistent": ""
+        },
+        "pending": "",
+        "noIssue": false,
+        "history": [
+          "确认步骤 2；原判断：{\"loop\":1,\"verdicts\":{\"complete\":\"\",\"precise\":\"\",\"consistent\":\"\"},\"notes\":{\"complete\":\"\",\"precise\":\"\",\"consistent\":\"\"},\"answers\":{},\"gateAnswer\":\"\",\"decisionNotes\":{}}"
+        ],
+        "stage": 2,
+        "loop": 2,
+        "phase": 3,
+        "location": {
+          "key": "step:790c2349c7374de7",
+          "label": "步骤 2",
+          "entry": "D1"
+        },
+        "modelObservationId": "790c2349c7374de7",
+        "observationId": "790c2349c7374de7",
+        "expected": "输出与预期不符",
+        "symptom": "输出与预期不符",
+        "issueBrief": "输出与预期不符",
+        "mappingConfirmed": true,
+        "reviewRequired": false,
+        "sourceVersion": "5c40113cab8ce64f800a1c1edfab6dd993a2591f3d0bd3d61f8e0fd271087cc9",
+        "sourceFingerprint": "4629b364e50a47f9b0ff0a6220bee89d6206c95ebe9f5d6b961a4b181a1c8de0",
+        "practice": {
+          "pane": "inspect",
+          "scope": "all",
+          "stepChecks": {
+            "1": {
+              "expected": "",
+              "verdict": "",
+              "note": "",
+              "missing": ""
+            }
+          },
+          "rootSubmitted": false,
+          "timeline": {
+            "selected": "step:790c2349c7374de7",
+            "scopePath": []
+          },
+          "reviewMode": "llm",
+          "drafts": {},
+          "draftNotes": {},
+          "gateNote": "",
+          "selectionFaultDrafts": {}
+        }
+      }
+    }
+  }
+}

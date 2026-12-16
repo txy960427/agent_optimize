@@ -46,6 +46,7 @@ import {
 import type { Reference } from "./RecordReader";
 import { DataSourceSwitch } from "../../app/DataSourceSwitch";
 import { TraceAssistLocate } from "./TraceAssistLocate";
+import { buildConfirmPayload } from "./trace-confirm-payload";
 import "../../styles/trace-timeline.css";
 
 type Props = {
@@ -271,52 +272,24 @@ export function TraceTimeline({
         sessionId: trace.sessionId || "",
         issue: readyBrief,
       });
-      const entry = autoChosen ? "D1" : "H4";
-      const stepNote =
-        normalizeLocateIssue(nextCheck.note) ||
-        (assistPickKey === key ? normalizeLocateIssue(assistPickReason) : "") ||
-        readyBrief;
-      update({
-        ...resetDecisions(inv, "确认" + label(item)),
-        stage: entry === "H4" ? 3 : 2,
-        loop: item.index || 1,
-        phase:
-          item.kind === "boundary" ? (item.key === "input" ? 1 : 6) : 3,
-        location: { key: item.key, label: label(item), entry },
-        modelObservationId: autoChosen?.id,
-        observationId: autoChosen?.id ?? item.ids[0],
-        expected: readyBrief,
-        symptom: stepNote,
-        issueBrief: readyBrief,
-        mappingConfirmed: true,
-        reviewRequired: false,
-        sourceVersion: trace.source.version,
-        sourceFingerprint: trace.source.fingerprint,
-        gateAnswer: undefined,
-        selectionFault: {},
-        practice: {
-          ...practice,
-          reviewMode: mode,
-          stepChecks: {
-            ...practice.stepChecks,
-            [key]: nextCheck,
-          },
-          timeline: {
-            ...timeline,
-            selected: key,
-            checking: undefined,
-            checkingScope: undefined,
-          },
-          rootSubmitted: entry === "H4",
-          drafts: {},
-          draftNotes: {},
-          criteriaDraft: undefined,
-          criteriaNotes: undefined,
-          gateDraft: undefined,
-          gateNote: "",
-          selectionFaultDrafts: {},
-        },
-      });
+      update(
+        buildConfirmPayload({
+          inv,
+          practice,
+          timeline,
+          item,
+          itemLabel: label(item),
+          brief: readyBrief,
+          note: nextCheck.note,
+          chosen: autoChosen,
+          mode,
+          assistPickKey,
+          assistPickReason,
+          sourceVersion: trace.source.version,
+          sourceFingerprint: trace.source.fingerprint,
+          stepCheck: nextCheck,
+        }),
+      );
       return;
     }
     nav(
@@ -581,54 +554,23 @@ export function TraceTimeline({
       sessionId: trace.sessionId || "",
       issue: brief,
     });
-    const entry = chosen ? "D1" : "H4";
-    const stepNote =
-      normalizeLocateIssue(check.note) ||
-      (assistPickKey === checkingItem.key
-        ? normalizeLocateIssue(assistPickReason)
-        : "") ||
-      brief;
-    update({
-      ...resetDecisions(inv, "确认" + label(checkingItem)),
-      stage: entry === "H4" ? 3 : 2,
-      loop: checkingItem.index || 1,
-      phase:
-        checkingItem.kind === "boundary"
-          ? checkingItem.key === "input"
-            ? 1
-            : 6
-          : 3,
-      location: { key: checkingItem.key, label: label(checkingItem), entry },
-      modelObservationId: chosen?.id,
-      observationId: chosen?.id ?? checkingItem.ids[0],
-      expected: brief,
-      symptom: stepNote,
-      issueBrief: brief,
-      mappingConfirmed: true,
-      reviewRequired: false,
-      sourceVersion: trace.source.version,
-      sourceFingerprint: trace.source.fingerprint,
-      gateAnswer: undefined,
-      selectionFault: {},
-      practice: {
-        ...practice,
-        reviewMode: practice.reviewMode ?? "llm",
-        timeline: {
-          ...timeline,
-          selected: checkingItem.key,
-          checking: undefined,
-          checkingScope: undefined,
-        },
-        rootSubmitted: entry === "H4",
-        drafts: {},
-        draftNotes: {},
-        criteriaDraft: undefined,
-        criteriaNotes: undefined,
-        gateDraft: undefined,
-        gateNote: "",
-        selectionFaultDrafts: {},
-      },
-    });
+    update(
+      buildConfirmPayload({
+        inv,
+        practice,
+        timeline,
+        item: checkingItem,
+        itemLabel: label(checkingItem),
+        brief,
+        note: check.note,
+        chosen,
+        mode: practice.reviewMode ?? "llm",
+        assistPickKey,
+        assistPickReason,
+        sourceVersion: trace.source.version,
+        sourceFingerprint: trace.source.fingerprint,
+      }),
+    );
   }
   function resetSource() {
     update({
