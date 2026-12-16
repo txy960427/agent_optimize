@@ -125,6 +125,7 @@ const routeNodes: Record<string, string> = {
   "judge-tool-runtime": "H4E",
   "judge-environment": "E1",
   "judge-decision": "D2",
+  "judge-harness-space": "D2S",
 };
 export async function assistRequestFetch(url: string, options: RequestInit) {
   await ensureAssistRuntime();
