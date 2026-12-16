@@ -10,11 +10,6 @@ export const TRACE_COUNTS = [
   { id: "1", label: "1 条" },
   { id: "1+", label: "1 条以上" },
 ];
-/** 排查页 Session ID 双击可选的示例会话（演示/联调用）。 */
-export const DEMO_SESSION_IDS = [
-  "1ed9da86-438e-42a3-b1fd-be41d9efff6e",
-  "f4344da8-b0c3-4bd3-81b4-0d6443a0e010",
-];
 // 时间预设：默认最近3天（锚定最新有数据的一天）；自定义走 from/to 日期。
 export const TIME_PRESETS = [
   { id: "3", label: "最近3天" },
