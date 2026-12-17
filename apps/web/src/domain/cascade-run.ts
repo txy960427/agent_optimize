@@ -425,7 +425,7 @@ export function applyCascadeVerdict(
         !threads.some((item) => item.id === `${input.threadId}-cont`)
       ) {
         const yesTarget = nextQuestion(decisionTarget(input.nodeId, "yes"));
-        // 下一问若无专用 LLM（如 H4/E1），继续扫只会 stub「是」落到架构等，噪声大，跳过
+        // 下一问须有专用 LLM 才开次要线程；无辅助的节点 stub「是」只会落对象，噪声大（当前九题全有辅助）
         if (yesTarget && NODES_WITH_LLM_ASSIST.has(yesTarget)) {
           threads.push({
             id: `${input.threadId}-cont`,
