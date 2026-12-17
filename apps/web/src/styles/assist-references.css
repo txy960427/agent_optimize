@@ -58,6 +58,13 @@
   width: 30%;
   color: #5a6e8b;
 }
+.citation-ref-source .text-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+  font-size: 11px;
+}
 .citation-ref-excerpt {
   color: #1f2a3d;
 }

@@ -3,7 +3,7 @@
 // （判断客户端、材料、落库形状、判定行、核对清单、文案）全部从规格表读——
 // 「改结构不改行为」。规格见 assist-judge-specs.ts。
 import { useAssistPreviewContext, useAssistRuntime } from "../../api/assistSettings";
-import { type CitationContext } from "@agent-optimize/shared/assist-sources.mjs";
+import { canApplyCitations, type CitationContext } from "@agent-optimize/shared/assist-sources.mjs";
 import { AssistReferences } from "../../components/AssistReferences";
 import { AssistChecksList } from "../../components/AssistChecksList";
 import { useAssistRequestScope } from "../../components/useAssistRequestScope";
@@ -192,7 +192,7 @@ export function AssistJudgePanel({
     const saved = persistence.hydrate.value;
     if (!saved.applied || saved.askUser) return;
     const result = saved.result as AssistJudgeResult;
-    if (!result || result.askUser) return;
+    if (!result || result.askUser || !canApplyCitations(saved.citation)) return;
     const token = `${persistence.stepKey}:${saved.savedAt}`;
     if (restoredApplyRef.current === token) return;
     restoredApplyRef.current = token;
@@ -200,7 +200,7 @@ export function AssistJudgePanel({
   }, [persistence.hydrate, persistence.stepKey, spec, onApplyDraft, onApplyGate, onApplySecondary]);
 
   function applyResult(result: AssistJudgeResult, context?: CitationContext, manual = false) {
-    if (result.askUser) return;
+    if (result.askUser || (!manual && !canApplyCitations(context))) return;
     const form = spec.applyToForm(result);
     const emitted = emitApply(form);
     if (spec.applyKind === "secondary") {
@@ -286,7 +286,9 @@ export function AssistJudgePanel({
         citation: response.citationContext,
         prompt: response.prompt,
         raw: response.raw || "",
-        applied: true,
+        // 引用未核实（needs_review/pending）时不自动采纳：存档如实记未采纳，
+        // 人工核对后采用时再经 applyResult(manual) 落 applied:true。
+        applied: canApplyCitations(response.citationContext),
       });
       applyResult(response.result, response.citationContext);
     } catch (reason) {
@@ -459,6 +461,11 @@ export function AssistJudgePanel({
               </p>
             )
           ) : null}
+          {assist && !assist.askUser && !applied && (
+            <Button type="button" variant="secondary" onClick={() => applyResult(assist, citation, true)}>
+              人工核对后采用
+            </Button>
+          )}
           {spec.hasChecks ? <AssistChecksList checks={assist?.checks} /> : null}
         </section>
       )}

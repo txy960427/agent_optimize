@@ -1,3 +1,4 @@
+import { ArrowDownToLine } from "lucide-react";
 import type { CitationContext, SourceEntry } from "@agent-optimize/shared/assist-sources.mjs";
 
 const CITATION_MATCH_LABEL: Record<string, string> = {
@@ -33,6 +34,8 @@ export function CitationEvidenceItems({
   showIndex = false,
   emptyReady = "未提供可定位的引用。",
   emptyPending = "当前材料不足，未要求辅助AI编造引用。",
+  onLocate,
+  canLocate,
 }: {
   context?: CitationContext | null;
   candidateIndex?: number;
@@ -90,7 +93,19 @@ export function CitationEvidenceItems({
                     {CITATION_MATCH_LABEL[status] || "待核实"}
                   </span>
                 </td>
-                <td className="citation-ref-source">{source?.title || "未知材料"}</td>
+                <td className="citation-ref-source">
+                  {source?.title || "未知材料"}
+                  {onLocate && source?.origin.path && (!canLocate || canLocate(source)) ? (
+                    <button
+                      type="button"
+                      className="text-button"
+                      onClick={() => onLocate(source)}
+                    >
+                      <ArrowDownToLine size={14} aria-hidden="true" />
+                      定位原材料
+                    </button>
+                  ) : null}
+                </td>
               </tr>
             );
           })}
