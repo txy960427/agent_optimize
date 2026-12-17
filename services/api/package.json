@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "start": "node main.mjs",
-    "test": "node --test ../../scripts/data/api-http.test.mjs ../../scripts/data/plugin.test.mjs ../../scripts/data/config.test.mjs"
+    "test": "node --test ../../tests/data/api-http.test.mjs ../../tests/data/plugin.test.mjs ../../tests/data/config.test.mjs"
   },
   "dependencies": {
     "@agent-optimize/shared": "file:../../packages/shared"

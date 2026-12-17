@@ -1,6 +1,6 @@
 // 时间线页确认落库载荷：开始核对自动路径与确认卡确认两条路共用的构造纯函数。
 // 自 TraceTimeline.tsx 两处重复载荷收敛（等级 4 · 阶段 3 步骤 3.2A）；
-// 行为以 scripts/data/trace-confirm-payload-golden.json 金样钉死（三条路逐字段复放）。
+// 行为以 tests/data/trace-confirm-payload-golden.json 金样钉死（三条路逐字段复放）。
 // 位置项与选中模型只取载荷用到的字段（TraceConfirmItem / { id }），便于金样直接复放。
 import type {
   Investigation,

@@ -26,6 +26,8 @@ data/*
 /web/
 # 本地草稿、备份和设计工具产物（勿入库）
 tmp/
+# 调研工作区（探针、日志、提取产物，收尾删除）
+_analysis/
 backups/
 .impeccable/
 __pycache__/

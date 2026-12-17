@@ -44,7 +44,7 @@ function walk(absDir) {
     }
   }
 }
-for (const dir of ["apps/web/src", "services", "packages", "scripts"]) {
+for (const dir of ["apps/web/src", "services", "packages", "scripts", "tests"]) {
   walk(join(ROOT, dir));
 }
 // vite 配置会 import services/api 的插件，也算引用方
@@ -95,8 +95,8 @@ for (const t of targets) {
       if (f.path === t.path) continue;
       if (f.ids.has(name)) refs.push(f.path);
     }
-    const prodRefs = refs.filter((p) => !p.startsWith("scripts/"));
-    const testRefs = refs.filter((p) => p.startsWith("scripts/"));
+    const prodRefs = refs.filter((p) => !p.startsWith("scripts/") && !p.startsWith("tests/"));
+    const testRefs = refs.filter((p) => p.startsWith("scripts/") || p.startsWith("tests/"));
     rows.push({ file: t.path, name, prodRefs, testRefs, internal: internalIds.has(name) });
   }
 }
@@ -157,7 +157,7 @@ const roots = [
   "apps/web/src/main.tsx",
   "apps/web/vite.config.ts",
   "services/api/main.mjs", // 服务端进程入口：node 直接运行，不被任何文件 import
-  ...[...edges.keys()].filter((p) => p.startsWith("scripts/")),
+  ...[...edges.keys()].filter((p) => p.startsWith("scripts/") || p.startsWith("tests/")),
 ];
 const reachable = new Set();
 const queue = [...roots];
@@ -168,7 +168,7 @@ while (queue.length) {
   for (const n of edges.get(p) ?? []) if (!reachable.has(n)) queue.push(n);
 }
 const unreachable = [...edges.keys()].filter(
-  (p) => !reachable.has(p) && !p.startsWith("scripts/"),
+  (p) => !reachable.has(p) && !p.startsWith("scripts/") && !p.startsWith("tests/"),
 );
 
 // ---------- 输出 ----------

@@ -164,28 +164,45 @@ try {
       React = rm.default ?? rm;
     const cm = await import(clientUrl),
       createRoot = cm.createRoot ?? cm.default.createRoot;
-    const { GateAssist } = await import("/src/pages/work/GateAssist.tsx");
+    const { AssistJudgePanel } = await import(
+      "/src/pages/work/AssistJudgePanel.tsx"
+    );
+    const { assistJudgeSpecs } = await import(
+      "/src/pages/work/assist-judge-specs.ts"
+    );
     const host = document.createElement("div");
     host.id = "settings-panel-test";
     document.body.prepend(host);
     createRoot(host).render(
-      React.createElement(GateAssist, {
+      React.createElement(AssistJudgePanel, {
+        spec: assistJudgeSpecs.D1,
         enabled: true,
         issueBrief: "保存配置",
         traceId: "test-cache-trace",
         sessionId: "test-session",
+        stepLabel: "测试步骤",
         stepKey: "test-cache-step",
         stepIndex: 1,
-        breakdown: {
-          task: { text: "测试请求", empty: false },
-          rules: [],
-          tools: [],
-          earlierTurns: [],
-          priorSteps: [],
+        deps: {
+          inputBreakdown: {
+            task: { text: "测试请求", empty: false },
+            rules: [],
+            tools: [],
+            earlierTurns: [],
+            priorSteps: [],
+          },
+          stepOutput: { text: "已保存", empty: false, decisions: [] },
+          stepResults: [],
+          historyBreakdown: {},
+          historyActionBreakdown: {},
+          skillSelectionBreakdown: {},
+          decisionBreakdown: {},
+          executionBreakdown: {},
+          toolRuntimeBreakdown: {},
+          environmentRecords: [],
+          assemblyStructure: {},
         },
-        stepOutput: { text: "已保存", empty: false, decisions: [] },
-        stepResults: [],
-        onApply: () => {},
+        onApplyGate: () => {},
       }),
     );
   });

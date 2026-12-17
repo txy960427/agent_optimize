@@ -6,7 +6,7 @@ import {
   decisionTarget,
   deriveDecision,
   objectById,
-} from "../src/domain/data.ts";
+} from "../../apps/web/src/domain/data.ts";
 
 const expectedQuestions = [
   "D1",

@@ -1,5 +1,5 @@
 // 真实内网 Langfuse 验收：只读。需要仓库根 .env 凭据；不写入平台任何数据。
-// 用法：node scripts/data/langfuse-live-check.mjs [--http]（--http 额外检查运行中的 dev/preview 接口）
+// 用法：node tests/data/langfuse-live-check.mjs [--http]（--http 额外检查运行中的 dev/preview 接口）
 import assert from 'node:assert/strict';
 import { loadConfig } from '../../services/api/config.mjs';
 import { createLangfuseClient } from '../../services/api/langfuse-client.mjs';

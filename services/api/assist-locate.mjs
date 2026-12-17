@@ -93,7 +93,7 @@ function promptSnapshot(prompt,config,materials) {
 // 十步：配置覆盖判断标准 → 配置守卫 → 问题规范化与入参守卫（顺序按节点） → 材料摘要 →
 // 来源捆绑 → 提示词构建 → 绑定+快照 → 调用+mock 分支 → 解析 → 引用+返回。
 // 每节点差异收敛为一张规格（nodeId/守卫/材料摘要/构建/mock/解析/返回字段序）；
-// 行为基线由 scripts/data/assist-locate-entry-parity.test.mjs 与提示词快照
+// 行为基线由 tests/data/assist-locate-entry-parity.test.mjs 与提示词快照
 // （measure-node-inputs --dump，12 节点 2627 条）钉死——改骨架不改行为。
 const JUDGE_DISABLED_ERROR = 'LLM辅助判断尚未配置。请在仓库根 .env 设置 ASSIST_LLM_MODE=mock，或配置 ASSIST_LLM_BASE_URL / ASSIST_LLM_API_KEY / ASSIST_LLM_MODEL。';
 const LOCATE_DISABLED_ERROR = 'LLM辅助定位尚未配置。请在仓库根 .env 设置 ASSIST_LLM_MODE=mock，或配置 ASSIST_LLM_BASE_URL / ASSIST_LLM_API_KEY / ASSIST_LLM_MODEL。';

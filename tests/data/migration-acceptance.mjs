@@ -1,6 +1,6 @@
 /**
  * 生产迁移验收打点：步骤 0–9 中可用脚本复现的项。
- * 运行：node scripts/data/migration-acceptance.mjs
+ * 运行：node tests/data/migration-acceptance.mjs
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';

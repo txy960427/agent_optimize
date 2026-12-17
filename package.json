@@ -7,7 +7,7 @@
     "dev:split": "node scripts/dev-split.mjs",
     "start:api": "node services/api/main.mjs",
     "build": "npm run build --prefix apps/web",
-    "test:unit": "npm run test:unit --prefix apps/web ../../scripts/data/decision-desk-split.test.mjs ../../scripts/data/cascade-desk-split.test.mjs ../../scripts/data/assist-locate-mocks-split.test.mjs ../../scripts/data/session-cases-split.test.mjs ../../scripts/data/assist-preview-route.test.mjs ../../scripts/data/assist-settings-page-count.test.mjs ../../scripts/data/assist-panel-status.test.mjs",
+    "test:unit": "npm run test:unit --prefix apps/web ../../tests/data/decision-desk-split.test.mjs ../../tests/data/cascade-desk-split.test.mjs ../../tests/data/assist-locate-mocks-split.test.mjs ../../tests/data/session-cases-split.test.mjs ../../tests/data/assist-preview-route.test.mjs ../../tests/data/assist-settings-page-count.test.mjs ../../tests/data/assist-panel-status.test.mjs ../../tests/structure/spec-structure.test.mjs",
     "test:assist:config": "npm run test:assist:config --prefix apps/web"
   }
 }
