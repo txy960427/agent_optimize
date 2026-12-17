@@ -18,13 +18,18 @@ agent_optimize/
 ├── apps/agent-lab         Agent Lab（不进默认生产镜像）
 ├── packages/shared        前后端共用包 @agent-optimize/shared
 ├── services/api           独立 API（原 server/）
+├── tests/                 测试（data 单测 / pages 浏览器检查 / structure 结构 / practice 决策图）
+├── specs/                 模块规格、开发规范与变更记录
 ├── deploy/                Nginx / Compose / 部署说明
 ├── data/                  导出 JSON（不进入 Git）
-├── docs/ / scripts/       文档与检查脚本
+├── docs/                  产品文档
+├── scripts/               开发辅助工具
 └── package.json           根启动命令映射
 ```
 
-`docs/`、材料目录不参与运行，可以不拷贝。
+`docs/`、`specs/`、材料目录不参与运行，可以不拷贝。
+
+开发前必读 [specs/AI_DEV_SPEC.md](specs/AI_DEV_SPEC.md)（AI 开发规范）与 [AGENTS.md](AGENTS.md)（Agent 行为规范）；四个模块的规格在 `specs/` 下，分工导读见 [specs/docs/module-overview.md](specs/docs/module-overview.md)，变更历史在 `specs/changes/`。
 
 ## 环境
 
@@ -181,4 +186,4 @@ Invoke-RestMethod http://127.0.0.1:4173/api/local-data/manifest
 
 ## 开发检查
 
-在 `apps/web` 目录运行 `npm run test:unit` 与 `npm run build`。启动本地服务后，`npm run test:home`检查当前唯一首页、章节卡片及旧地址兼容，`npm run test:guide`检查总纲地图和决策路线，`npm run test:playback`检查点击与播放生命周期，`npm run test:reading`检查阅读与目录定位，`npm run test:e2e`检查真实导出工作台（脚本自动切到本地导出夹具，无需改 `.env`）。`npm run test:live` 对真实内网 Langfuse 做只读验收（需要 `.env` 凭据）；服务运行时用 `npm run test:live:http` 额外检查 HTTP 层。页面检查使用独立无头Edge，不读取已有浏览器标签或桌面。
+在 `apps/web` 目录运行 `npm run test:unit` 与 `npm run build`（仓库根 `npm run test:unit` 等价，纯委托 apps/web，两处清单一致）。启动本地服务后，`npm run test:home`检查当前唯一首页、章节卡片及旧地址兼容，`npm run test:guide`检查总纲地图和决策路线，`npm run test:playback`检查点击与播放生命周期，`npm run test:reading`检查阅读与目录定位，`npm run test:e2e`检查真实导出工作台（脚本自动切到本地导出夹具，无需改 `.env`）。`npm run test:live` 对真实内网 Langfuse 做只读验收（需要 `.env` 凭据）；服务运行时用 `npm run test:live:http` 额外检查 HTTP 层。页面检查使用独立无头Edge，不读取已有浏览器标签或桌面。
