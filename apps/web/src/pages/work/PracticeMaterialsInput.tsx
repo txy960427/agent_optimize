@@ -17,7 +17,7 @@ import {
   type DeskInputBreakdown,
   type DeskStepOutput,
 } from "../../domain/decision-desk";
-import { EntryBody, EnvironmentMaterials, ExecutionMaterials, executionStatusLabel, JsonBlock } from "./practice-materials-judge";
+import { EntryBody, EnvironmentMaterials, ExecutionMaterials, executionStatusLabel, JsonBlock } from "./PracticeMaterialsJudge";
 
 /** Tab 短名；完整名见 inputMaterialParts / assemblyMaterialParts。 */
 const inputTabLabels: Record<string, string> = {

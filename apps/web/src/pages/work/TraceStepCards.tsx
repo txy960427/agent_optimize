@@ -12,7 +12,7 @@ import {
 } from '@agent-optimize/shared/step-reading.mjs';
 import { contentText } from "../../api/realData";
 import { Modal } from "../../components/ui";
-import { Payload, TraceValue, executionValue } from "./trace-step-values";
+import { Payload, TraceValue, executionValue } from "./TraceStepValues";
 
 export type Card = {
   key: string;

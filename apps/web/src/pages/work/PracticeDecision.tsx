@@ -38,8 +38,8 @@ import { contentText, type RealTrace } from "../../api/realData";
 import { Button, Modal } from "../../components/ui";
 import { DecisionDiagram } from "../learn/DecisionExplorer";
 import { type Reference } from "./RecordReader";
-import { ContrastStrip, DecisionMaterials, EnvironmentMaterials, ExecutionMaterials, SelectionMaterials } from "./practice-materials-judge";
-import { HistoryActionMaterials, HistoryMaterials, HistoryRetrievalAside, InputMaterials, ToolRuntimeMaterials } from "./practice-materials-input";
+import { ContrastStrip, DecisionMaterials, EnvironmentMaterials, ExecutionMaterials, SelectionMaterials } from "./PracticeMaterialsJudge";
+import { HistoryActionMaterials, HistoryMaterials, HistoryRetrievalAside, InputMaterials, ToolRuntimeMaterials } from "./PracticeMaterialsInput";
 
 const labels: Record<string, string> = {
   yes: "是",

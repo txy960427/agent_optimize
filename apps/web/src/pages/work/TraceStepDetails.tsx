@@ -9,7 +9,7 @@ import {
   systemPromptText,
   toolCatalog,
 } from '@agent-optimize/shared/step-reading.mjs';
-import { Payload, ScopeLink, TraceValue, preview } from "./trace-step-values";
+import { Payload, ScopeLink, TraceValue, preview } from "./TraceStepValues";
 import {
   Card,
   CallList,
@@ -17,11 +17,11 @@ import {
   ToolCatalog,
   cardsFor,
   returnState,
-} from "./trace-step-cards";
-import { HistoryList, PreviousHandoff, historyRounds, previousOf } from "./trace-step-history";
+} from "./TraceStepCards";
+import { HistoryList, PreviousHandoff, historyRounds, previousOf } from "./TraceStepHistory";
 
-export { TraceValue, ScopeLink } from "./trace-step-values";
-export { StatusBadge, stepProblems } from "./trace-step-cards";
+export { TraceValue, ScopeLink } from "./TraceStepValues";
+export { StatusBadge, stepProblems } from "./TraceStepCards";
 
 const phaseTabs = [
   ["seen", "这一步看到的"],

@@ -90,8 +90,8 @@ test("拆分结构：4 模块 + 门面，模块全部 <800、门面 <120 且只�
 test("引用方零改动：6 个应用消费方导入路径不变", () => {
   for (const path of [
     "../../apps/web/src/pages/work/PracticeDecision.tsx",
-    "../../apps/web/src/pages/work/practice-materials-judge.tsx",
-    "../../apps/web/src/pages/work/practice-materials-input.tsx",
+    "../../apps/web/src/pages/work/PracticeMaterialsJudge.tsx",
+    "../../apps/web/src/pages/work/PracticeMaterialsInput.tsx",
     "../../apps/web/src/pages/work/LlmCascadeDesk.tsx",
     "../../apps/web/src/pages/work/SettleRecordModal.tsx",
     "../../apps/web/src/pages/work/assist-judge-specs.ts",

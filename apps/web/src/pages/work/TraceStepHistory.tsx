@@ -3,7 +3,7 @@ import type { WorkspacePosition } from '@agent-optimize/shared/trace-workspace.m
 import { actualOutputText } from '@agent-optimize/shared/trace-workspace.mjs';
 import { isBlankPayload } from '@agent-optimize/shared/step-reading.mjs';
 import { Modal } from "../../components/ui";
-import { TraceValue, executionValue, preview } from "./trace-step-values";
+import { TraceValue, executionValue, preview } from "./TraceStepValues";
 
 type HistoryEntry = { label: string; name: string; stepLabel: string; text: string };
 

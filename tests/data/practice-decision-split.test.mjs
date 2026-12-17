@@ -22,8 +22,8 @@ const mod = await server.ssrLoadModule("/src/pages/work/PracticeDecision");
 await server.close();
 
 const workUrl = new URL("../../apps/web/src/pages/work/", import.meta.url);
-const inputUrl = new URL("./practice-materials-input.tsx", workUrl);
-const judgeUrl = new URL("./practice-materials-judge.tsx", workUrl);
+const inputUrl = new URL("./PracticeMaterialsInput.tsx", workUrl);
+const judgeUrl = new URL("./PracticeMaterialsJudge.tsx", workUrl);
 const mainUrl = new URL("./PracticeDecision.tsx", workUrl);
 const hooksUrl = new URL("./practice-decision-hooks.ts", workUrl);
 const paneUrl = new URL("./PracticeJudgePane.tsx", workUrl);
@@ -35,8 +35,8 @@ test("导出不变量：PracticeDecision 仍是主文件唯一导出（拆分前
 
 test("拆分结构：材料组件按侧别分两件（新件 <800、主件 <1200 待后续再降），主件不再含材料组件定义", () => {
   for (const [url, name, limit] of [
-    [inputUrl, "practice-materials-input.tsx", 800],
-    [judgeUrl, "practice-materials-judge.tsx", 800],
+    [inputUrl, "PracticeMaterialsInput.tsx", 800],
+    [judgeUrl, "PracticeMaterialsJudge.tsx", 800],
     [mainUrl, "PracticeDecision.tsx", 1200],
   ]) {
     assert.equal(existsSync(url), true, `${name} 必须存在`);
@@ -45,13 +45,13 @@ test("拆分结构：材料组件按侧别分两件（新件 <800、主件 <1200
   }
   const inputText = readFileSync(inputUrl, "utf8");
   for (const decl of ["HistoryActionMaterials", "HistoryRetrievalAside", "ToolRuntimeMaterials", "HistoryMaterials", "InputMaterials"]) {
-    assert.match(inputText, new RegExp(`export function ${decl}[( ]`), `practice-materials-input.tsx 应导出 ${decl}`);
+    assert.match(inputText, new RegExp(`export function ${decl}[( ]`), `PracticeMaterialsInput.tsx 应导出 ${decl}`);
   }
   const judgeText = readFileSync(judgeUrl, "utf8");
   for (const decl of ["ContrastStrip", "JsonBlock", "EntryBody", "SelectionMaterials", "EnvironmentMaterials", "ExecutionMaterials", "DecisionMaterials"]) {
-    assert.match(judgeText, new RegExp(`export function ${decl}[( ]`), `practice-materials-judge.tsx 应导出 ${decl}`);
+    assert.match(judgeText, new RegExp(`export function ${decl}[( ]`), `PracticeMaterialsJudge.tsx 应导出 ${decl}`);
   }
-  assert.match(judgeText, /export const executionStatusLabel[ :]/, "practice-materials-judge.tsx 应导出 executionStatusLabel（const 状态表）");
+  assert.match(judgeText, /export const executionStatusLabel[ :]/, "PracticeMaterialsJudge.tsx 应导出 executionStatusLabel（const 状态表）");
   const mainText = readFileSync(mainUrl, "utf8");
   assert.match(mainText, /export function PracticeDecision[( ]/, "主件应保留 PracticeDecision");
   for (const decl of ["InputMaterials", "HistoryMaterials", "DecisionMaterials", "ExecutionMaterials", "SelectionMaterials", "EnvironmentMaterials", "ToolRuntimeMaterials", "HistoryActionMaterials", "HistoryRetrievalAside"]) {
@@ -60,8 +60,8 @@ test("拆分结构：材料组件按侧别分两件（新件 <800、主件 <1200
       `主件不应再定义材料组件 ${decl}`,
     );
   }
-  assert.match(mainText, /from ["']\.\/practice-materials-input["']/, "主件应从输入侧文件导入");
-  assert.match(mainText, /from ["']\.\/practice-materials-judge["']/, "主件应从判断侧文件导入");
+  assert.match(mainText, /from ["']\.\/PracticeMaterialsInput["']/, "主件应从输入侧文件导入");
+  assert.match(mainText, /from ["']\.\/PracticeMaterialsJudge["']/, "主件应从判断侧文件导入");
 });
 
 test("拆分结构（3.3A）：材料管线下沉 practice-judge-deps、主件 <1000 且不再内联管线", () => {
