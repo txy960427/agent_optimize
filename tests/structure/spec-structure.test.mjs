@@ -104,3 +104,26 @@ test('layout-audit 的 --verify 断言已拆入正式测试', () => {
   const pkg = JSON.parse(read('apps/web/package.json'));
   assert.match(pkg.scripts['test:unit'], /layout-verify\.test\.mjs/, 'layout-verify.test.mjs 必须注册进 test:unit');
 });
+
+test('根 test:unit 纯委托 apps/web，全部测试文件并入 apps/web 清单', () => {
+  const rootPkg = JSON.parse(read('package.json'));
+  assert.equal(
+    rootPkg.scripts['test:unit'],
+    'npm run test:unit --prefix apps/web',
+    '根 test:unit 必须纯委托 apps/web，不得追加参数拼清单',
+  );
+  const unit = JSON.parse(read('apps/web/package.json')).scripts['test:unit'];
+  const extra = [
+    'tests/data/decision-desk-split.test.mjs',
+    'tests/data/cascade-desk-split.test.mjs',
+    'tests/data/assist-locate-mocks-split.test.mjs',
+    'tests/data/session-cases-split.test.mjs',
+    'tests/data/assist-preview-route.test.mjs',
+    'tests/data/assist-settings-page-count.test.mjs',
+    'tests/data/assist-panel-status.test.mjs',
+    'tests/structure/spec-structure.test.mjs',
+  ];
+  for (const f of extra) {
+    assert.ok(unit.includes('../../' + f), `apps/web test:unit 必须包含 ${f}，消除两处清单不同步`);
+  }
+});
