@@ -1,6 +1,6 @@
 # 数据与接口能力草案
 
-状态：v0.9 · 2026-11-25。当前已接入实际JSON离线导出，详见[REAL-DATA-WORKSPACE.md](REAL-DATA-WORKSPACE.md)。本轮同步全书目录、教学数据边界、对象浮窗和入口可用性；数据接入职责、阅读/实操恢复及表单草稿语义继续沿用。这里定义应用需要的能力和自身数据结构，**不是内部Langfuse已存在的接口或已确认字段**。接入前按部署版本核对。
+状态：v0.9 · 2026-11-25。当前已接入实际JSON离线导出，详见[REAL-DATA-WORKSPACE.md](../../../docs/product/REAL-DATA-WORKSPACE.md)。本轮同步全书目录、教学数据边界、对象浮窗和入口可用性；数据接入职责、阅读/实操恢复及表单草稿语义继续沿用。这里定义应用需要的能力和自身数据结构，**不是内部Langfuse已存在的接口或已确认字段**。接入前按部署版本核对。
 
 ## 1. 数据流与职责
 
@@ -143,7 +143,7 @@ Langfuse API 凭据保留在服务端。用户授权范围随查询和证据读�
 
 ## v0.9 已实现的本地导出适配
 
-详见[REAL-DATA-WORKSPACE.md](REAL-DATA-WORKSPACE.md)。当前GET接口为manifest、分页traces、traces/:id、traces/:id/raw、cases；写方法拒绝。源数据不进入public或静态bundle。归一化摘要与原始输入输出分开，Observation保持导出形式，按ID保存全部来源并检测重复冲突。
+详见[REAL-DATA-WORKSPACE.md](../../../docs/product/REAL-DATA-WORKSPACE.md)。当前GET接口为manifest、分页traces、traces/:id、traces/:id/raw、cases；写方法拒绝。源数据不进入public或静态bundle。归一化摘要与原始输入输出分开，Observation保持导出形式，按ID保存全部来源并检测重复冲突。
 
 映射以model节点和父子关系生成草稿，辅助GENERATION不计作主循环。每条记录出现在接收、交付、容器、循环环节或待分类中，检查记录总数守恒；⑤没有独立埋点时留空。人工修正保存在Investigation，修改映射/模型目标会保留历史并使下游待复核。
 

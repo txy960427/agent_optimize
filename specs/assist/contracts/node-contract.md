@@ -3,7 +3,7 @@
 日期：2026-12-07
 范围：判断台七个节点 D1 / H1 / H2 / H3 / H4 / D2 / E1。公共来源引用协议另覆盖 Session 定位 Trace、Trace 定位步骤；两者保留独立业务结构。
 本文规格：**公用提示词骨架、占位符、情境/邻 Trace 设计、公用输出 JSON**。
-当前采用结构化 `references` 来源引用；旧 `evidence` / `checks` 不进入七节点新合同。引用实现与验收见 [来源引用改造计划](ASSIST-SOURCE-REFERENCES-PLAN.md)。
+当前采用结构化 `references` 来源引用；旧 `evidence` / `checks` 不进入七节点新合同。引用实现与验收见 [来源引用改造计划](../../../docs/product/ASSIST-SOURCE-REFERENCES-PLAN.md)。
 §A–§D 为节点合同；§E 记录落地范围。默认提示词、单点与级联均遵循本文。
 
 ---

@@ -10,7 +10,7 @@
 
 总纲当前实现以[OUTLINE-CORE-V13.md](OUTLINE-CORE-V13.md)为准；2026-11-26基于最新分层源码的交互、判断边界和代码依赖修复见[REFACTOR-FOLLOWUP.md](REFACTOR-FOLLOWUP.md)。
 
-状态：首页v0.12 / 实际工作台v0.9 · 2026-11-25。工作台已读取实际JSON离线导出，详见[REAL-DATA-WORKSPACE.md](REAL-DATA-WORKSPACE.md)。依据实际前言修正整本指南定位，两版首页同时可访问。范围依据见[POSITIONING.md](POSITIONING.md)，首页见[HOME-V12.md](HOME-V12.md)，原文与理解见[前言阅读档案](PREFACE-READING-NOTES.md)。实操已采用实际Langfuse导出；实时API、LLM与服务端协作存储仍未接入。
+状态：首页v0.12 / 实际工作台v0.9 · 2026-11-25。工作台已读取实际JSON离线导出，详见[REAL-DATA-WORKSPACE.md](REAL-DATA-WORKSPACE.md)。依据实际前言修正整本指南定位，两版首页同时可访问。范围依据见[POSITIONING.md](../../specs/docs/positioning.md)，首页见[HOME-V12.md](HOME-V12.md)，原文与理解见[前言阅读档案](PREFACE-READING-NOTES.md)。实操已采用实际Langfuse导出；实时API、LLM与服务端协作存储仍未接入。
 
 ## 1. 产品要解决的问题
 

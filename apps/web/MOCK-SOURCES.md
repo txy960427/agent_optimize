@@ -1,6 +1,6 @@
 # 历史模拟数据的依据与边界
 
-实操已在v0.9改为实际Langfuse导出，本文只保留此前fixture与教学示例的历史依据，不再描述当前工作台。当前数据来源见[实际数据工作台](../docs/product/REAL-DATA-WORKSPACE.md)。
+实操已在v0.9改为实际Langfuse导出，本文只保留此前fixture与教学示例的历史依据，不再描述当前工作台。当前数据来源见[实际数据工作台](../../docs/product/REAL-DATA-WORKSPACE.md)。
 
 核对日期：2026-11-25。使用本机已安装的Langfuse skill查阅官方文档。
 

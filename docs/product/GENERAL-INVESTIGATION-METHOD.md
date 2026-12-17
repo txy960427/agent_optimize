@@ -351,6 +351,6 @@ type ReviewItem = {
 - [SOP.md](SOP.md)：当前仍把步骤级逐项对照作为定位主线，需据本方案讨论并修订。
 - [PRD.md](PRD.md)：现有 O0–O6 已包含运行浏览、预期、辅助能力和决策图；需更新问题级事项、多 Trace、用途确认和适用性分支。
 - [TRACE-WORKSPACE.md](TRACE-WORKSPACE.md)：描述当前树/运行段及输入执行输出布局；需补充问题摘要与事项状态持久化。
-- [POSITIONING.md](POSITIONING.md)：作为培训内容定位的依据，指南继续教归因、方法、责任、验证和资产沉淀。
+- [POSITIONING.md](../../specs/docs/positioning.md)：作为培训内容定位的依据，指南继续教归因、方法、责任、验证和资产沉淀。
 - 原始导出：`data/anomaly-1-selection-state-mismatch.json`、`data/anomaly-2-tool-arg-mismatch.json`、`data/traces.json`。仅供本地授权排查使用；向外分享案例前需做隐私审查与去标识化。
 

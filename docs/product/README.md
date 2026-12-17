@@ -1,5 +1,7 @@
 # 智能体调优技术指南 · 产品设计文档
 
+> 2026-12-16 起现行行为规格迁至 `specs/`（模块分工见[模块分工导读](../../specs/docs/module-overview.md)，验收场景见各模块 `spec.md`）。本目录保留历史版本、实施方案与依据文档；`POSITIONING.md`、`DATA-CONTRACT.md`、`ASSIST-NODE-CONTRACT.md` 已移入 `specs/` 对应位置。
+
 2026-12-07 [LLM 辅助来源引用改造](ASSIST-SOURCE-REFERENCES-PLAN.md)已实施：覆盖 7 个判断节点和 2 个定位入口，提供材料编号、原文校验、前端展开、快照保存及异常兜底。261 项自动测试、15 项启动后浏览器场景与生产构建通过；真实模型质量和等待增量待配置后验收，见[实施与验收记录](ASSIST-SOURCE-REFERENCES-VERIFICATION.md)。
 
 2026-11-27：首页以[HOME3-PREVIEW.md](HOME3-PREVIEW.md)当前规范为准。正式应用只保留主线地图首页，旧多首页参数统一回到`#/`；删除方法与案例介绍区，章节采用原首页2的七章卡片。
@@ -10,7 +12,7 @@
 
 2026-11-26最新总纲与代码修复见[OUTLINE-CORE-V13.md](OUTLINE-CORE-V13.md)和[REFACTOR-FOLLOWUP.md](REFACTOR-FOLLOWUP.md)。当前以`web`、`server`、`shared`分层源码及根README为运行依据。
 
-当前完整定位见[POSITIONING.md](POSITIONING.md)，当前两版首页见[HOME-V12.md](HOME-V12.md)。指南为医疗设备智能体提供调优方向、技术方法与内部案例指导。当前首页1展示完整问题驱动闭环，首页2为书册；首页与实操默认收起全书目录，左侧半圆柄可覆盖展开。前言原文与理解见[读取档案](PREFACE-READING-NOTES.md)。前言确立四项目标、三种使用路径与环境归因边界；架构知识与实操都是其中的内容。
+当前完整定位见[POSITIONING.md](../../specs/docs/positioning.md)，当前两版首页见[HOME-V12.md](HOME-V12.md)。指南为医疗设备智能体提供调优方向、技术方法与内部案例指导。当前首页1展示完整问题驱动闭环，首页2为书册；首页与实操默认收起全书目录，左侧半圆柄可覆盖展开。前言原文与理解见[读取档案](PREFACE-READING-NOTES.md)。前言确立四项目标、三种使用路径与环境归因边界；架构知识与实操都是其中的内容。
 
 版本：v0.9 · 2026-11-25。依据实际前言校正全链路指南定位，保留两版首页，调优总纲独立为第1章，七章结构与内容状态统一到固定目录；实操已接入本地Langfuse实际导出，实时服务接入另行核对，见[REAL-DATA-WORKSPACE.md](REAL-DATA-WORKSPACE.md)。当前视觉以[VISUAL-RESET.md](VISUAL-RESET.md)及新原型为准。
 
@@ -45,7 +47,7 @@
 2. [SOP.md](SOP.md)：每一步看什么证据、由谁判断、何时补材料、如何回退。
 3. [PAGES.md](PAGES.md)：七类主页面、八个设计单元；屏幕文案与设计说明分开，地图有图结构与交互契约。
 4. [COMPONENTS.md](COMPONENTS.md)：信息形态到组件的矩阵、开源候选及需要自研的业务部分。
-5. [DATA-CONTRACT.md](DATA-CONTRACT.md)：真实 API 接入所需能力、应用自己的数据结构、部署版本核对项。
+5. [DATA-CONTRACT.md](../../specs/trace-data/contracts/data-contract.md)：真实 API 接入所需能力、应用自己的数据结构、部署版本核对项。
 6. [UX-REVIEW.md](UX-REVIEW.md)：14项问题、已修订规范、三条模拟读者路径与实现后待验项。
 7. [VISUAL-RESET.md](VISUAL-RESET.md)：v0.4实际视觉重做、成熟产品参考、动画与紧凑检索布局。
 

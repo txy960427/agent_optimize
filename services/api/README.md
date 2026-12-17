@@ -15,7 +15,7 @@
 - `plugin.mjs`：`/api/local-data/` 与 `/api/assist/` 的路由。Vite 插件只是开发态兼容层。
 - `main.mjs`：独立进程入口。`PORT`、`HOST`、`DATA_SOURCE` 可配；`GET /health` 供探活。
 
-生产与反代见 [deploy/README.md](../deploy/README.md)。
+生产与反代见 [deploy/README.md](../../deploy/README.md)。
 
 v3 增加 `GET /api/local-data/sessions` 和 `GET /api/local-data/sessions/:id`：默认先选会话，再选 Trace。筛选命中会话时仍保留其全部导出轮次；缺失 Session 的 Trace 独立返回，完整 ID 可精确查找。既有 Trace 详情接口保持不变。
 
@@ -25,4 +25,4 @@ v3 增加 `GET /api/local-data/sessions` 和 `GET /api/local-data/sessions/:id`�
 - `anomaly-1-selection-state-mismatch.json`
 - `anomaly-2-tool-arg-mismatch.json`
 
-接口同时提供 GET（数据）和 POST（`/api/assist/`）。默认只监听 `127.0.0.1`。启动方式见仓库根目录 [README.md](../README.md) 和 [deploy/README.md](../deploy/README.md)。
+接口同时提供 GET（数据）和 POST（`/api/assist/`）。默认只监听 `127.0.0.1`。启动方式见仓库根目录 [README.md](../../README.md) 和 [deploy/README.md](../../deploy/README.md)。

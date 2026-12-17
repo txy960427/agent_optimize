@@ -202,7 +202,7 @@ P1不要求伪造模型建议；人工建立的事项明确来源。P2能力必�
 - [PRD.md](../PRD.md)：O2/O3/O4前置条件、辅助能力、范围和验收。
 - [SOP.md](../SOP.md)：方法与界面执行分开，修正硬性确认顺序和非模型分流。
 - [PAGES.md](../PAGES.md)、[COMPONENTS.md](../COMPONENTS.md)：工作视图、两栏布局、事项、引用和响应式。
-- [DATA-CONTRACT.md](../DATA-CONTRACT.md)：事项、跨Trace引用、独立判断和版本迁移。
+- [DATA-CONTRACT.md](../../../specs/trace-data/contracts/data-contract.md)：事项、跨Trace引用、独立判断和版本迁移。
 - [TRACE-WORKSPACE.md](../TRACE-WORKSPACE.md)：仅在实际实施后更新已实现行为与测试边界。
 - [DESIGN.md](../../../DESIGN.md)：只同步新增工作台交互和状态规范，沿用现有视觉基础。
 

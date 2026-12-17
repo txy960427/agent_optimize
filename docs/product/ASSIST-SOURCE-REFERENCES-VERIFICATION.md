@@ -104,7 +104,7 @@ npm run test:assist:sources:perf
 - [九入口服务](../../services/api/assist-locate.mjs)、[API 接线](../../services/api/plugin.mjs)、[服务配置](../../services/api/config.mjs)。
 - [公共引用组件](../../apps/web/src/components/AssistReferences.tsx)、[原记录定位](../../apps/web/src/domain/assist-source-location.ts)、[请求隔离](../../apps/web/src/components/useAssistRequestScope.ts)。
 - [快照存储及导入导出](../../apps/web/src/domain/assist-source-storage.ts)、[调查引用归档](../../apps/web/src/components/useCitationArchive.ts)、[结案回看入口](../../apps/web/src/pages/work/SettleRecordModal.tsx)。
-- [浏览器验收脚本](../../scripts/pages/assist-sources-check.mjs)、[存储验收脚本](../../scripts/pages/assist-source-storage-check.mjs)、[性能脚本](../../scripts/data/assist-source-performance.mjs)。
+- [浏览器验收脚本](../../scripts/pages/assist-sources-check.mjs)、[存储验收脚本](../../tests/pages/assist-source-storage-check.mjs)、[性能脚本](../../tests/data/assist-source-performance.mjs)。
 
 既有 PPT、图片、PDF 和模板材料未纳入本次功能提交；实现、测试脚本和本文随功能代码提交，运行生成的验收输出留在本机。
 

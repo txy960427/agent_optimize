@@ -20,7 +20,7 @@
 - 首期不增加服务端调查数据库。来源编号仅在所属快照中唯一，使用 snapshotId + sourceId 定位，不能跨请求单独使用 R01。
 - 引用校验只能确认材料及片段是否来自本次输入；是否足以支持结论，另做人工检查与判断质量评测。
 
-[ASSIST-NODE-CONTRACT.md](ASSIST-NODE-CONTRACT.md) 已同步为七节点 v3 引用合同；两个定位入口采用候选级 v2 结果。旧 evidence 不恢复，来源引用统一使用 references。
+[ASSIST-NODE-CONTRACT.md](../../specs/assist/contracts/node-contract.md) 已同步为七节点 v3 引用合同；两个定位入口采用候选级 v2 结果。旧 evidence 不恢复，来源引用统一使用 references。
 
 ## 2 覆盖入口与材料粒度
 
@@ -292,7 +292,7 @@ quote=null 时显示“引用整份材料”。性能模式下由程序截取的
 
 ## 11 参考与相关文档
 
-- [LLM 辅助节点合同](ASSIST-NODE-CONTRACT.md)：现有七节点输入、输出与分支约定。
+- [LLM 辅助节点合同](../../specs/assist/contracts/node-contract.md)：现有七节点输入、输出与分支约定。
 - [本地 Demo 的存储方案](DEMO-STORAGE.md)：现有浏览器记录与原始材料的保存边界。
 - [生产部署改造计划](PRODUCTION-MIGRATION-PLAN.md)：主应用、服务端 API 与无服务端调查库的约定；本文不依赖其目录迁移先完成。
 - [OpenAI 延迟优化说明](https://developers.openai.com/api/docs/guides/latency-optimization)：减少串行请求与不必要输出、按 p50/p95 对照测量的方法。本文阈值为本项目拟定目标。

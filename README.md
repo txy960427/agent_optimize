@@ -66,7 +66,7 @@ npm run test:unit
 npm run build
 ```
 
-浏览器验收脚本为 `scripts/pages/assist-settings-check.mjs`；公共编辑器与完整节点预览由 `scripts/pages/assist-common-editor-check.mjs` 验证，节点目录、独立草稿和分段编辑由 `scripts/pages/assist-node-editor-check.mjs` 验证，预览并发保护由 `scripts/pages/assist-settings-preview-race-check.mjs` 验证。用独立的 Mock 服务与临时 `ASSIST_SETTINGS_PATH` 运行，设置 `ASSIST_TEST_BASE_URL` 指向该服务，避免修改日常使用的配置。
+浏览器验收脚本为 `tests/pages/assist-settings-check.mjs`；公共编辑器与完整节点预览由 `tests/pages/assist-common-editor-check.mjs` 验证，节点目录、独立草稿和分段编辑由 `tests/pages/assist-node-editor-check.mjs` 验证，预览并发保护由 `tests/pages/assist-settings-preview-race-check.mjs` 验证。用独立的 Mock 服务与临时 `ASSIST_SETTINGS_PATH` 运行，设置 `ASSIST_TEST_BASE_URL` 指向该服务，避免修改日常使用的配置。
 
 ## 拷贝到新机器
 
