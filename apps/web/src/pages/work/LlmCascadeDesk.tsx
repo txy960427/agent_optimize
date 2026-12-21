@@ -893,7 +893,6 @@ export function LlmCascadeDesk({ trace, inv, update, notify, onOpenDebug }: Prop
         open={settleOpen}
         onOpenChange={setSettleOpen}
         record={settleRecord}
-        candidateId={recordReady && primaryFinding ? primaryFinding.objectId : null}
         onShowEvidence={(nodeId) => {
           // 记录弹窗里点「依据」：关记录、开该步的核对证据（主线程优先）
           const step =

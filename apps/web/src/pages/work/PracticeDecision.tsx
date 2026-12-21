@@ -766,9 +766,6 @@ export function PracticeDecision({
         onImportCitations={citationArchive.merge}
         open={settleOpen}
         record={settleRecord}
-        candidateId={
-          settlement.kind === "candidate" ? settlement.candidateId : null
-        }
         onOpenChange={setSettleOpen}
         onReview={reopenLastForReview}
       />

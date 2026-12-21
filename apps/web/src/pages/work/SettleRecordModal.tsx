@@ -6,8 +6,10 @@ import {
   type DeskSettleRecord,
   formatSettleExport,
 } from "../../domain/decision-desk";
-import { fixRouteForCandidate } from "../../domain/fix-route";
 import { Button, Modal, downloadFile } from "../../components/ui";
+
+/** 标题行里的长 id 截前 12 位（界面惯例同 Trace 显示）。 */
+const shortId = (id: string) => (id.length > 12 ? `${id.slice(0, 12)}…` : id);
 
 function ClipText({
   label,
@@ -60,7 +62,6 @@ function StepEvidenceButton({
 export function SettleRecordModal({
   open,
   record,
-  candidateId,
   onOpenChange,
   onReview,
   citations = {},
@@ -69,8 +70,6 @@ export function SettleRecordModal({
 }: {
   open: boolean;
   record: DeskSettleRecord | null;
-  /** S4 结案的候选对象 id；可在调试台修复时用于展示修复对象 */
-  candidateId?: string | null;
   onOpenChange: (open: boolean) => void;
   onReview?: () => void;
   citations?: CitationArchive;
@@ -100,13 +99,11 @@ export function SettleRecordModal({
     finally {setCitationBusy(false);}
   }
   if (!record) return null;
-  // 调试台修复对象：候选可在调试台修复（prompt/skill/tool）时展示载体，跳转前先看这里。
-  const fixRoute = candidateId ? fixRouteForCandidate(candidateId) : null;
   // 分层时间线：有线索步（判否/落对象）才收灰其余判是步；无标记（如待补）时全部完整展示
   const tiered = record.path.some((item) => item.clue);
   return (
     <Modal
-      title={`排查记录 · ${record.locate.stepLabel} 起查`}
+      title={`排查记录 · Session ${shortId(record.session.id)} · Trace ${shortId(record.trace.id)} · ${record.locate.stepLabel}`}
       open={open}
       onOpenChange={onOpenChange}
     >
@@ -118,16 +115,17 @@ export function SettleRecordModal({
           <dl className="pt-settle-dl">
             <div>
               <dt>问题与预期</dt>
-              <dd className="pt-settle-brief">{record.issueBrief || "未填写"}</dd>
+              <dd className="pt-settle-brief">
+                {record.issueBrief || "未填写"}
+                <em className="pt-settle-mode-tag">
+                  {record.reviewMode === "llm" ? "AI 辅助" : "人工排查"}
+                </em>
+              </dd>
             </div>
-            <div>
-              <dt>核对方式</dt>
-              <dd>{record.reviewMode === "llm" ? "LLM 辅助" : "人工"}</dd>
-            </div>
-            {fixRoute?.fixable ? (
+            {record.outcome.kind === "candidate" && record.outcome.name ? (
               <div>
-                <dt>调试台修复对象</dt>
-                <dd>{fixRoute.artifact}</dd>
+                <dt>待优化对象</dt>
+                <dd>{record.outcome.name}</dd>
               </div>
             ) : null}
           </dl>

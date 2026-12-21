@@ -4835,6 +4835,14 @@
   width: min(720px, 94vw);
   max-width: 720px;
 }
+/* 单行标题：压缩弹窗头部留白（标题行已含 Session/Trace/步骤） */
+.dialog-content:has(.pt-settle-record) > header {
+  padding: 12px 20px;
+}
+.dialog-content:has(.pt-settle-record) > header h2 {
+  margin-bottom: 0;
+  font-size: 15px;
+}
 .pt-settle-record {
   display: grid;
   gap: 14px;
@@ -4953,6 +4961,17 @@
   margin: 0;
   font-size: 12px;
   color: #667284;
+}
+.pt-settle-mode-tag {
+  margin-left: 8px;
+  font-style: normal;
+  font-size: 11px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #edf1fc;
+  color: #3e57b5;
+  border: 1px solid #c4d5f7;
+  white-space: nowrap;
 }
 .pt-settle-tier-hint {
   margin: 0;
