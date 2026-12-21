@@ -17,7 +17,7 @@ import { Cases } from '../pages/cases/SessionCases';
 import { Workbench } from '../pages/work/PracticeWorkbench';
 import { DecisionBasketProto } from '../pages/proto/DecisionBasketProto';
 import { type Investigation, migrateIssueBrief, newInvestigation } from '../domain/data';
-import { bindInvestigationStore } from '../domain/investigation-store';
+import { bindInvestigationStore, pickExistingInvestigation } from '../domain/investigation-store';
 import { readTraceRecords, saveTraceRecord } from '../domain/settle-record-storage';
 import { cachedTrace } from '../api/realData';
 import { activeReadingSection, READING_FOLLOW_SLACK, readingSectionMarkers } from './readingFollow';
@@ -93,7 +93,7 @@ export function App(){
   if(link&&link.getAttribute('href')===`#${route}`){event.preventDefault();setMenu(false);positions.current[route]=0;setNavigationRequest(value=>value+1)}
  }
  function update(id:string,patch:Partial<Investigation>){setInvestigations(prev=>prev.map(inv=>{if(inv.id!==id)return inv;const next={...inv,...patch,updatedAt:new Date().toISOString()};if(next.stage>=3)saveTraceRecord(next);return next}))}
- function start(traceId:string,contrast:string[],symptom:string,expected:string){const inv=newInvestigation(traceId,contrast,symptom,expected);inv.assistCitations=readLocatorCitations(traceId,sourceQuery());const trace=cachedTrace(traceId);inv.sourceVersion=trace?.source.version;inv.sourceFingerprint=trace?.source.fingerprint;setInvestigations(prev=>[inv,...prev]);go(`/work/${inv.id}`)}
+ function start(traceId:string,contrast:string[],symptom:string,expected:string){const existing=pickExistingInvestigation(investigations,traceId);if(existing){go(`/work/${existing.id}`);return}const inv=newInvestigation(traceId,contrast,symptom,expected);inv.assistCitations=readLocatorCitations(traceId,sourceQuery());const trace=cachedTrace(traceId);inv.sourceVersion=trace?.source.version;inv.sourceFingerprint=trace?.source.fingerprint;setInvestigations(prev=>[inv,...prev]);go(`/work/${inv.id}`)}
  function learn(course:string){go(`/learn/${course}`)}
  const [pathname,query='']=route.split('?');const params=new URLSearchParams(query);const parts=pathname.split('/').filter(Boolean);const page=parts[0]??'home';const active=page==='cases'||page==='work'||page==='findings'||page==='assist-settings'?'cases':parts[1]==='model'?'model':'guide';const inv=investigations.find(i=>i.id===parts[1]);
  const isPractice=active==='cases';
