@@ -1,5 +1,5 @@
 // 修复路由：S4 候选对象 → DEBUG 控制台可修性映射（计划 §2 决策表）。
-// 可修 = Harness 层载体（prompt/skill/tool 描述），给「开始进行 debug」入口；
+// 可修 = Harness 层载体（prompt/skill/tool 描述），给「去调试台修复」入口；
 // 不可修 = 超出 DEBUG 责任边界，不给死入口（模型/记忆/环境/架构）。
 
 type FixKind = 'prompt' | 'skill' | 'tool';

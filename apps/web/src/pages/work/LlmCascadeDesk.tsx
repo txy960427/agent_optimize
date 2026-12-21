@@ -89,7 +89,7 @@ type Props = {
   inv: Investigation;
   update: (patch: Partial<Investigation>) => void;
   notify: (message: string) => void;
-  /** 「开始进行 debug」：新标签跳转聊天页调试环境（ucopilot-ui?debug） */
+  /** 「去调试台修复」：新标签跳转聊天页调试环境（ucopilot-ui?debug） */
   onOpenDebug?: () => void;
 };
 
@@ -596,7 +596,7 @@ export function LlmCascadeDesk({ trace, inv, update, notify, onOpenDebug }: Prop
   // 决策树走完（终态且有对象）才出现「查看排查记录 / 开始 debug」；排查中途不显示
   const recordReady =
     run.findings.length > 0 && (run.status === "done" || run.status === "stopped");
-  // 主对象可在调试台修复（prompt/skill/tool）才给「开始进行 debug」；模型/记忆/环境/架构不给死入口
+  // 主对象可在调试台修复（prompt/skill/tool）才给「去调试台修复」；模型/记忆/环境/架构不给死入口
   const primaryFinding =
     run.findings.find((finding) => finding.primary) ?? run.findings[0];
   const debugFixable =
@@ -811,13 +811,6 @@ export function LlmCascadeDesk({ trace, inv, update, notify, onOpenDebug }: Prop
                   return (
                     <li key={finding.id}>
                       <strong>{parts.join(" · ")}</strong>
-                      <button
-                        type="button"
-                        className="pt-cascade-clue-link"
-                        onClick={() => setSettleOpen(true)}
-                      >
-                        查看线索
-                      </button>
                     </li>
                   );
                 })}
@@ -840,12 +833,17 @@ export function LlmCascadeDesk({ trace, inv, update, notify, onOpenDebug }: Prop
             ) : null}
             {recordReady ? (
               <div className="pt-cascade-objects-actions">
-                <span className="pt-cascade-record-hint">
-                  已生成排查记录 · 本 Trace 保留最新一次
+                <span
+                  className="pt-cascade-record-hint"
+                  title="同 Trace 覆盖，只保留最新一次"
+                >
+                  已生成排查记录
                 </span>
-                <Button onClick={() => setSettleOpen(true)}>查看排查记录</Button>
+                <Button variant="secondary" onClick={() => setSettleOpen(true)}>
+                  查看排查记录
+                </Button>
                 {debugFixable && onOpenDebug ? (
-                  <Button onClick={onOpenDebug}>开始进行 debug</Button>
+                  <Button onClick={onOpenDebug}>去调试台修复</Button>
                 ) : null}
               </div>
             ) : null}

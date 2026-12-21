@@ -492,7 +492,7 @@ export function PracticeDecision({
     practice.reviewMode === "llm" ||
     (practice.reviewMode !== "manual" && !inv.gateAnswer && cascadeAnswers === 0)
   ) {
-    // 级联台提前返回；「开始进行 debug」不再弹抽屉，直接新标签跳聊天页调试环境。
+    // 级联台提前返回；「去调试台修复」不再弹抽屉，直接新标签跳聊天页调试环境。
     return (
       <LlmCascadeDesk
         trace={trace}
@@ -558,7 +558,7 @@ export function PracticeDecision({
                 {settlement.kind === "candidate" &&
                 fixRouteForCandidate(settlement.candidateId)?.fixable ? (
                   <Button variant="secondary" onClick={openDebugConsole}>
-                    开始进行 debug
+                    去调试台修复
                   </Button>
                 ) : null}
                 <Button variant="secondary" onClick={() => setRouteOpen(true)}>

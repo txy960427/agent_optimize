@@ -4785,7 +4785,7 @@
   line-height: 1.55;
   color: #7c4a1e;
 }
-/* 树走完后的两按钮行：查看排查记录 / 开始进行 debug；旁注说明缓存策略。 */
+/* 树走完后的两按钮行：查看排查记录（次级）/ 去调试台修复（主按钮）；旁注挂存储策略悬浮。 */
 .pt-cascade-objects-actions {
   padding: 0 12px 12px;
   display: flex;
@@ -5148,21 +5148,6 @@
 }
 .pt-settle-archive-body {
   padding-top: 4px;
-}
-/* 小窗待优化对象行：去内联理由，换「查看线索」入口 */
-.pt-cascade-clue-link {
-  margin-top: 6px;
-  border: 1px solid #fdba74;
-  background: #fff;
-  color: #9a3412;
-  font-size: 11px;
-  line-height: 1.5;
-  padding: 2px 10px;
-  border-radius: 999px;
-  cursor: pointer;
-}
-.pt-cascade-clue-link:hover {
-  background: #fff7ed;
 }
 .pt-decision-layout {
   display: grid;
