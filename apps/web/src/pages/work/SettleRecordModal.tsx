@@ -106,23 +106,14 @@ export function SettleRecordModal({
   const tiered = record.path.some((item) => item.clue);
   return (
     <Modal
-      title="排查记录"
-      description={`从 ${record.locate.stepLabel} 起查 · ${record.trace.id}`}
+      title={`排查记录 · ${record.locate.stepLabel} 起查`}
       open={open}
       onOpenChange={onOpenChange}
     >
       <div className="dialog-body pt-settle-record">
-        <section className="pt-settle-section pt-settle-verdict" aria-label="结论">
-          <h3>结论</h3>
-          <p className="pt-settle-badge">{record.badge}</p>
-          {record.outcome.kind === "candidate" && record.outcome.purpose ? (
-            <p className="pt-settle-purpose">{record.outcome.purpose}</p>
-          ) : null}
+        <section className="pt-settle-section pt-settle-verdict" aria-label="记录概要">
           {record.outcome.kind === "pending" && record.outcome.missing ? (
             <p className="pt-settle-purpose">还缺：{record.outcome.missing}</p>
-          ) : null}
-          {record.outcome.summary ? (
-            <p className="pt-settle-summary">{record.outcome.summary}</p>
           ) : null}
           <dl className="pt-settle-dl">
             <div>
