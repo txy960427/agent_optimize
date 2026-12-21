@@ -28,9 +28,9 @@ const detailUrl = new URL("./SessionCasesDetail.tsx", casesUrl);
 const mainUrl = new URL("./SessionCases.tsx", casesUrl);
 
 // 13 个搬出声明：const 标签表/箭头函数 + function 声明。
-//（冗余删除后 DEMO_SESSION_IDS 随示例菜单一并移除，剩 12 个。）
 const CONST_DECLS = [
   "TRACE_COUNTS",
+  "DEMO_SESSION_IDS",
   "TIME_PRESETS",
   "OBS_TYPE_LABEL",
   "dayText",
@@ -118,12 +118,12 @@ test("拆分结构（3.1C）：详情视图入 SessionCasesDetail、主件 <800 
   assert.match(main, /<SessionCasesDetail/, "主件应以 <SessionCasesDetail 接线");
 });
 
-test("冗余删除（用户批准的行为变化）：右键菜单与示例 Session ID 菜单不再存在", () => {
+test("冗余删除保留项：自制右键菜单不再存在；示例 Session ID 菜单已恢复", () => {
   const main = readFileSync(mainUrl, "utf8");
   assert.ok(!main.includes("rowMenu"), "主件不应再含右键菜单状态");
-  assert.ok(!main.includes("sessionIdMenuOpen"), "主件不应再含示例菜单状态");
   assert.ok(!main.includes("在新窗口打开"), "主件不应再含自制右键菜单项");
   assert.ok(!main.includes("rowHref"), "主件不应再含仅服务于右键菜单的 rowHref");
   const format = readFileSync(formatUrl, "utf8");
-  assert.ok(!format.includes("DEMO_SESSION_IDS"), "标签表不应再含示例 Session ID 表");
+  assert.ok(format.includes("DEMO_SESSION_IDS"), "标签表应含示例 Session ID 表");
+  assert.ok(main.includes("sessionIdMenuOpen"), "主件应含示例 Session ID 菜单状态");
 });

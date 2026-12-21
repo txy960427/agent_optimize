@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -20,6 +20,7 @@ import { Button, Empty, Notice } from "../../components/ui";
 import { DataSourceSwitch } from "../../app/DataSourceSwitch";
 import {
   TRACE_COUNTS,
+  DEMO_SESSION_IDS,
   TIME_PRESETS,
   dayText,
 } from "./session-cases-format";
@@ -47,8 +48,30 @@ export function Cases({ params, onStart, go }: Props) {
     [sessionQuery, setSessionQuery] = useState(params.get("sid") ?? ""),
     [status, setStatus] = useState(params.get("status") ?? ""),
     [traces, setTraces] = useState(params.get("traces") ?? "");
+  const [sessionIdMenuOpen, setSessionIdMenuOpen] = useState(false);
+  const sessionIdFieldRef = useRef<HTMLLabelElement>(null);
   const [source] = useDataSource();
   const [project] = useLiveProject();
+  useEffect(() => {
+    if (!sessionIdMenuOpen) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (
+        sessionIdFieldRef.current &&
+        !sessionIdFieldRef.current.contains(event.target as Node)
+      ) {
+        setSessionIdMenuOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setSessionIdMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [sessionIdMenuOpen]);
   const [data, setData] = useState<SessionPage>(),
     [error, setError] = useState(""),
     [loading, setLoading] = useState(true),
@@ -289,15 +312,43 @@ export function Cases({ params, onStart, go }: Props) {
                   placeholder="请求、回复、工具或完整 Trace ID"
                 />
               </label>
-              <label className="pt-field pt-session-id-field">
+              <label
+                className="pt-field pt-session-id-field"
+                ref={sessionIdFieldRef}
+              >
                 <span>Session ID</span>
                 <input
                   aria-label="Session ID"
                   value={sessionQuery}
                   onChange={(e) => setSessionQuery(e.target.value)}
+                  onDoubleClick={() => setSessionIdMenuOpen(true)}
                   placeholder="精确匹配会话"
+                  title="双击可选择示例 Session ID"
                   autoComplete="off"
                 />
+                {sessionIdMenuOpen && (
+                  <ul
+                    className="pt-session-id-menu"
+                    role="listbox"
+                    aria-label="示例 Session ID"
+                  >
+                    {DEMO_SESSION_IDS.map((id) => (
+                      <li key={id}>
+                        <button
+                          type="button"
+                          role="option"
+                          aria-selected={sessionQuery === id}
+                          onClick={() => {
+                            setSessionQuery(id);
+                            setSessionIdMenuOpen(false);
+                          }}
+                        >
+                          {id}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </label>
               <label className="pt-field">
                 <span>用户 ID</span>
