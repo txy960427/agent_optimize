@@ -1,4 +1,4 @@
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, Copy } from "lucide-react";
 import { useState } from "react";
 import { CitationArchiveView } from "../../components/CitationArchiveView";
 import { exportCitationBundle, importCitationBundle, type CitationArchive } from "../../domain/assist-source-storage";
@@ -6,6 +6,7 @@ import {
   type DeskSettleRecord,
   formatSettleExport,
 } from "../../domain/decision-desk";
+import { copyText } from "../../lib/copyText";
 import { Button, Modal, downloadFile } from "../../components/ui";
 
 /** 标题行里的长 id 截前 12 位（界面惯例同 Trace 显示）。 */
@@ -79,6 +80,14 @@ export function SettleRecordModal({
 }) {
   const [citationError,setCitationError] = useState("");
   const [citationBusy,setCitationBusy] = useState(false);
+  const [copiedId, setCopiedId] = useState<"" | "session" | "trace">("");
+  function copyId(kind: "session" | "trace", value: string) {
+    void copyText(value).then((ok) => {
+      if (!ok) return;
+      setCopiedId(kind);
+      window.setTimeout(() => setCopiedId((cur) => (cur === kind ? "" : cur)), 1500);
+    });
+  }
   async function exportReferences(includeMaterials: boolean) {
     if (!record) return;
     setCitationError(""); setCitationBusy(true);
@@ -103,7 +112,44 @@ export function SettleRecordModal({
   const tiered = record.path.some((item) => item.clue);
   return (
     <Modal
-      title={`排查记录 · Session ${shortId(record.session.id)} · Trace ${shortId(record.trace.id)} · ${record.locate.stepLabel}`}
+      title="排查记录"
+      description={
+        <span className="pt-settle-meta">
+          <span className="pt-settle-meta-id">
+            Session <code title={record.session.id}>{shortId(record.session.id)}</code>
+            {record.session.id && record.session.id !== "未记录" ? (
+              <button
+                type="button"
+                aria-label="复制会话ID"
+                title="复制完整会话ID"
+                onClick={() => copyId("session", record.session.id)}
+              >
+                <Copy size={11} />
+              </button>
+            ) : null}
+            {copiedId === "session" ? (
+              <span role="status" className="pt-copy-tip">已复制</span>
+            ) : null}
+          </span>
+          <span className="pt-settle-meta-sep">·</span>
+          <span className="pt-settle-meta-id">
+            Trace <code title={record.trace.id}>{shortId(record.trace.id)}</code>
+            <button
+              type="button"
+              aria-label="复制Trace ID"
+              title="复制完整Trace ID"
+              onClick={() => copyId("trace", record.trace.id)}
+            >
+              <Copy size={11} />
+            </button>
+            {copiedId === "trace" ? (
+              <span role="status" className="pt-copy-tip">已复制</span>
+            ) : null}
+          </span>
+          <span className="pt-settle-meta-sep">·</span>
+          <span>{record.locate.stepLabel}</span>
+        </span>
+      }
       open={open}
       onOpenChange={onOpenChange}
     >

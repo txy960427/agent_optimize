@@ -4835,13 +4835,43 @@
   width: min(720px, 94vw);
   max-width: 720px;
 }
-/* 单行标题：压缩弹窗头部留白（标题行已含 Session/Trace/步骤） */
+/* 单行标题：压缩弹窗头部留白；标题下定位行（Session/Trace/步骤）为灰色小字 */
 .dialog-content:has(.pt-settle-record) > header {
   padding: 12px 20px;
 }
 .dialog-content:has(.pt-settle-record) > header h2 {
-  margin-bottom: 0;
+  margin-bottom: 2px;
   font-size: 15px;
+}
+.pt-settle-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+.pt-settle-meta-id {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.pt-settle-meta-id code {
+  font-size: 12px;
+}
+.pt-settle-meta-id button {
+  display: inline-flex;
+  align-items: center;
+  border: 0;
+  background: transparent;
+  padding: 0 2px;
+  cursor: pointer;
+  color: #8390a2;
+}
+.pt-settle-meta-id button:hover {
+  color: #2e65d3;
+}
+.pt-settle-meta-sep {
+  color: #b5bcc7;
 }
 .pt-settle-record {
   display: grid;
