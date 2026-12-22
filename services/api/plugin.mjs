@@ -34,6 +34,7 @@ function withProject(resolved, project) {
       baseUrl: project.baseUrl,
       publicKey: project.publicKey,
       secretKey: project.secretKey,
+      projectName: project.name,
     },
   };
 }

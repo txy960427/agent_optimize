@@ -578,3 +578,25 @@ test('API错误原样向上传递，不回退假数据', async () => {
   const store = createLangfuseStore({ client, dataDirectory: await fixtureCases(), now: () => NOW });
   await assert.rejects(store.load(), (error) => error === failure);
 });
+
+test('临时过滤：10.8.166.7 项目下不显示 taubench-probe 开头的探针会话', async () => {
+  const probeRow = row({
+    id: 'r4', traceId: 't4', parentObservationId: null, isRootObservation: true, type: 'AGENT',
+    name: 'host-agent', startTime: '2026-11-22T05:00:00.000Z', sessionId: 'taubench-probe-abc123',
+    input: io({ messages: [{ type: 'human', content: '探针请求' }] }), output: io({ messages: [{ type: 'ai', content: '探针回复' }] }),
+  });
+  const client = fakeClient([probeRow]);
+  const dataDirectory = await fixtureCases();
+  const withConfig = (projectName) => createLangfuseStore({
+    client, dataDirectory, now: () => NOW,
+    config: { langfuse: { projectName } },
+  });
+  const other = await withConfig('10.8.166.79').sessions(new URLSearchParams());
+  assert.equal(other.total, 3, '其他项目仍显示探针会话');
+  assert.ok(other.items.some((item) => item.sessionId === 'taubench-probe-abc123'));
+  const seven = await withConfig('10.8.166.7').sessions(new URLSearchParams());
+  assert.equal(seven.total, 2, '10.8.166.7 下探针会话被隐藏');
+  assert.ok(!seven.items.some((item) => (item.sessionId ?? '').startsWith('taubench-probe')));
+  const searched = await withConfig('10.8.166.7').sessions(new URLSearchParams({ sid: 'taubench-probe-abc123' }));
+  assert.equal(searched.total, 0, '按 sid 搜探针会话也不显示');
+});
