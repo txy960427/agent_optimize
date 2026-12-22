@@ -54,10 +54,6 @@ export function createLangfuseStore({
   now = () => Date.now(),
 } = {}) {
   const api = client ?? createLangfuseClient(config.langfuse);
-  // 临时（2026-12-22 用户要求）：10.8.166.7 项目下不显示 taubench 开头的测试会话。
-  const hideProbeSessions = config?.langfuse?.projectName === '10.8.166.7'
-    ? (list) => list.filter((t) => !String(t?.sessionId ?? '').startsWith('taubench'))
-    : (list) => list;
   const ttl = cacheTtlMs ?? config?.langfuse?.cacheTtlMs ?? 60000;
   // 窗口缓存：key=窗口起止ISO。默认窗口锚定"最新有数据的一天"，避免每次全量90天拉取。
   // 过期后先返回上一份（stale），刷新放在后台；打开单条会话不走这里。
@@ -518,8 +514,7 @@ export function createLangfuseStore({
       const store = await load(false, query);
       const matches = await queryStore(store, normalized, true);
       const hits = new Map(matches.items.map(t => [t.id, t]));
-      const summaries = hideProbeSessions(store.summaries);
-      return groupSessions(summaries, normalized, { hits, manifest: manifestFor(summaries, matches.cases), cases: matches.cases, coverage: matches.coverage });
+      return groupSessions(store.summaries, normalized, { hits, manifest: store.manifest, cases: matches.cases, coverage: matches.coverage });
     }
     // 关键词、Session ID、用户 ID 不看时间预设，也不看自定义起止日期。
     // 只按 ID 或原文去取，不顺带把默认时间窗口拉下来。
@@ -527,10 +522,9 @@ export function createLangfuseStore({
     const free = withoutTime(normalized);
     const collected = await collectIdentity(free, cases);
     const matched = await hitsFor(collected.summaries, collected.traces, free);
-    const summaries = hideProbeSessions(collected.summaries);
-    const page = groupSessions(summaries, free, {
+    const page = groupSessions(collected.summaries, free, {
       hits: matched.hits,
-      manifest: manifestFor(summaries, cases),
+      manifest: manifestFor(collected.summaries, cases),
       cases: cases.map(({ analysis, ...c }) => c),
       coverage: coverageOf({ window: undefined }, free.get('scope') ?? 'summary', matched.scanned, {
         identityLookup: true,
