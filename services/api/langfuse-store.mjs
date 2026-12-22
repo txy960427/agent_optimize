@@ -54,9 +54,9 @@ export function createLangfuseStore({
   now = () => Date.now(),
 } = {}) {
   const api = client ?? createLangfuseClient(config.langfuse);
-  // 临时（2026-12-22 用户要求）：10.8.166.7 项目下不显示 taubench-probe 开头的探针会话。
+  // 临时（2026-12-22 用户要求）：10.8.166.7 项目下不显示 taubench 开头的测试会话。
   const hideProbeSessions = config?.langfuse?.projectName === '10.8.166.7'
-    ? (list) => list.filter((t) => !String(t?.sessionId ?? '').startsWith('taubench-probe'))
+    ? (list) => list.filter((t) => !String(t?.sessionId ?? '').startsWith('taubench'))
     : (list) => list;
   const ttl = cacheTtlMs ?? config?.langfuse?.cacheTtlMs ?? 60000;
   // 窗口缓存：key=窗口起止ISO。默认窗口锚定"最新有数据的一天"，避免每次全量90天拉取。
