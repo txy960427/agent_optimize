@@ -86,7 +86,8 @@ export function createDefaultCascadeExecutor({ getConfig, getConfigRevision } = 
       criteriaText: nodeInput.criteriaText ?? CASCADE_NODE_DEFAULT_CRITERIA[nodeId],
     });
     if (!response.ok) throw new Error(response.error);
-    const result = response.result ?? {};
+    // 单节点入口（runAssistNode）成功时把解析结果放在 value；result 是 HTTP 外壳字段名，二者兼容读取。
+    const result = response.value ?? response.result ?? {};
     const rawDecision =
       nodeId === "D1"
         ? (result.decision ?? result.gate)

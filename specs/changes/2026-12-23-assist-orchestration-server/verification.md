@@ -8,7 +8,7 @@
 
 | 检查 | 命令 | 结果 |
 | --- | --- | --- |
-| 全量单元测试 | `npm run test:unit`（仓库根，委托 `apps/web`） | **580 通过，0 失败**（`tests 580 / pass 580 / fail 0`） |
+| 全量单元测试 | `npm run test:unit`（仓库根，委托 `apps/web`） | **581 通过，0 失败**（`tests 581 / pass 581 / fail 0`） |
 | 前端类型检查 | `npx tsc --noEmit`（`apps/web`） | 退出码 0，0 错 |
 | 前端构建 | `npm run build`（仓库根，委托 `apps/web`） | 退出码 0（`✓ built in 10.99s`） |
 
@@ -22,6 +22,12 @@
 ## 既有测试适配
 
 `tests/data/decision.test.mjs`、`tests/data/decision-gate.test.mjs` 原先将 `data.ts` 经 `transformWithOxc` 编译后从 data URL 导入；`data.ts` 改为按包名重导出 `@agent-optimize/shared/decision-route.mjs` 后裸说明符无法解析。两处加载头部改为 Vite `ssrLoadModule`（与 `cascade-run.test.mjs` 既有模式一致），断言未改，加载后关闭 server 避免进程挂起。
+
+## 试用中发现并修复
+
+- 现象：级联台点击"查看AI核对证据"时，弹窗显示"证据不足 / 辅助AI未给出单独理由"，但原始输出里实际有 `decision:"no"` 与 `reason`。
+- 根因：`createDefaultCascadeExecutor` 直接调用单节点入口 `judge*Input`，成功结果放在 `response.value`；编排器误读 `response.result`（HTTP 外壳字段），导致 `result` 恒为空对象、决策归 `unknown`、理由为空并触发暂停。
+- 修复：`services/api/cascade-nodes.mjs` 改读 `response.value ?? response.result ?? {}`；新增测试"默认节点执行器：读取单节点入口返回的 value"（先红后绿，全量 581 绿）。此前已缓存的旧级联结果仍显示为空理由，点击"重新排查"即走修复后的路径。
 
 ## 行为验证要点
 

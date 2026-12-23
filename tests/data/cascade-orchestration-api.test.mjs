@@ -99,6 +99,50 @@ test("编排器：节点抛错 → error 步骤、run 暂停并记录错误", as
   assert.equal(snap.error, "模型超时");
 });
 
+test("默认节点执行器：读取单节点入口返回的 value（decision/reason/detail），不把成功响应当空结果", async () => {
+  const { createDefaultCascadeExecutor } = await import("../../services/api/cascade-nodes.mjs");
+  const config = {
+    assist: {
+      configured: true,
+      mode: "chat",
+      model: "mock-model",
+      baseUrl: "http://127.0.0.1:1",
+      apiKey: "test-key",
+      referenceMode: "off",
+    },
+  };
+  const payloadJson = {
+    version: 3,
+    decision: "no",
+    reason: "齐全：任务、系统提示均在；一致：任务与系统提示互相冲突；归因：本步输入材料冲突。",
+    selectionFault: null,
+    askUser: null,
+  };
+  const executor = createDefaultCascadeExecutor({
+    getConfig: () => config,
+    getConfigRevision: () => "rev-1",
+  });
+  const verdict = await executor("D1", {
+    prior: [],
+    input: {
+      requestId: "req-1",
+      configRevision: "rev-1",
+      context: {
+        issueBrief: "为什么报错",
+        sessionId: "s-1",
+        traceId: "t-1",
+        chat: async () => ({ text: JSON.stringify(payloadJson) }),
+      },
+      nodeInputs: { D1: { breakdown: { task: { text: "任务" } } } },
+    },
+  });
+  assert.equal(verdict.decision, "no");
+  assert.equal(verdict.reason, payloadJson.reason);
+  assert.equal(verdict.detail.parsed.decision, "no");
+  assert.equal(verdict.detail.parsed.reason, payloadJson.reason);
+  assert.equal(verdict.detail.source, "api");
+});
+
 // —— 路由集成（注入脚本化节点执行器，验证 HTTP 壳与运行管理） ——
 const config = loadConfig({
   DATA_SOURCE: "export",
