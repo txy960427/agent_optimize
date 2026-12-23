@@ -166,28 +166,7 @@ try {
       }),
       entry = await fresh.newPage();
     await entry.goto(root + "/#/cases?trace=cd5c0f884399faff1f8d73bad9b6b95f");
-    // 数据源能力随服务端配置变化：配置了内网凭据时实时可用，未配置时禁用。
-    const sources = await (
-      await fetch(root + "/api/local-data/sources")
-    ).json();
-    const liveAvailable = sources.available.includes("live");
-    const preferred = liveAvailable ? "live" : "export";
-    await entry
-      .getByRole("radio", {
-        name: preferred === "live" ? "实时数据" : "本地导出",
-        exact: true,
-      })
-      .click();
-    await expect(
-      entry.getByRole("radio", {
-        name: preferred === "live" ? "实时数据" : "本地导出",
-        exact: true,
-      }),
-    ).toHaveAttribute("aria-checked", "true");
-    if (!liveAvailable)
-      await expect(
-        entry.getByRole("radio", { name: "实时数据", exact: true }),
-      ).toBeDisabled();
+    // 数据源默认实时；服务端未配置实时时前端自动回退默认来源，无需手动切换。
     await entry
       .getByRole("button", { name: "拆解这条 Trace", exact: true })
       .click();

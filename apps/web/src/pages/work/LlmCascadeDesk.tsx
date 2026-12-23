@@ -48,9 +48,11 @@ import {
 } from "../../domain/cascade-run";
 import {
   readAssistStepBundle,
+  readAssistStepBundleAsync,
   resolveAssistStepKey,
-  writeAssistCascadeResult,
+  writeAssistCascadeResultAsync,
 } from "../../domain/assist-result-storage";
+import type { CachePersistence } from "../../domain/local-cache-storage";
 import {
   deskDecisionBreakdown,
   deskEnvironmentBreakdown,
@@ -120,33 +122,43 @@ export function LlmCascadeDesk({ trace, inv, update, notify, onOpenDebug }: Prop
   const runAbortRef = useRef<AbortController | null>(null);
   const cascadeHydratedKey = useRef(`${trace.id}::${assistStepKey}::${entry}`);
 
-  function persistCascade(next: CascadeRun) {
-    writeAssistCascadeResult({
+  async function persistCascade(next: CascadeRun): Promise<CachePersistence> {
+    const { persistence } = await writeAssistCascadeResultAsync({
       traceId: trace.id,
       stepKey: assistStepKey,
       cascade: next,
       syncNodes: true,
     });
+    if (persistence === "failed") {
+      setError("排查进度未能写入本地缓存（浏览器存储不可用），刷新后可能丢失。");
+    }
+    return persistence;
   }
 
   function commitRun(next: CascadeRun) {
     setRun(next);
-    if (next.status !== "idle") persistCascade(next);
+    if (next.status !== "idle") void persistCascade(next);
   }
 
   useEffect(() => {
     const hydrateKey = `${trace.id}::${assistStepKey}::${entry}`;
-    if (cascadeHydratedKey.current === hydrateKey) return;
-    cascadeHydratedKey.current = hydrateKey;
-    const saved = readAssistStepBundle(trace.id, assistStepKey);
-    if (saved?.cascade && saved.cascade.entry === entry) {
-      // 刷新会在缓存里留下假 running 状态（页面里已没有在跑的任务），恢复时复位成已停止
-      const resumed = stopCascadeRun(saved.cascade);
-      if (resumed !== saved.cascade) persistCascade(resumed);
-      setRun(resumed);
-      return;
-    }
-    setRun(createCascadeRun({ entry, continueAfterFinding: false }));
+    const changed = cascadeHydratedKey.current !== hydrateKey;
+    if (changed) cascadeHydratedKey.current = hydrateKey;
+    let cancelled = false;
+    void readAssistStepBundleAsync(trace.id, assistStepKey).then((saved) => {
+      if (cancelled || runAbortRef.current) return;
+      if (saved?.cascade && saved.cascade.entry === entry) {
+        // 刷新会在缓存里留下假 running 状态（页面里已没有在跑的任务），恢复时复位成已停止
+        const resumed = stopCascadeRun(saved.cascade);
+        if (resumed !== saved.cascade) void persistCascade(resumed);
+        setRun(resumed);
+        return;
+      }
+      if (changed) setRun(createCascadeRun({ entry, continueAfterFinding: false }));
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [trace.id, assistStepKey, entry]);
 
   // 决策树走完（终态且已定位到待优化对象）即自动生成排查记录；
@@ -463,7 +475,7 @@ export function LlmCascadeDesk({ trace, inv, update, notify, onOpenDebug }: Prop
     if (stopRef.current) {
       setRun((prev) => {
         const next = stopCascadeRun(prev);
-        persistCascade(next);
+        void persistCascade(next);
         return next;
       });
     }
@@ -654,7 +666,7 @@ export function LlmCascadeDesk({ trace, inv, update, notify, onOpenDebug }: Prop
                 // 自愈：刷新后恢复的假「排查中」没有在跑的任务，abort 掐不到任何请求，直接收尾成已停止
                 setRun((prev) => {
                   const next = stopCascadeRun(prev);
-                  if (next !== prev) persistCascade(next);
+                  if (next !== prev) void persistCascade(next);
                   return next;
                 });
               }}

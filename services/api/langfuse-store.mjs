@@ -8,12 +8,15 @@ import { mapTrace, defaultDataDirectory } from './export-store.mjs';
 import { deriveSemanticTree } from './derive-semantic-tree.mjs';
 import { createLangfuseClient, normalizeObservation, buildTrace, traceSummary, generationCalls } from './langfuse-client.mjs';
 import { toolNamesOfTrace } from './message-text.mjs';
+import { groupRoundMembers, mergeRoundRootTrace, composeRoundTrace, roundKindOf, ROUND_VIEW_RULE } from './round-compose.mjs';
 import { filterSummaries, paginate, groupSessions, autoMode, resolveWindow, anchorWindow, withoutTime } from './trace-queries.mjs';
 
 const hash = value => createHash('sha256').update(value).digest('hex');
 const str = value => typeof value === 'string' ? value : JSON.stringify(value) ?? '';
 const timeOf = o => new Date(o.startTime ?? 0).getTime() || 0;
 
+// 191 整轮视图（服务端开关，默认原始）：只有显式 merged 且项目 ID 匹配时启用，
+// 其余（含未配置/非法值）一律逐条原始 Trace，不带任何轮次字段。
 const groupByTrace = rows => {
   const groups = new Map();
   for (const row of rows) {
@@ -22,6 +25,92 @@ const groupByTrace = rows => {
   }
   return groups;
 };
+
+// 合并模式：把一批逐条 Trace 条目按会话分组成整轮条目（纯内存只读）；
+// 单成员保持原条目，多成员用 mergeRoundRootTrace 合并成一条摘要/根级 Trace。
+function groupEntriesIntoRuns(entries) {
+  const out = new Map();
+  const sessions = new Map();
+  for (const [id, entry] of entries) {
+    const sid = entry.trace?.sessionId ?? entry.summary?.sessionId ?? '';
+    if (!sid) { out.set(id, entry); continue; }
+    if (!sessions.has(sid)) sessions.set(sid, []);
+    sessions.get(sid).push(entry);
+  }
+  for (const list of sessions.values()) {
+    const ordered = [...list].sort((a, b) =>
+      String(a.trace?.timestamp ?? a.summary?.startTime ?? '').localeCompare(String(b.trace?.timestamp ?? b.summary?.startTime ?? '')) ||
+      String(a.trace?.id ?? a.summary?.id).localeCompare(String(b.trace?.id ?? b.summary?.id)));
+    const byId = new Map(ordered.map(e => [e.trace?.id ?? e.summary.id, e]));
+    for (const run of groupRoundMembers(ordered.map(e => ({ id: e.trace?.id ?? e.summary.id, input: e.trace?.input ?? e.summary?.input })))) {
+      if (run.memberIds.length === 1) { out.set(run.headId, byId.get(run.headId)); continue; }
+      const members = run.memberIds.map(id => byId.get(id));
+      const trace = mergeRoundRootTrace(members.map(m => ({ trace: m.trace })));
+      const mapping = mapTrace(trace);
+      const caseIds = [...new Set(members.flatMap(m => m.summary?.caseIds ?? []))];
+      const summary = traceSummary(trace, mapping, caseIds);
+      summary.memberIds = run.memberIds;
+      if (members.some(m => m.summary?.rootsOnly || m.trace?.rootsOnly)) { summary.rootsOnly = true; trace.rootsOnly = true; }
+      out.set(run.headId, { trace, mapping, summary, fingerprint: null, memberIds: run.memberIds });
+    }
+  }
+  return out;
+}
+
+// 由根记录列表构建逐条条目（窗口/会话直达共用的根级口径）。
+function entriesFromRootRows(rows, cases) {
+  const built = new Map();
+  for (const [traceId, observations] of groupByTrace(rows)) {
+    const trace = buildTrace(observations);
+    const summary = traceSummary(trace, mapTrace(trace), cases.filter(c => c.traceIds.includes(traceId)).map(c => c.id));
+    built.set(traceId, { trace, summary });
+  }
+  return built;
+}
+
+// 跨时间窗边界：窗口内出现续跑/连续碎片，或轮次位于窗口起止边缘时，
+// 有界补取该会话完整根目录，回补成完整轮次；只纳入与窗口命中相交的轮，不引入窗口外无关问答。
+const BOUNDARY_EDGE_MS = 5 * 60 * 1000;
+const BOUNDARY_SESSION_CAP = 12;
+async function supplementWindowRuns(records, cases, fromStartTime, toStartTime, api) {
+  const fromMs = Date.parse(fromStartTime);
+  const toMs = Date.parse(toStartTime);
+  const sessions = new Map();
+  for (const [id, entry] of records) {
+    const sid = entry.trace?.sessionId ?? entry.summary?.sessionId;
+    if (!sid) continue;
+    let group = sessions.get(sid);
+    if (!group) {
+      group = { ids: new Set(), signal: false, near: false };
+      sessions.set(sid, group);
+    }
+    group.ids.add(id);
+    const kind = roundKindOf(entry.trace?.input ?? entry.summary?.input);
+    if (kind === 'resume' || kind === 'cont') group.signal = true;
+    const ms = Date.parse(entry.trace?.timestamp ?? entry.summary?.startTime ?? '');
+    if (Number.isFinite(ms) && (ms <= fromMs + BOUNDARY_EDGE_MS || ms >= toMs - BOUNDARY_EDGE_MS)) group.near = true;
+  }
+  const candidates = [...sessions.entries()]
+    .filter(([, group]) => group.signal || group.near)
+    .sort((a, b) => Number(b[1].signal) - Number(a[1].signal))
+    .slice(0, BOUNDARY_SESSION_CAP);
+  for (const [sid, group] of candidates) {
+    try {
+      const rows = await api.listObservations({ sessionId: sid, isRootObservation: true, fields: 'core,basic,io' });
+      const grouped = groupEntriesIntoRuns(entriesFromRootRows(rows, cases));
+      for (const [key, entry] of [...records]) {
+        if ((entry.trace?.sessionId ?? entry.summary?.sessionId) === sid) records.delete(key);
+      }
+      for (const [runId, run] of grouped) {
+        const ids = run.memberIds?.length ? run.memberIds : [runId];
+        if (!ids.some(id => group.ids.has(id))) continue;
+        // 非枚举标记：仅在筛选时放行跨窗命中，不进入序列化契约。
+        Object.defineProperty(run.summary, 'windowHit', { value: true, enumerable: false, configurable: true });
+        records.set(runId, run);
+      }
+    } catch { /* 补读失败保留窗口内已有分组，不扩大读取范围 */ }
+  }
+}
 
 // 案例附带材料（summary/sop_conclusion）只存在于本地导出，继续从 data 目录读取，不伪造平台数据。
 async function loadCaseFiles(dataDirectory) {
@@ -54,6 +143,7 @@ export function createLangfuseStore({
   now = () => Date.now(),
 } = {}) {
   const api = client ?? createLangfuseClient(config.langfuse);
+  const roundView = config?.roundView?.enabled === true;
   const ttl = cacheTtlMs ?? config?.langfuse?.cacheTtlMs ?? 60000;
   // 窗口缓存：key=窗口起止ISO。默认窗口锚定"最新有数据的一天"，避免每次全量90天拉取。
   // 过期后先返回上一份（stale），刷新放在后台；打开单条会话不走这里。
@@ -130,10 +220,12 @@ export function createLangfuseStore({
         trace.rootsOnly = true;
         records.set(traceId, { trace, mapping, summary, fingerprint: null });
       }
-      const summaries = [...records.values()].map(e => e.summary).sort((a, b) => b.startTime.localeCompare(a.startTime));
+      if (roundView) await supplementWindowRuns(records, cases, fromStartTime, toStartTime, api);
+      const viewRecords = roundView ? groupEntriesIntoRuns(records) : records;
+      const summaries = [...viewRecords.values()].map(e => e.summary).sort((a, b) => b.startTime.localeCompare(a.startTime));
       const manifest = {
         version: hash(JSON.stringify([fromStartTime, toStartTime, summaries.map(t => [t.id, t.startTime])])),
-        traceCount: records.size,
+        traceCount: viewRecords.size,
         sessionCount: new Set(summaries.map(t => t.sessionId).filter(Boolean)).size,
         tracesWithoutSession: summaries.filter(t => !t.sessionId).length,
         observationCount: summaries.reduce((n, t) => n + t.observationCount, 0),
@@ -145,7 +237,7 @@ export function createLangfuseStore({
         caseCount: cases.length,
         mode: 'langfuse-live',
       };
-      const store = { records, summaries, cases, manifest, window, observationCounts: new Map(), statsPending: true };
+      const store = { records: viewRecords, summaries, cases, manifest, window, observationCounts: new Map(), statsPending: true };
       windowCache.set(key, { store, loadedAt: now() });
       if (windowCache.size > 8) windowCache.delete(windowCache.keys().next().value);
       // 第二阶段：逐Trace统计（记录数/模型数/循环锚点/错误）后台补齐，不阻塞首屏。
@@ -170,15 +262,28 @@ export function createLangfuseStore({
           if (r.level === 'ERROR') bump(errorCounts, r.traceId);
           if (r.level === 'WARNING') bump(warningCounts, r.traceId);
         }
-        for (const [traceId, entry] of records) {
+        for (const [runId, entry] of viewRecords) {
           const s = entry.summary;
-          const count = store.observationCounts.get(traceId);
-          if (count != null) { s.observationCount = count; s.rootsOnly = count > entry.trace.observations.length; entry.trace.rootsOnly = s.rootsOnly; }
+          const ids = entry.memberIds?.length ? entry.memberIds : [runId];
+          // 跨窗补读成员不在本窗口统计里：保留补读摘要，不用部分成员计数覆盖。
+          if (ids.length > 1 && !ids.every(id => store.observationCounts.has(id))) continue;
+          // 计数 map 是稀疏的（只有命中的真实 trace 才有键），按存在值求和；全部缺失时回退原摘要值。
+          const sumOf = (map) => {
+            const vals = ids.map(id => map.get(id)).filter(v => v != null);
+            return vals.length ? vals.reduce((n, v) => n + v, 0) : null;
+          };
+          const count = sumOf(store.observationCounts);
+          if (count != null) {
+            s.observationCount = count;
+            s.rootsOnly = count > entry.trace.observations.length;
+            entry.trace.rootsOnly = s.rootsOnly;
+            if (ids.length > 1) store.observationCounts.set(runId, count);
+          }
           // 根记录列表不含子记录：以下计数为服务端聚合近似，打开详情后以完整映射为准。
-          s.loopCount = modelCounts.get(traceId) ?? s.loopCount;
-          s.generationCount = generationCounts.get(traceId) ?? s.generationCount;
-          s.errorCount = errorCounts.get(traceId) ?? s.errorCount;
-          s.warningCount = warningCounts.get(traceId) ?? s.warningCount;
+          s.loopCount = sumOf(modelCounts) ?? s.loopCount;
+          s.generationCount = sumOf(generationCounts) ?? s.generationCount;
+          s.errorCount = sumOf(errorCounts) ?? s.errorCount;
+          s.warningCount = sumOf(warningCounts) ?? s.warningCount;
         }
         manifest.observationCount = Number(countRows[0]?.count_count ?? 0) || summaries.reduce((n, t) => n + t.observationCount, 0);
         manifest.errorCount = Number(errorRows[0]?.count_count ?? 0) || summaries.reduce((n, t) => n + t.errorCount, 0);
@@ -260,6 +365,17 @@ export function createLangfuseStore({
     try { return await task; } finally { pendingTraces.delete(id); }
   }
 
+  // 搜索深扫按整轮取完整观测：合并模式下把成员的真实完整 Trace 拼成一条扫描载体；
+  // 单成员或原始模式与 fullTrace 完全一致。
+  async function fullScanEntry(summary) {
+    const ids = summary?.memberIds?.length > 1 ? summary.memberIds : [summary.id];
+    if (ids.length === 1) return fullTrace(summary.id);
+    const parts = await Promise.all(ids.map(id => fullTrace(id)));
+    if (parts.some(p => !p)) return null;
+    const trace = mergeRoundRootTrace(parts.map(p => ({ trace: p.trace })));
+    return { ...parts[0], trace };
+  }
+
   const coverageOf = (store, scope, scanned, extra = {}) => ({
     scope: scope === 'all'
       ? 'Trace与时间窗口内有界扫描的Observation原文；不代表内网全库'
@@ -294,7 +410,7 @@ export function createLangfuseStore({
         // 预算内的Trace（含单条超预算的首条）始终完整扫描，不割裂上下文。
         const expected = store.observationCounts.get(summary.id) ?? summary.observationCount;
         if (scanned > 0 && expected > budget) { truncated = true; break; }
-        const entry = await fullTrace(summary.id);
+        const entry = await fullScanEntry(summary);
         if (!entry) continue;
         const cost = entry.trace.observations.length;
         budget -= cost;
@@ -435,9 +551,13 @@ export function createLangfuseStore({
       stale = cached.stale;
     }
     stampCases(fetched, cases);
+    // 合并模式：按会话把成员条目归成整轮条目（单成员条目保持不变）。
+    const items = roundView
+      ? [...groupEntriesIntoRuns(new Map(fetched.map(item => [item.summary.id, item]))).values()]
+      : fetched;
     return {
-      summaries: fetched.map(item => item.summary),
-      traces: new Map(fetched.map(item => [item.summary.id, item.trace])),
+      summaries: items.map(item => item.summary),
+      traces: new Map(items.map(item => [item.summary.id, item.trace])),
       truncated,
       stale,
     };
@@ -480,7 +600,7 @@ export function createLangfuseStore({
     const schedule = () => {
       while (inflight.size < DEEP_CONCURRENCY && next < pending.length) {
         const index = next++;
-        inflight.set(index, fullTrace(pending[index].id));
+        inflight.set(index, fullScanEntry(pending[index]));
       }
     };
     schedule();
@@ -576,10 +696,9 @@ export function createLangfuseStore({
   async function pullSession(id) {
     const cases = await casesCached();
     const rows = await api.listObservations({ sessionId: id, isRootObservation: true, fields: 'core,basic,io' });
-    const traces = [...groupByTrace(rows)].map(([traceId, observations]) => {
-      const trace = buildTrace(observations);
-      return traceSummary(trace, mapTrace(trace), cases.filter(c => c.traceIds.includes(traceId)).map(c => c.id));
-    }).sort((a, b) => a.startTime.localeCompare(b.startTime));
+    const built = entriesFromRootRows(rows, cases);
+    const view = roundView ? groupEntriesIntoRuns(built) : built;
+    const traces = [...view.values()].map(entry => entry.summary).sort((a, b) => a.startTime.localeCompare(b.startTime));
     sessionCache.set(id, { traces, at: now() });
     if (sessionCache.size > 32) sessionCache.delete(sessionCache.keys().next().value);
     return traces;
@@ -638,12 +757,82 @@ export function createLangfuseStore({
 
   function mergeToolNames(traces, toolNamesById) {
     if (!toolNamesById.size) return traces;
-    return traces.map(trace => (toolNamesById.has(trace.id) ? { ...trace, toolNames: toolNamesById.get(trace.id) } : trace));
+    return traces.map(trace => {
+      const ids = trace.memberIds?.length ? trace.memberIds : [trace.id];
+      const names = [...new Set(ids.flatMap(id => toolNamesById.get(id) ?? []))];
+      return names.length ? { ...trace, toolNames: names } : trace;
+    });
+  }
+
+  // 合并模式 detail：任一成员（含主 ID）反查到所属整轮，逐条完整读取后组合成一条完整拆解视图。
+  // 单成员或找不到轮次返回 null，交回原有单条路径；成员缺失/结构冲突抛 503，不伪装成整轮成功。
+  async function composeDetail(id, entry) {
+    const sessionId = entry.trace.sessionId;
+    if (!sessionId) return null;
+    // 以完整会话（sessionId 全量根目录，不受列表时间窗截断）确定轮次成员，避免把部分窗口当完整轮。
+    let sessionSummaries = [];
+    try {
+      const cached = sessionCache.get(sessionId);
+      sessionSummaries = cached && now() - cached.at < ttl ? cached.traces : await refreshSession(sessionId);
+    } catch {
+      const known = summariesInWindows(sessionId)?.find(t => t.id === id || (t.memberIds ?? []).includes(id));
+      if ((known?.memberIds?.length ?? 0) > 1) {
+        const error = new Error('无法读取完整会话记录，无法组合本轮视图'); error.statusCode = 503; throw error;
+      }
+      return null;
+    }
+    const run = sessionSummaries.find(t => t.id === id || (t.memberIds ?? []).includes(id));
+    if (!run || !(run.memberIds?.length > 1)) return null;
+    const memberIds = run.memberIds;
+    const parts = [];
+    for (const memberId of memberIds) {
+      const part = memberId === entry.trace.id ? entry : await fullTrace(memberId);
+      if (!part) { const error = new Error('本轮记录不完整：缺少成员记录 ' + memberId); error.statusCode = 503; throw error; }
+      parts.push(part);
+    }
+    const members = parts.map(p => ({ trace: p.trace, tree: deriveSemanticTree(p.trace.observations), mapping: p.mapping }));
+    const composed = composeRoundTrace(members);
+    if (!composed.ok) { const error = new Error('无法组合本轮记录：' + composed.reason); error.statusCode = 503; throw error; }
+    const cases = await casesCached();
+    const { trace, semanticTree, mapping } = composed;
+    const fresh = {
+      observationCount: trace.observations.length,
+      loopCount: mapping.loops.length,
+      generationCount: trace.observations.filter(o => o.type === 'GENERATION').length,
+      errorCount: trace.observations.filter(o => (o.level ?? 'DEFAULT') === 'ERROR').length,
+      warningCount: trace.observations.filter(o => (o.level ?? 'DEFAULT') === 'WARNING').length,
+      rootsOnly: false,
+    };
+    const located = recordInWindows(trace.id);
+    if (located?.entry) Object.assign(located.entry.summary, fresh);
+    Object.assign(run, fresh);
+    const caseIds = cases.filter(c => c.traceIds.some(tid => memberIds.includes(tid))).map(c => c.id);
+    const fingerprint = hash(JSON.stringify([ROUND_VIEW_RULE, ...parts.map(p => [p.trace.id, p.fingerprint])]));
+    return {
+      ...run, ...fresh, id: trace.id, caseIds,
+      rawInput: trace.input, rawOutput: trace.output, observations: trace.observations,
+      loops: mapping.loops,
+      requestId: mapping.requestIds[0] ?? mapping.containerIds[0] ?? '',
+      deliveryId: mapping.deliveryIds.at(-1) ?? mapping.containerIds[0] ?? '',
+      mapping, semanticTree,
+      source: {
+        version: located?.store.manifest.version ?? fingerprint, fingerprint,
+        origins: [{ file: 'langfuse', index: 0, fingerprint }],
+        observationCount: trace.observations.length,
+        platform: '内网 Langfuse v4 API',
+      },
+      related: sessionSummaries.filter(x => x.id !== trace.id),
+      caseReferences: cases.filter(c => c.traceIds.some(tid => memberIds.includes(tid))),
+    };
   }
 
   async function detail(id) {
     const entry = await fullTrace(id);
     if (!entry) return null;
+    if (roundView) {
+      const composed = await composeDetail(id, entry);
+      if (composed) return composed;
+    }
     const { trace, mapping, fingerprint } = entry;
     const cases = await casesCached();
     const located = recordInWindows(id);

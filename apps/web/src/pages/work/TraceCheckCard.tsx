@@ -14,7 +14,7 @@ type Props = {
   chosen: Observation | undefined;
   setModelChoice: (value: string) => void;
   nav: (changes: Partial<TimelineState>, fields?: Partial<Investigation>) => void;
-  confirm: () => void;
+  confirm: (mode?: "llm" | "manual") => void;
   error: string;
 };
 
@@ -91,13 +91,24 @@ export function TraceCheckCard({
         <p>当前没有关联决策模型，确认后直接检查执行与流程。</p>
       )}
       <div className="tw-check-actions">
-        <button
-          type="button"
-          className="tw-check-dismiss"
-          onClick={() => nav({ checking: undefined })}
-        >
-          收起
-        </button>
+        <div className="tw-check-actions-left">
+          <button
+            type="button"
+            className="tw-check-dismiss"
+            onClick={() => nav({ checking: undefined })}
+          >
+            收起
+          </button>
+          {check.verdict !== "unknown" && (
+            <button
+              type="button"
+              className="tw-check-dismiss"
+              onClick={() => writeCheck({ verdict: "unknown" })}
+            >
+              证据不足
+            </button>
+          )}
+        </div>
         <div className="tw-check-actions-main">
           {check.verdict === "unknown" ? (
             <>
@@ -107,17 +118,19 @@ export function TraceCheckCard({
               >
                 改回确认偏差
               </Button>
-              <Button onClick={confirm}>记录缺口</Button>
+              <Button onClick={() => confirm()}>记录缺口</Button>
             </>
           ) : (
             <>
+              <Button onClick={() => confirm("llm")}>
+                从此开始AI辅助核对
+              </Button>
               <Button
                 variant="secondary"
-                onClick={() => writeCheck({ verdict: "unknown" })}
+                onClick={() => confirm("manual")}
               >
-                证据不足
+                从此开始人工核对
               </Button>
-              <Button onClick={confirm}>确认候选位置</Button>
             </>
           )}
         </div>

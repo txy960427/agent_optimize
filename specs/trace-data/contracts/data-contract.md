@@ -150,3 +150,17 @@ Langfuse API 凭据保留在服务端。用户授权范围随查询和证据读�
 上下文角色与阅读来源分组独立：role=tool可能承载工具定义，不能一律归为执行反馈。分组只辅助阅读，保留原消息序号与结构；零计数不证明来源缺失。EvidenceRef实际记录字段/消息路径，原文折叠不等于数据截断。
 
 本机调查key为agent-tuning-real-export-v1，与旧模拟记录隔离。保存字段含Trace ID、源指纹、映射修正、选定模型、人工判据、引用与验证文本，不保存整包原始数据。源指纹变化需复核。空Session不用于关联其他空Session记录。参考分析作为caseReferences保留来源，不注入用户答案。
+
+## v0.10 实时 Langfuse 与 191 整轮只读视图（2026-12-22）
+
+- 只读接口：`GET /api/local-data/sources`、`manifest`、`traces`、`sessions`、`sessions/:id`、`traces/:id`、`traces/:id/raw`、`cases`；`source=live|export` 与 `project=<id>` 仅用于选择数据源/项目，不进入查询过滤参数。所有写请求拒绝；凭据只在服务端。
+- 191 整轮视图（仅实时 `10.8.167.191` 且服务端开关启用时）：
+  - 摘要新增可选 `memberIds?: string[]`，只出现在成员多于一条的整轮运行上；`id` 为轮头真实 Trace ID，`input` 取轮头原始输入，`output` 取轮内最后一条有助手文本的成员原文，`observationCount`/`errorCount` 等按成员汇总。单成员、其他项目、离线导出与原始模式不带 `memberIds` 或任何轮次标签字段。
+  - `traces/:id` 接受主 ID 或任意成员真实 ID，返回同一条整轮视图（`id` 规范为主 ID，保留有序 `memberIds`）；`observations` 保留每条真实 `traceId`/`observationId`/`parentObservationId`，不重键、不改父链；`rawInput`/`rawOutput` 与 `semanticTree` 来自逐成员派生后组合。跨成员被中断的同一 `tool_call_id` 工具结果（含 TOOL 记录、内联 tools 结果与段级散记录）归回发起它的步骤，原待授权批次保留为 wrapper，异常随真实记录归位，不把上一步的工具报错算到下一步。`source.fingerprint` 为整轮组合指纹 `hash([ROUND_VIEW_RULE, ...有序成员 [traceId, 原始指纹]])`，原单条指纹仍可按真实成员 ID 从 `/raw` 或原始模式取得。
+  - 同号 Observation 跨成员冲突时拒绝合并，`traces/:id` 返回 503 明确错误并允许按原始 ID 回查；不返回残缺整轮。
+  - 列表/成员读取跨时间窗时按受影响会话有界补取完整根目录，只回补与窗口命中相交的整轮；统计缺失成员时不用部分成员计数覆盖。
+- 开关与回退：环境变量 `LANGFUSE_191_TRACE_MODE` 默认 `raw`（仅认 `merged`），`LANGFUSE_191_PROJECT_ID` 精确绑定 191 项目 ID（要求项目名 `10.8.167.191`）；不匹配、未配置或非法值一律走逐条原始行为。回退只需切回 `raw`（或移除环境变量）并重启 API 服务、刷新页面，无需重编或清缓存；原始数据与 `/raw` 始终不变。
+- 排查记录与缓存身份：
+  - `Investigation` 新增可选 `sourceScope?: string`（数据源+项目查询串）与 `evidenceKind?: 'single' | 'round'`；与 `sourceFingerprint` 共同构成证据范围。复用已有排查要求三项完全一致；旧记录缺字段或来源/模式/指纹不一致时进入只读待复核，不自动改绑或写回。
+  - 已生成排查记录：旧 `agent-tuning-settle-records-v1` 按 Trace ID 的槽位保留读取、不迁移；带证据范围的新记录写入独立版本化键 `agent-tuning-settle-records-v2`，槽位为 `[sourceScope, evidenceKind, traceId, sourceFingerprint]`，同主 ID 的整轮与单条记录互不覆盖。
+  - 辅助定位与节点判断结果缓存以「数据源+项目 + 材料/问题范围哈希」作为槽位（`scopedDataScope`），旧模式/旧材料结果保留但不复用；旧请求返回不得覆盖新范围结果。

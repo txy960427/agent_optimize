@@ -66,7 +66,6 @@
   background: #fff;
 }
 .practice-tools .pt-history-trigger:hover { color: #2457b5; background: #edf2fb; }
-.practice-tools .pt-source-switch button { min-height: 30px; }
 /* 实操台与指南同构：左侧目录固定，右侧内容自适应。
    全站顶栏、shell与sidebar共享同一高度变量。 */
 .app-shell.practice-shell {
@@ -82,7 +81,7 @@
   background: #f0f3f8;
   border-right: 1px solid #dce1e8;
 }
-/* 实操操作区的数据源切换，与全站顶栏分开。 */
+/* 实操操作区的数据源栏（项目下拉 + 调试台入口 + AI 配置），与全站顶栏分开。 */
 .pt-source-bar {
   display: inline-flex;
   align-items: center;
@@ -99,36 +98,26 @@
   font-size: 11px;
   padding: 0 6px;
 }
-.pt-source-switch {
+.pt-debug-entry {
   display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 2px;
-  border: 1px solid #dce1e8;
-  border-radius: 7px;
-  background: #edf1f6;
-}
-.pt-source-switch button {
-  display: inline-flex;
-  align-items: center;
   gap: 5px;
-  border: 0;
+  align-items: center;
+  height: 30px;
+  padding: 4px 9px;
+  border: 1px solid #dce1e8;
   border-radius: 5px;
-  background: transparent;
+  background: #fff;
   color: #56647b;
   font-size: 11px;
-  padding: 4px 9px;
-  cursor: pointer;
   white-space: nowrap;
+  cursor: pointer;
 }
-.pt-source-switch button:hover {
-  color: #253043;
+.pt-debug-entry:hover {
+  color: #2456b8;
+  border-color: #b4c7e8;
+  background: #edf2fb;
 }
-.pt-source-switch button.active {
-  background: #2e65d3;
-  color: #fff;
-}
-.pt-source-switch button:focus-visible {
+.pt-debug-entry:focus-visible {
   outline: 2px solid #7ea4e8;
   outline-offset: 1px;
 }
@@ -137,28 +126,17 @@
     display: block;
   }
 }
-.pt-source-label-short {
-  display: none;
-}
 @media (max-width: 600px) {
-  .pt-source-switch button {
+  .pt-debug-entry {
     padding: 4px 6px;
     font-size: 10px;
   }
-  .pt-source-label {
-    display: none;
-  }
-  .pt-source-label-short {
-    display: inline;
-  }
-
 }
 @media (max-width: 380px) {
-
-  .pt-source-switch button {
+  .pt-debug-entry {
     padding: 4px 5px;
   }
-  .pt-source-switch button svg {
+  .pt-debug-entry svg {
     display: none;
   }
 }
@@ -4924,14 +4902,21 @@
 .pt-settle-brief {
   white-space: pre-wrap;
 }
-.practice-shell .pt-settle-section p,
-.practice-shell .pt-settle-clip p {
+.pt-settle-record .pt-settle-purpose {
   margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #667284;
+}
+.pt-settle-record .pt-settle-clip-text {
+  margin: 6px 0 0;
   font-size: 13px;
   line-height: 1.55;
   color: #43546c;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
-.practice-shell .pt-settle-section em,
+.pt-settle-clip-text em,
 .pt-settle-clip summary em {
   display: inline-block;
   min-width: 2.5em;
@@ -4956,23 +4941,14 @@
 }
 .pt-settle-path {
   margin: 0;
-  padding-left: 1.2em;
+  padding: 0;
+  list-style: none;
   display: grid;
-  gap: 10px;
+  gap: 6px;
 }
 .pt-settle-path li strong {
   font-weight: 650;
   color: #1f2a3d;
-}
-.pt-settle-path li small {
-  margin-left: 6px;
-  font-size: 11px;
-  color: #2e65d3;
-}
-.practice-shell .pt-settle-path li p {
-  margin: 4px 0 0;
-  font-size: 12px;
-  color: #667284;
 }
 .pt-settle-actions {
   display: flex;
@@ -4982,15 +4958,10 @@
   padding-top: 8px;
   border-top: 1px solid #e6eaf0;
 }
-/* 排查记录弹窗：概要条 + 分层时间线 + 折叠存档。 */
+/* 排查记录弹窗：概要条 + 分层判定路径 + 折叠存档。 */
 .pt-settle-verdict {
   padding-left: 10px;
   border-left: 3px solid #2456b8;
-}
-.pt-settle-purpose {
-  margin: 0;
-  font-size: 12px;
-  color: #667284;
 }
 .pt-settle-mode-tag {
   margin-left: 8px;
@@ -5003,15 +4974,9 @@
   border: 1px solid #c4d5f7;
   white-space: nowrap;
 }
-.pt-settle-tier-hint {
-  margin: 0;
-  font-size: 12px;
-  line-height: 1.55;
-  color: #8390a2;
-}
 .pt-settle-timeline {
   padding-left: 0;
-  gap: 6px;
+  gap: 8px;
 }
 .pt-settle-step {
   position: relative;
@@ -5055,26 +5020,34 @@
 }
 .pt-settle-step-body {
   min-width: 0;
-  padding-bottom: 6px;
+  padding-bottom: 2px;
 }
-.pt-settle-step-head {
+.pt-settle-record .pt-settle-step-head {
   margin: 0;
   display: flex;
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
   font-size: 13px;
+  line-height: 1.5;
+  color: #43546c;
   min-width: 0;
 }
-.pt-settle-step-head small {
-  margin-left: 2px;
+.pt-settle-step.is-source .pt-settle-step-head strong,
+.pt-settle-step.is-landing .pt-settle-step-head strong {
+  font-size: 14px;
 }
 .pt-settle-step-verdict {
   font-size: 12px;
-  color: #43546c;
+  color: #8390a2;
+}
+.pt-settle-step-verdict.is-no {
+  color: #b53743;
+  font-weight: 650;
 }
 .pt-settle-mark {
   font-style: normal;
+  font-weight: 600;
   font-size: 11px;
   line-height: 1.4;
   padding: 1px 7px;
@@ -5087,6 +5060,22 @@
   background: #edf3ff;
   color: #2456b8;
   border-color: #c4d5f7;
+}
+.pt-settle-record .pt-settle-step-note {
+  margin: 5px 0 0;
+  padding-left: 10px;
+  border-left: 2px solid #e8ecf2;
+  font-size: 13px;
+  line-height: 1.65;
+  color: #43546c;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.pt-settle-step.is-source .pt-settle-step-note {
+  border-left-color: #efcdd2;
+}
+.pt-settle-step.is-landing .pt-settle-step-note {
+  border-left-color: #c9d8f7;
 }
 .pt-settle-evidence {
   margin-left: auto;
@@ -5103,11 +5092,7 @@
   border-color: #2e65d3;
   color: #2456b8;
 }
-.practice-shell .pt-settle-timeline li p {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-/* 灰点收起行：判是排除项，一行 + 点开看理由 */
+/* 灰点收起行：连续判是步合并为一行「已排除 N 步」，点开看各步理由 */
 .pt-settle-step.is-dim .pt-settle-step-dim {
   min-width: 0;
   padding-bottom: 4px;
@@ -5116,10 +5101,11 @@
   cursor: pointer;
   list-style: none;
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: 6px;
   flex-wrap: wrap;
   font-size: 12px;
+  line-height: 1.5;
   color: #8390a2;
 }
 .pt-settle-step.is-dim .pt-settle-step-dim > summary::-webkit-details-marker {
@@ -5133,21 +5119,42 @@
 .pt-settle-step.is-dim .pt-settle-step-dim[open] > summary::after {
   content: "▾";
 }
+.pt-settle-dim-label {
+  font-weight: 600;
+  color: #778397;
+}
+.pt-settle-dim-names {
+  color: #95a0ae;
+}
+.pt-settle-dim-list {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+}
+.pt-settle-record .pt-settle-dim-item .pt-settle-step-head {
+  font-size: 12px;
+}
 .pt-settle-step.is-dim .pt-settle-step-dim strong {
   font-weight: 550;
   color: #778397;
 }
-.pt-settle-step.is-dim .pt-settle-step-verdict {
+.pt-settle-record .pt-settle-dim-item .pt-settle-step-verdict {
   color: #8390a2;
+  font-weight: 400;
 }
-.pt-settle-step.is-dim .pt-settle-step-dim > summary small {
-  opacity: 0.75;
+.pt-settle-record .pt-settle-dim-item .pt-settle-step-note {
+  margin-top: 3px;
+  padding-left: 8px;
+  border-left-color: #edf0f5;
+  font-size: 12px;
+  line-height: 1.6;
+  color: #778397;
 }
 .pt-settle-step.is-dim .pt-settle-evidence {
   border-color: #edf0f5;
   color: #778397;
 }
-/* 打开弹窗时线索步淡黄闪一下，把视线引到 ★/⇒ */
+/* 打开弹窗时源头步与落点步淡黄闪一下，把视线引到两个锚点 */
 @keyframes pt-settle-clue-flash {
   from {
     background: #fff3d6;
@@ -5156,7 +5163,8 @@
     background: transparent;
   }
 }
-.pt-settle-step.is-clue > .pt-settle-step-body {
+.pt-settle-step.is-source > .pt-settle-step-body,
+.pt-settle-step.is-landing > .pt-settle-step-body {
   border-radius: 6px;
   animation: pt-settle-clue-flash 1.8s ease-out 1;
 }

@@ -1,6 +1,7 @@
 import { ArrowLeft, GitBranch } from "lucide-react";
 import type { Investigation } from "../../domain/data";
 import { practiceState } from "../../domain/practice";
+import { scopeDrift, scopeOfTrace } from "../../domain/evidence-scope";
 import { useTrace } from "../../api/realData";
 import { Button, Empty } from "../../components/ui";
 import { PracticeDecision } from "./PracticeDecision";
@@ -37,9 +38,7 @@ export function Workbench(props: Props) {
     );
 
   const { inv, update, go } = props;
-  const stale =
-    !!inv.sourceFingerprint &&
-    inv.sourceFingerprint !== trace.source.fingerprint;
+  const stale = !!scopeDrift(inv, scopeOfTrace(trace));
   if (inv.stage < 2 || inv.reviewRequired || stale)
     return (
       <TraceTimeline

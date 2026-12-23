@@ -40,7 +40,7 @@
 }
 /* 不在这里写 padding：结构行（步骤/边界）自己控制缩进，
    否则这条规则比 .tw-step 更具体，会把时间线文字拉回左缘、压到圆点上。 */
-.tw :not(.pt-source-switch):not(.segments):not(.tw-chips):not(.tw-phase-tabs) > button:not(.btn):not(.pt-history-trigger) {
+.tw :not(.pt-source-bar):not(.segments):not(.tw-chips):not(.tw-phase-tabs) > button:not(.btn):not(.pt-history-trigger) {
   border: 0;
   background: none;
   color: #476b9c;
@@ -1871,10 +1871,16 @@
 }
 .tw-check-actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
   gap: 12px;
   margin-top: 12px;
+}
+.tw-check-actions-left {
+  display: flex;
+  align-items: center;
+  gap: 14px;
 }
 .tw-check-dismiss {
   padding: 0;

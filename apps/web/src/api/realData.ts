@@ -5,7 +5,7 @@ import { contentText as readContentText, messagesOf as readMessagesOf, recordTex
 import type { Manifest } from '@agent-optimize/shared/local-data';
 import './contract';
 export type { Manifest };
-export type TraceSummary={id:string;sessionId:string;name:string;startTime:string;duration:number|null;input:string;output:string;toolNames?:string[];userId?:string;observationCount:number;loopCount:number;generationCount:number;errorCount:number;warningCount:number;caseIds:string[];sources:string[];match?:{field:string;snippet:string};rootsOnly?:boolean};
+export type TraceSummary={id:string;sessionId:string;name:string;startTime:string;duration:number|null;input:string;output:string;toolNames?:string[];userId?:string;observationCount:number;loopCount:number;generationCount:number;errorCount:number;warningCount:number;caseIds:string[];sources:string[];match?:{field:string;snippet:string};rootsOnly?:boolean;memberIds?:string[]};
 type CaseReference={id:string;file:string;summary:string;traceIds:string[];analysis?:Record<string,unknown>|null};
 // 语义树（服务端推导，原始数据不变）：agent段=模型驱动步骤区；workflow段=流程节点区；
 // step=一次决策循环（指南"步骤"）；action.child / step.child=子运行下钻入口。

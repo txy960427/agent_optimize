@@ -17,6 +17,23 @@ function langfuseProjectId(publicKey) {
   return createHash('sha256').update(publicKey).digest('hex').slice(0, 8);
 }
 
+// 191 整轮视图开关：LANGFUSE_191_TRACE_MODE 只认 merged，其余（含未配置/非法值）一律 raw；
+// LANGFUSE_191_PROJECT_ID 绑定实际项目 ID，避免仅凭项目名启用。
+export function readRoundView(env) {
+  const mode = (env.LANGFUSE_191_TRACE_MODE ?? '').trim().toLowerCase();
+  return {
+    mode: mode === 'merged' ? 'merged' : 'raw',
+    projectId: (env.LANGFUSE_191_PROJECT_ID ?? '').trim(),
+  };
+}
+
+export function roundViewFor(project, roundView) {
+  return Boolean(
+    roundView && roundView.mode === 'merged' && roundView.projectId &&
+    project?.name === '10.8.167.191' && project?.id === roundView.projectId,
+  );
+}
+
 const positiveInt = (env, name, fallback) => {
   const raw = env[name];
   if (raw == null || raw === '') return fallback;
@@ -47,6 +64,8 @@ export function loadConfig(env = readEnvFile()) {
   const projects = readProjects(env, baseUrl, publicKey, secretKey);
   return {
     dataSource,
+    // 191 整轮视图开关：默认 raw；只有显式 merged 且绑定项目 ID 与配置名匹配才启用。
+    roundView: readRoundView(env),
     langfuse: {
       baseUrl,
       publicKey,

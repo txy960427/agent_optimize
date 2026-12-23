@@ -53,7 +53,8 @@ export function filterSummaries(summaries, query, { rawOf, hits, includeObservat
     if (user && (summary.userId ?? '') !== user) return false;
     if (sid && (summary.sessionId ?? '').toLowerCase() !== sid.toLowerCase()) return false;
     const day = localDay(new Date(summary.startTime).getTime());
-    if (from && day < from || to && day > to) return false;
+    // 跨窗补齐的整轮：摘要起始时间可能在窗口外，但窗口内有成员命中，时间筛选按命中放行。
+    if (!summary.windowHit && (from && day < from || to && day > to)) return false;
     if (!q) return true;
     if (mode === 'session') return summary.sessionId.toLowerCase() === q || summary.id.toLowerCase() === q;
     const raw = rawOf(summary.id);

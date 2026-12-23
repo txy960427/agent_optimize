@@ -8,21 +8,42 @@ export type CitationArchiveRecord = {
   savedAt: string; persistence: "saving" | "saved" | "error"; context: CitationIndex; error?: string;
 };
 export type CitationArchive = Record<string, CitationArchiveRecord>;
-const locatorKey="agent-assist-locator-source-indices-v1";
+export const LOCATOR_CITATION_STORAGE_KEY="agent-assist-locator-source-indices-v1";
+const locatorKey=LOCATOR_CITATION_STORAGE_KEY;
+const locatorFallbackError="引用索引未能写入浏览器本地缓存（本地存储空间不足），本次定位结果仍可查看；请清理浏览器站点数据后重试。";
 export function readLocatorCitations(traceId:string,scope:string):CitationArchive {
   try { return JSON.parse(localStorage.getItem(locatorKey)||"{}")[JSON.stringify([scope,traceId])] || {}; }
   catch { return {}; }
+}
+/** 读取定位引用索引：优先 localStorage，容量不足时的 IndexedDB 回退记录一并合并。 */
+export async function readLocatorCitationsAsync(traceId:string,scope:string):Promise<CitationArchive> {
+  const local = readLocatorCitations(traceId, scope);
+  const fallback = await readLocatorCitationFallback(JSON.stringify([scope, traceId]));
+  return { ...fallback, ...local };
 }
 export async function archiveLocatorCitation(traceId:string,scope:string,nodeId:string,context:CitationContext,acceptedBy:"manual"|"automatic"):Promise<CitationArchiveRecord>{
   const record:CitationArchiveRecord={nodeId,locationKey:nodeId,savedAt:new Date().toISOString(),acceptedBy,persistence:"saving",context:stripCitationBodies(context)};
   try {record.context=await saveCitationSnapshot(context);record.persistence="saved";}
   catch(error){record.persistence="error";record.error=String((error as Error)?.message || error);}
+  const owner = JSON.stringify([scope, traceId]);
+  const recordKey = `${nodeId}:${context.snapshotId}`;
   try {
     const all=JSON.parse(localStorage.getItem(locatorKey)||"{}");
-    const key=JSON.stringify([scope,traceId]);
-    all[key]={...all[key],[`${nodeId}:${context.snapshotId}`]:record};
+    all[owner]={...all[owner],[recordKey]:record};
     localStorage.setItem(locatorKey,JSON.stringify(all));
-  } catch(error){record.persistence="error";record.error=String((error as Error)?.message || error);}
+  } catch {
+    // localStorage 配额耗尽不能让定位失败：索引用 IndexedDB 回退保存，读取时合并。
+    try {
+      await writeLocatorCitationFallback(owner, recordKey, record);
+    } catch {
+      if (record.persistence === "saved") {
+        record.persistence = "error";
+        record.error = locatorFallbackError;
+      } else if (!record.error) {
+        record.error = locatorFallbackError;
+      }
+    }
+  }
   return record;
 }
 type SnapshotRow = { snapshotId: string; context: CitationIndex; bodyKeys: Record<string,string> };
@@ -45,6 +66,64 @@ function open(factory: IDBFactory | null | undefined): Promise<IDBDatabase> {
   databases.set(factory,promise);return promise;
 }
 const finished=(tx:IDBTransaction)=>new Promise<void>((resolve,reject)=>{tx.oncomplete=()=>resolve();tx.onabort=tx.onerror=()=>reject(tx.error || new Error("依据存储写入失败。"));});
+// 定位引用索引的 IndexedDB 回退库（localStorage 配额不足时使用，与材料快照分库避免影响既有版本）。
+type LocatorArchiveRow = { key: string; owner: string; recordKey: string; record: CitationArchiveRecord };
+const locatorDatabases = new WeakMap<IDBFactory, Promise<IDBDatabase>>();
+function openLocatorArchive(factory: IDBFactory | null | undefined): Promise<IDBDatabase> {
+  if (!factory) return Promise.reject(new Error("浏览器 IndexedDB 存储不可用。"));
+  const found = locatorDatabases.get(factory); if (found) return found;
+  const promise = new Promise<IDBDatabase>((resolve, reject) => {
+    const req = factory.open("agent-assist-locator-archives", 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains("records")) {
+        const store = db.createObjectStore("records", { keyPath: "key" });
+        store.createIndex("owner", "owner");
+      }
+    };
+    req.onsuccess = () => { req.result.onversionchange = () => { req.result.close(); locatorDatabases.delete(factory); }; resolve(req.result); };
+    req.onerror = () => { locatorDatabases.delete(factory); reject(req.error || new Error("无法打开引用索引存储。")); };
+    req.onblocked = () => { locatorDatabases.delete(factory); reject(new Error("引用索引存储被其他页面占用，请关闭旧页面后重试。")); };
+  });
+  locatorDatabases.set(factory, promise);
+  return promise;
+}
+async function writeLocatorCitationFallback(owner: string, recordKey: string, record: CitationArchiveRecord, factory: IDBFactory | null | undefined = globalThis.indexedDB): Promise<void> {
+  const db = await openLocatorArchive(factory);
+  const tx = db.transaction("records", "readwrite");
+  const done = finished(tx); void done.catch(() => {});
+  try {
+    const row: LocatorArchiveRow = { key: `${owner}::${recordKey}`, owner, recordKey, record };
+    tx.objectStore("records").put(row);
+    await done;
+  } catch (error) { try { tx.abort(); } catch { /* transaction may already be finished */ } throw error; }
+}
+async function readLocatorCitationFallback(owner: string, factory: IDBFactory | null | undefined = globalThis.indexedDB): Promise<CitationArchive> {
+  try {
+    const db = await openLocatorArchive(factory);
+    const tx = db.transaction("records", "readonly");
+    const done = finished(tx); void done.catch(() => {});
+    const rows = await request(tx.objectStore("records").index("owner").getAll(owner)) as LocatorArchiveRow[] | undefined;
+    await done;
+    const out: CitationArchive = {};
+    for (const row of rows ?? []) if (row?.recordKey && row?.record) out[row.recordKey] = row.record;
+    return out;
+  } catch {
+    return {};
+  }
+}
+/** 清空定位引用索引的 IndexedDB 回退记录（清理 AI 辅助缓存时使用）。 */
+export async function clearLocatorCitationFallback(factory: IDBFactory | null | undefined = globalThis.indexedDB): Promise<void> {
+  try {
+    const db = await openLocatorArchive(factory);
+    const tx = db.transaction("records", "readwrite");
+    const done = finished(tx); void done.catch(() => {});
+    tx.objectStore("records").clear();
+    await done;
+  } catch {
+    /* 清理失败不阻断，剩余条目会在下次定位时按记录键覆盖 */
+  }
+}
 const stateNames=new Set(["ready","needs_review","pending","legacy"]);
 const nodeNames=new Set(["D1","H1","H1A","H2","H3","H4","H4E","D2","E1","locate-trace","locate-step"]);
 function canonical(value:unknown):unknown {

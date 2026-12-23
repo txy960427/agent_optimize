@@ -103,7 +103,7 @@ export function SessionCasesDetail({ sessionId, traceId, change, onStart }: Deta
     return () => controller.abort();
   }, [sessionId, attempt, source, project]);
   const selected = session
-    ? (session.traces.find((t) => t.id === traceId)?.id ??
+    ? (session.traces.find((t) => t.id === traceId || (t.memberIds ?? []).includes(traceId))?.id ??
       session.traces[0]?.id ??
       "")
     : !sessionId
@@ -254,7 +254,7 @@ export function SessionCasesDetail({ sessionId, traceId, change, onStart }: Deta
                   />
                 )}
                 <div className="pt-turns-scroll">
-                  {(session?.traces ?? (trace ? [trace] : [])).map((row, i) => (
+                  {sessionRows.map((row, i) => (
                     <div
                       key={row.id}
                       role="button"

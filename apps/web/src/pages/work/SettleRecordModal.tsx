@@ -24,7 +24,7 @@ function ClipText({
   if (!text) return null;
   if (text.length <= limit) {
     return (
-      <p>
+      <p className="pt-settle-clip-text">
         <em>{label}</em>
         {text}
       </p>
@@ -36,9 +36,36 @@ function ClipText({
         <em>{label}</em>
         {text.slice(0, limit)}…
       </summary>
-      <p>{text}</p>
+      <p className="pt-settle-clip-text">{text}</p>
     </details>
   );
+}
+
+type PathEntry = DeskSettleRecord["path"][number];
+type PathRow =
+  | { kind: "step"; item: PathEntry }
+  | { kind: "excluded"; items: PathEntry[] };
+
+/** 有线索步时，把连续判是步合并成一行「已排除 N 步」，判定路径只留源头、判否与落点。 */
+function buildPathRows(path: PathEntry[], tiered: boolean): PathRow[] {
+  if (!tiered) return path.map((item) => ({ kind: "step", item }));
+  const rows: PathRow[] = [];
+  let excluded: PathEntry[] = [];
+  const flush = () => {
+    if (!excluded.length) return;
+    rows.push({ kind: "excluded", items: excluded });
+    excluded = [];
+  };
+  for (const item of path) {
+    if (item.clue) {
+      flush();
+      rows.push({ kind: "step", item });
+    } else {
+      excluded.push(item);
+    }
+  }
+  flush();
+  return rows;
 }
 
 function StepEvidenceButton({
@@ -110,6 +137,8 @@ export function SettleRecordModal({
   if (!record) return null;
   // 分层时间线：有线索步（判否/落对象）才收灰其余判是步；无标记（如待补）时全部完整展示
   const tiered = record.path.some((item) => item.clue);
+  const rows = buildPathRows(record.path, tiered);
+  const landingName = record.outcome.kind === "candidate" ? record.outcome.name : "";
   return (
     <Modal
       title="排查记录"
@@ -179,76 +208,94 @@ export function SettleRecordModal({
 
         <section className="pt-settle-section" aria-label="判定路径">
           <h3>判定路径</h3>
-          {tiered ? (
-            <p className="pt-settle-tier-hint">
-              判否与落对象的步骤完整展示（★ 首个判否为源头，⇒ 为落到待优化对象的那步）；其余判是步骤已排除该侧问题，收起为一行，点开可看理由。
-            </p>
-          ) : null}
           <ol className="pt-settle-path pt-settle-timeline">
-            {record.path.map((item) =>
-              item.clue || !tiered ? (
+            {rows.map((row) =>
+              row.kind === "excluded" ? (
                 <li
-                  key={item.id}
+                  key={`excluded-${row.items[0].id}`}
+                  className="pt-settle-step is-dim"
+                >
+                  <span className="pt-settle-dot" aria-hidden="true" />
+                  <details className="pt-settle-step-dim">
+                    <summary>
+                      <span className="pt-settle-dim-label">
+                        已排除 {row.items.length} 步
+                      </span>
+                      <span className="pt-settle-dim-names">
+                        {row.items.map((item) => item.shortTitle).join("、")}
+                      </span>
+                    </summary>
+                    <div className="pt-settle-dim-list">
+                      {row.items.map((item) => (
+                        <div key={item.id} className="pt-settle-dim-item">
+                          <p className="pt-settle-step-head">
+                            <strong title={item.title}>{item.shortTitle}</strong>
+                            <span className="pt-settle-step-verdict">
+                              → {item.answerLabel}
+                            </span>
+                            {onShowEvidence ? (
+                              <StepEvidenceButton
+                                nodeId={item.id}
+                                onShowEvidence={onShowEvidence}
+                              />
+                            ) : null}
+                          </p>
+                          <p className="pt-settle-step-note">
+                            {item.note || "（本步未留理由）"}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  </details>
+                </li>
+              ) : (
+                <li
+                  key={row.item.id}
                   className={
                     "pt-settle-step" +
-                    (item.clue ? " is-clue" : "") +
-                    (item.source ? " is-source" : "") +
-                    (item.landing ? " is-landing" : "")
+                    (row.item.clue ? " is-clue" : "") +
+                    (row.item.source ? " is-source" : "") +
+                    (row.item.landing ? " is-landing" : "")
                   }
                 >
                   <span className="pt-settle-dot" aria-hidden="true" />
                   <div className="pt-settle-step-body">
                     <p className="pt-settle-step-head">
-                      <strong title={item.title}>{item.shortTitle}</strong>
-                      <span className="pt-settle-step-verdict">
-                        → {item.answerLabel}
+                      <strong title={row.item.title}>{row.item.shortTitle}</strong>
+                      <span
+                        className={
+                          "pt-settle-step-verdict" +
+                          (row.item.answerLabel === "否" ? " is-no" : "")
+                        }
+                      >
+                        → {row.item.answerLabel}
                       </span>
-                      {item.source ? (
-                        <em className="pt-settle-mark">★ 源头</em>
+                      {row.item.source ? (
+                        <em className="pt-settle-mark">源头</em>
                       ) : null}
-                      {item.landing ? (
-                        <em className="pt-settle-mark is-landing">
-                          ⇒ 待优化对象
+                      {row.item.landing ? (
+                        <em
+                          className="pt-settle-mark is-landing"
+                          title={
+                            landingName
+                              ? `落到待优化对象：${landingName}`
+                              : "落到待优化对象"
+                          }
+                        >
+                          {landingName ? `⇒ ${landingName}` : "⇒ 待优化对象"}
                         </em>
-                      ) : null}
-                      {item.llmAssisted ? (
-                        <small>
-                          {item.note ? "LLM 辅助" : "LLM 辅助（未留理由）"}
-                        </small>
                       ) : null}
                       {onShowEvidence ? (
                         <StepEvidenceButton
-                          nodeId={item.id}
+                          nodeId={row.item.id}
                           onShowEvidence={onShowEvidence}
                         />
                       ) : null}
                     </p>
-                    {item.note ? (
-                      <p className="pt-settle-step-note">{item.note}</p>
+                    {row.item.note ? (
+                      <p className="pt-settle-step-note">{row.item.note}</p>
                     ) : null}
                   </div>
-                </li>
-              ) : (
-                <li key={item.id} className="pt-settle-step is-dim">
-                  <span className="pt-settle-dot" aria-hidden="true" />
-                  <details className="pt-settle-step-dim">
-                    <summary>
-                      <strong title={item.title}>{item.shortTitle}</strong>
-                      <span className="pt-settle-step-verdict">
-                        → {item.answerLabel}
-                      </span>
-                      {item.llmAssisted ? <small>LLM 辅助</small> : null}
-                    </summary>
-                    <p className="pt-settle-step-note">
-                      {item.note || "（本步未留理由）"}
-                    </p>
-                    {onShowEvidence ? (
-                      <StepEvidenceButton
-                        nodeId={item.id}
-                        onShowEvidence={onShowEvidence}
-                      />
-                    ) : null}
-                  </details>
                 </li>
               ),
             )}

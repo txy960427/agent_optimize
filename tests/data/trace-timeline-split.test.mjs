@@ -134,8 +134,8 @@ test("拆分结构（3.2A）：确认载荷收敛 trace-confirm-payload、主件
   );
   assert.ok(mainText.includes("stepCheck: nextCheck,"), "自动路径应随载荷一并落库确认卡");
   assert.ok(
-    mainText.includes('mode: practice.reviewMode ?? "llm"'),
-    "确认卡路径应沿用已存核对方式、缺省回退 llm",
+    mainText.includes('mode: mode ?? practice.reviewMode ?? "llm"'),
+    "确认卡路径应优先采用按钮所选核对方式，否则沿用已存方式、缺省回退 llm",
   );
 });
 

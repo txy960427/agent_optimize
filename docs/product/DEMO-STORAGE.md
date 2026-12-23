@@ -12,10 +12,12 @@
 | --- | --- | --- |
 | 已采纳引用的索引和接受方式 | 调查 assistCitations，localStorage | 随调查刷新恢复 |
 | 引用材料正文、必要父级和快照映射 | IndexedDB，bodies 与 snapshots | 展开依据时按原 snapshotId 读取 |
-| 定位阶段已接受的来源索引 | agent-assist-locator-source-indices-v1，localStorage | 按数据源、项目与 Trace 隔离，开始调查时关联 |
+| 定位阶段已接受的来源索引 | agent-assist-locator-source-indices-v1，localStorage；配额不足时回退 IndexedDB agent-assist-locator-archives | 按数据源、项目与 Trace 隔离，开始调查时合并读取并关联 |
 | 完整依据包 | 用户主动导出的 JSON 文件 | 导入时核对 Trace 并重新校验引用，不能覆盖同标识的不同快照 |
 
 保存失败保持当前页面可看，不宣称刷新后能恢复；不能用最新同名工具说明顶替丢失快照。
+
+2026-12-22 本地缓存配额治理更新：定位结果（`agent-tuning-assist-locate-results-v1`）、判断/级联缓存（`agent-tuning-assist-results-v1`）与排查记录（`agent-tuning-settle-records-v1` / `v2`）统一采用「localStorage 优先；配额或权限失败时回退 IndexedDB `agent-tuning-local-cache-fallback`」，读取时合并本地与回退数据，连续异步写入串行排队，写入返回实际落点（`local` / `idb` / `failed`）；本地与回退都失败时界面提示刷新后可能丢失。数据来源说明弹窗提供「清理 AI 辅助缓存」入口，只清理定位结果、判断/级联缓存与定位引用索引（含通用回退库及定位引用专用回退库），不影响已生成的排查记录与引用材料快照。
 
 ## 结论
 

@@ -19,6 +19,7 @@ import {
   writeAssistIssue,
 } from '@agent-optimize/shared/assist-locate-step.mjs';
 import { workspaceFor } from "../../domain/workspace";
+import { scopeDrift, scopeDriftNotice, scopeOfTrace } from "../../domain/evidence-scope";
 import {
   associatedModels,
   emptyCheck,
@@ -115,9 +116,12 @@ export function TraceTimeline({
     if (listRef.current)
       listRef.current.scrollTop = scrolls.current.get(scopeId) ?? 0;
   }, [scopeId]);
-  const stale =
-    !!inv.sourceFingerprint &&
-    inv.sourceFingerprint !== trace.source.fingerprint;
+  const evidenceScope = scopeOfTrace(trace);
+  const drift = scopeDrift(inv, evidenceScope);
+  const stale = !!drift;
+  const scopeFields = evidenceScope
+    ? { sourceScope: evidenceScope.sourceScope, evidenceKind: evidenceScope.kind }
+    : {};
   const label = (position?: WorkspacePosition) =>
     position
       ? `${data.segments.length > 1 && position.segment ? position.segment.name + " / " : ""}${position.title}`
@@ -267,8 +271,8 @@ export function TraceTimeline({
         sessionId: trace.sessionId || "",
         issue: readyBrief,
       });
-      update(
-        buildConfirmPayload({
+      update({
+        ...buildConfirmPayload({
           inv,
           practice,
           timeline,
@@ -284,7 +288,8 @@ export function TraceTimeline({
           sourceFingerprint: trace.source.fingerprint,
           stepCheck: nextCheck,
         }),
-      );
+        ...scopeFields,
+      });
       return;
     }
     nav(
@@ -293,6 +298,7 @@ export function TraceTimeline({
         stage: 1,
         sourceVersion: trace.source.version,
         sourceFingerprint: trace.source.fingerprint,
+        ...scopeFields,
         practice: {
           ...practice,
           reviewMode: mode,
@@ -347,7 +353,6 @@ export function TraceTimeline({
   }
   function segment(group: WorkspaceSegment, heading = true) {
     let previousSkill = "";
-    let previousCode = "";
     return (
       <div className="tw-group" key={group.id}>
         {heading && (
@@ -363,8 +368,7 @@ export function TraceTimeline({
           const showSkill = Boolean(skill) && skill !== previousSkill;
           if (skill) previousSkill = skill;
           const code = stepCode(position);
-          const showCode = Boolean(code) && code !== previousCode;
-          if (code) previousCode = code;
+          const showCode = Boolean(code);
           return (
           <div className="tw-row" key={position.key}>
             <button
@@ -483,7 +487,7 @@ export function TraceTimeline({
     autoConfirmKey.current = token;
     confirm();
   }, [checking, selected, externalBrief, check.verdict, modelOptions.length, chosen?.id]);
-  function confirm() {
+  function confirm(mode?: "llm" | "manual") {
     if (!checkingItem) return;
     if (check.verdict === "unknown") {
       if (!check.missing.trim()) {
@@ -508,8 +512,8 @@ export function TraceTimeline({
       sessionId: trace.sessionId || "",
       issue: brief,
     });
-    update(
-      buildConfirmPayload({
+    update({
+      ...buildConfirmPayload({
         inv,
         practice,
         timeline,
@@ -518,13 +522,14 @@ export function TraceTimeline({
         brief,
         note: check.note,
         chosen,
-        mode: practice.reviewMode ?? "llm",
+        mode: mode ?? practice.reviewMode ?? "llm",
         assistPickKey,
         assistPickReason,
         sourceVersion: trace.source.version,
         sourceFingerprint: trace.source.fingerprint,
       }),
-    );
+      ...scopeFields,
+    });
   }
   function resetSource() {
     update({
@@ -536,6 +541,7 @@ export function TraceTimeline({
       reviewRequired: false,
       sourceVersion: trace.source.version,
       sourceFingerprint: trace.source.fingerprint,
+      ...scopeFields,
       practice: { pane: "inspect", scope: "all", stepChecks: {} },
     });
   }
@@ -581,7 +587,7 @@ export function TraceTimeline({
       </header>
       {stale ? (
         <Notice tone="warning">
-          内容指纹与当前 Trace 不一致，请人工复核。页面不会用导入文件里的原文覆盖接口数据。
+          {scopeDriftNotice(drift ?? "fingerprint")}
           <Button onClick={resetSource}>保留历史，重新核对</Button>
         </Notice>
       ) : inv.reviewRequired ? (

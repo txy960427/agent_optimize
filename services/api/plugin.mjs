@@ -1,6 +1,6 @@
 import { createExportStore } from './export-store.mjs';
 import { createLangfuseStore } from './langfuse-store.mjs';
-import { loadConfig } from './config.mjs';
+import { loadConfig, roundViewFor } from './config.mjs';
 import {createAssistSettingsStore} from './assist-settings-store.mjs';
 import {ASSIST_CAPABILITIES,assistVariableDescription,validateAssistSettings,assistValueFingerprint,compileAssistSettingsPrompt} from '@agent-optimize/shared/assist-settings.mjs';
 import {fillAssistTemplate} from '@agent-optimize/shared/assist-template.mjs';
@@ -29,6 +29,11 @@ import {
 function withProject(resolved, project) {
   return {
     ...resolved,
+    // 191 整轮视图按项目精确判定；只有显式 merged + 项目 ID 绑定匹配才启用。
+    roundView: {
+      ...(resolved.roundView ?? { mode: 'raw', projectId: '' }),
+      enabled: roundViewFor(project, resolved.roundView),
+    },
     langfuse: {
       ...resolved.langfuse,
       baseUrl: project.baseUrl,

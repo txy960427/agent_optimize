@@ -147,6 +147,13 @@ export function AssistLocatePanel<
     scope,
   });
   const restoredApplyRef = useRef("");
+  function persistLocate(payload: Parameters<typeof persistence.persist>[0]) {
+    void persistence.persist(payload).then((status) => {
+      if (status === "failed") {
+        setError("定位结果未能写入本地缓存（浏览器存储不可用），刷新后可能丢失。");
+      }
+    });
+  }
 
   useEffect(() => {
     if (persistence.hydrate.status === "pending") return;
@@ -248,7 +255,7 @@ export function AssistLocatePanel<
     setLoading(false);
     if (record?.error) setError(record.error);
     if (!options?.skipPersist) {
-      persistence.persist({
+      persistLocate({
         result: nextResult,
         askUser: nextResult.askUser || "",
         citation: context,
@@ -335,7 +342,7 @@ export function AssistLocatePanel<
       setRawPayload(response.raw);
       if (response.result.askUser) {
         setAskUser(response.result.askUser);
-        persistence.persist({
+        persistLocate({
           result: response.result,
           askUser: response.result.askUser,
           citation: response.citationContext,

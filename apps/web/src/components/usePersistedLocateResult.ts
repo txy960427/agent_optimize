@@ -1,12 +1,14 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { CitationContext } from "@agent-optimize/shared/assist-sources.mjs";
 import {
-  readAssistLocateResult,
-  writeAssistLocateResult,
+  readAssistLocateResultAsync,
+  writeAssistLocateResultAsync,
   type AssistLocateKind,
   type PersistedAssistLocateResult,
 } from "../domain/assist-locate-result-storage";
+import type { CachePersistence } from "../domain/local-cache-storage";
 import type { AssistPromptSnapshot } from "../domain/assist-result-storage";
+import { scopedDataScope } from "../domain/evidence-scope";
 
 type HydrateState =
   | { status: "pending" }
@@ -15,28 +17,39 @@ type HydrateState =
 
 /**
  * 按 session/trace 读写定位结果：打开回填，再跑覆盖。
+ * 数据源/项目 + 问题与材料范围共同决定槽位，旧模式/旧材料的结果保留但不复用。
  */
 export function usePersistedLocateResult(input: {
   kind: AssistLocateKind;
   ownerId: string;
-  /** 问题与材料范围；仅作记录，不再据此判过期 */
+  /** 问题与材料范围；与数据源共同作为缓存槽位，变化时不复用旧结果 */
   scope: string;
 }) {
   const [hydrate, setHydrate] = useState<HydrateState>({ status: "pending" });
+  const hydrateToken = useRef(0);
 
   useEffect(() => {
+    const token = ++hydrateToken.current;
+    let cancelled = false;
     if (!input.ownerId) {
       setHydrate({ status: "empty" });
       return;
     }
-    const saved = readAssistLocateResult({
+    void readAssistLocateResultAsync({
       kind: input.kind,
       ownerId: input.ownerId,
+      dataScope: scopedDataScope(input.scope),
+    }).then((saved) => {
+      // 挂起读取若晚于本次写入返回，不能覆盖刚保存的结果
+      if (cancelled || hydrateToken.current !== token) return;
+      setHydrate(saved ? { status: "ready", value: saved } : { status: "empty" });
     });
-    setHydrate(saved ? { status: "ready", value: saved } : { status: "empty" });
-  }, [input.kind, input.ownerId]);
+    return () => {
+      cancelled = true;
+    };
+  }, [input.kind, input.ownerId, input.scope]);
 
-  function persist(payload: {
+  async function persist(payload: {
     result: unknown;
     askUser?: string;
     applied?: boolean;
@@ -44,9 +57,9 @@ export function usePersistedLocateResult(input: {
     citation?: CitationContext;
     prompt?: AssistPromptSnapshot;
     raw?: string;
-  }) {
-    if (!input.ownerId) return;
-    const saved = writeAssistLocateResult({
+  }): Promise<CachePersistence> {
+    if (!input.ownerId) return "failed";
+    const { entry, persistence } = await writeAssistLocateResultAsync({
       kind: input.kind,
       ownerId: input.ownerId,
       scopeKey: input.scope,
@@ -57,10 +70,13 @@ export function usePersistedLocateResult(input: {
       citation: payload.citation,
       prompt: payload.prompt,
       raw: payload.raw,
+      dataScope: scopedDataScope(input.scope),
     });
-    if (saved) {
-      setHydrate({ status: "ready", value: saved });
+    if (entry) {
+      hydrateToken.current += 1;
+      setHydrate({ status: "ready", value: entry });
     }
+    return persistence;
   }
 
   return {

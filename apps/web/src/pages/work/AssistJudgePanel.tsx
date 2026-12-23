@@ -137,6 +137,14 @@ export function AssistJudgePanel({
   });
   const restoredApplyRef = useRef<string>("");
 
+  function persistJudge(payload: Parameters<typeof persistence.persist>[0]) {
+    void persistence.persist(payload).then((status) => {
+      if (status === "failed") {
+        setError("判断结果未能写入本地缓存（浏览器存储不可用），刷新后可能丢失。");
+      }
+    });
+  }
+
   useEffect(() => {
     if (persistence.hydrate.status === "pending") return;
     setLoading(false);
@@ -212,7 +220,7 @@ export function AssistJudgePanel({
       setApplied(true);
     }
     if (manual) {
-      persistence.persist({
+      persistJudge({
         result,
         citation: context,
         prompt: promptPayload,
@@ -271,7 +279,7 @@ export function AssistJudgePanel({
       setRawPayload(response.raw || "");
       if (response.result.askUser) {
         setAskUser(response.result.askUser);
-        persistence.persist({
+        persistJudge({
           result: response.result,
           askUser: response.result.askUser,
           citation: response.citationContext,
@@ -281,7 +289,7 @@ export function AssistJudgePanel({
         });
         return;
       }
-      persistence.persist({
+      persistJudge({
         result: response.result,
         citation: response.citationContext,
         prompt: response.prompt,

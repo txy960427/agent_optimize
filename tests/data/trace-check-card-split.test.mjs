@@ -49,7 +49,8 @@ test("拆分结构（3.2C）：确认卡收敛 TraceCheckCard，主件 <910 且�
   for (const marker of [
     '<section className="tw-check">',
     "确认这里是偏差起点",
-    "确认候选位置",
+    "从此开始AI辅助核对",
+    "从此开始人工核对",
     "记录缺口",
     "证据不足",
     "缺少的信息",
@@ -63,7 +64,7 @@ test("拆分结构（3.2C）：确认卡收敛 TraceCheckCard，主件 <910 且�
     "check: StepCheck;",
     "writeCheck: (change: Partial<StepCheck>) => void;",
     "setModelChoice: (value: string) => void;",
-    "confirm: () => void;",
+    'confirm: (mode?: "llm" | "manual") => void;',
     "error: string;",
   ]) {
     assert.ok(cardText.includes(prop), "TraceCheckCard props 应含：" + prop);
@@ -73,7 +74,7 @@ test("拆分结构（3.2C）：确认卡收敛 TraceCheckCard，主件 <910 且�
   assert.ok(mainLines < 910, `主件行数 ${mainLines} 应 <910`);
   assert.ok(!mainText.includes('<section className="tw-check">'), "主件不应再内联确认卡 section");
   assert.ok(!mainText.includes("确认这里是偏差起点"), "卡标题应随块移出主件");
-  assert.ok(!mainText.includes("确认候选位置"), "确认按钮应随块移出主件");
+  assert.ok(!mainText.includes("确认候选位置"), "旧确认按钮文案应已替换为核对方式按钮");
   assert.ok(
     mainText.includes('import { TraceCheckCard } from "./TraceCheckCard";'),
     "主件应从 ./TraceCheckCard 导入确认卡组件",

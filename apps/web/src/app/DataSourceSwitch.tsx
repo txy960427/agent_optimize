@@ -1,26 +1,22 @@
-import { Cloud, HardDrive, Settings2 } from 'lucide-react';
+import { ExternalLink, Settings2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { apiUrl } from '../api/base';
-import { useDataSource, useLiveProject, type DataSource, type LiveProjectOption } from '../api/realData';
+import { loadDebugHealth } from '../api/debugConsole';
+import { useDataSource, useLiveProject, type LiveProjectOption } from '../api/realData';
 
-// 右上角数据源开关：实时内网 Langfuse ⇄ 本地 data 离线导出。
+// 右上角数据源栏：默认实时内网 Langfuse，不再提供实时 ⇄ 本地导出切换（本地导出仅经 API ?source=export）。
 // 实时侧若配置了多个 Langfuse 项目，旁边的下拉框一次只看一个项目。
 // 选择逐请求带给服务端（?source=&project=），无需重启；切换后列表与详情自动重读。
-const options: { id: DataSource; label: string; short: string; title: string }[] = [
-  { id: 'live', label: '实时数据', short: '实时', title: '内网 Langfuse 实时只读查询' },
-  { id: 'export', label: '本地导出', short: '本地', title: 'data 目录离线 JSON 导出' },
-];
 export function DataSourceSwitch() {
   const [source, setSource] = useDataSource();
   const [project, setProject] = useLiveProject();
-  const [available, setAvailable] = useState<DataSource[]>(['live', 'export']);
   const [projects, setProjects] = useState<LiveProjectOption[]>([]);
   const [defaultProject, setDefaultProject] = useState('');
+  const [debugChatUrl, setDebugChatUrl] = useState('');
   useEffect(() => {
     const controller = new AbortController();
     fetch(apiUrl('/api/local-data/sources'), { signal: controller.signal }).then(response => response.ok ? response.json() : null).then(data => {
       if (!data?.available?.length) return;
-      setAvailable(data.available);
       if (!data.available.includes(source)) setSource(data.default);
       const list: LiveProjectOption[] = Array.isArray(data.projects) ? data.projects : [];
       setProjects(list);
@@ -30,27 +26,26 @@ export function DataSourceSwitch() {
     }).catch(() => {/* Existing data errors provide retry; do not fabricate source capabilities. */});
     return () => controller.abort();
   }, [source, setSource, project, setProject]);
+  // 调试台跳转：预取聊天页地址，点击时同步 window.open，避免被弹窗拦截。
+  useEffect(() => {
+    let cancelled = false;
+    loadDebugHealth().then(health => {
+      if (!cancelled && health.chatUrl) setDebugChatUrl(health.chatUrl);
+    }).catch(() => {/* 连不上时留空，点按钮再兜底重试 */});
+    return () => { cancelled = true; };
+  }, []);
+  const openDebugConsole = () => {
+    const target = debugChatUrl;
+    const win = window.open(target || 'about:blank', '_blank');
+    if (win && !target) {
+      loadDebugHealth().then(health => {
+        if (health.chatUrl) win.location.href = health.chatUrl;
+      }).catch(() => { win.close(); });
+    }
+  };
   const selectedProject = projects.some(item => item.id === project) ? project : defaultProject;
   return (
     <div className="pt-source-bar">
-      <div className="pt-source-switch" role="radiogroup" aria-label="数据来源">
-        {options.map(option => (
-          <button
-            key={option.id}
-            role="radio"
-            aria-label={option.label}
-            aria-checked={source === option.id}
-            className={source === option.id ? 'active' : ''}
-            title={available.includes(option.id) ? option.title : '当前服务未配置此数据来源'}
-            disabled={!available.includes(option.id)}
-            onClick={() => setSource(option.id)}
-          >
-            {option.id === 'live' ? <Cloud size={13} /> : <HardDrive size={13} />}
-            <span className="pt-source-label">{option.label}</span>
-            <span className="pt-source-label-short">{option.short}</span>
-          </button>
-        ))}
-      </div>
       {source === 'live' && projects.length > 1 && (
         <select
           className="pt-project-switch"
@@ -64,6 +59,10 @@ export function DataSourceSwitch() {
           ))}
         </select>
       )}
+      <button type="button" className="pt-debug-entry" onClick={openDebugConsole} title="在新标签页打开调试台聊天页">
+        <ExternalLink size={13} />
+        打开调试台
+      </button>
       <a className="pt-ai-config-entry" href="#/assist-settings" aria-current={location.hash.startsWith('#/assist-settings')?'page':undefined}><Settings2 size={13}/>AI 配置</a>
     </div>
   );

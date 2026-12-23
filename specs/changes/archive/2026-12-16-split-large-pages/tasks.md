@@ -24,12 +24,12 @@
 
 - 结论：本阶段不动（2.4A 已拆走材料构造族与详情视图，剩余为共享运行状态的编排本体，硬拆收益小风险大）。
 
-## 待用户拍板（未批准不做）
+## 待用户拍板（未批准不做，已移交后续）
 
-- [ ] 会话案例页删两处重复造轮子（右键菜单「在新窗口打开」约 80 行；双击填示例 Session ID 隐藏菜单约 40 行）——行为变化，单独提交；前期分析在 `tmp/drop-cases-redundancy.mjs`。
+- [ ] 会话案例页删两处重复造轮子（右键菜单「在新窗口打开」约 80 行；双击填示例 Session ID 隐藏菜单约 40 行）——行为变化，单独提交；**未批准，已移交** `specs/changes/2026-12-23-cases-redundancy-followup/change.md`（前期分析脚本 `tmp/drop-cases-redundancy.mjs` 随 2026-12-23 `tmp/` 清理移除）。
 
 ## 收尾（全部步骤完成后）
 
-- [ ] jscpd 复测对比基线（187 克隆 / 3.99%）
-- [ ] 零引用扫描、`npx tsc --noEmit`、全电池
-- [ ] 写 verification.md 并归档到 `specs/changes/archive/`
+- jscpd 复测对比基线（187 克隆 / 3.99%）：**未执行**——基线报告是本地 `tmp/` 产物，2026-12-23 随 `tmp/` 清理移除且口径未留文档，无法同口径复测；拆分验收以结构测试与金样为准。
+- [x] 零引用扫描、`npx tsc --noEmit`、全电池
+- [x] 写 verification.md 并归档到 `specs/changes/archive/`
