@@ -6,6 +6,8 @@ import {ASSIST_CAPABILITIES,assistVariableDescription,validateAssistSettings,ass
 import {fillAssistTemplate} from '@agent-optimize/shared/assist-template.mjs';
 import { createLangfuseClient, LangfuseApiError } from './langfuse-client.mjs';
 import { createDebugConsoleClient } from './debug-console.mjs';
+import { createCascadeOrchestrator } from './cascade-orchestrator.mjs';
+import { createDefaultCascadeExecutor } from './cascade-nodes.mjs';
 import {
   judgeAssemblyInput,
   judgeDecisionInput,
@@ -44,7 +46,7 @@ function withProject(resolved, project) {
   };
 }
 
-export function localDataPlugin({ store, stores, config, liveStores, settingsStore, settingsPath, debugConsole } = {}) {
+export function localDataPlugin({ store, stores, config, liveStores, settingsStore, settingsPath, debugConsole, cascadeRunNode, cascadeOrchestrator } = {}) {
   const resolved = config ?? loadConfig();
   // 调试台客户端：优先注入（测试），否则按 DEBUG_CONSOLE_URL 创建；未配置为 null（路由返回 503 提示）。
   const debugConsoleClient = debugConsole ?? (resolved.debugConsole?.baseUrl
@@ -55,6 +57,13 @@ export function localDataPlugin({ store, stores, config, liveStores, settingsSto
       })
     : null);
   const assistSettings = settingsStore ?? createAssistSettingsStore({config:resolved,filePath:settingsPath});
+  // 服务端级联编排：与前端共用状态机；节点执行器默认复用 assist 单节点入口，测试可注入。
+  const cascadeManager = cascadeOrchestrator ?? createCascadeOrchestrator({
+    runNode: cascadeRunNode ?? createDefaultCascadeExecutor({
+      getConfig: () => assistSettings.getSnapshot().config,
+      getConfigRevision: () => assistSettings.getSnapshot().revision,
+    }),
+  });
   const projects = resolved.langfuse?.projects ?? [];
   const projectStores = liveStores ?? ((stores || store) ? new Map() : new Map(projects.map(project => [
     project.id,
@@ -290,6 +299,37 @@ export function localDataPlugin({ store, stores, config, liveStores, settingsSto
               configRevision:snapshot.revision,
               unifiedConfig:true,
             }));
+            return;
+          }
+          if (route === 'cascade/start' && req.method === 'POST') {
+            const body = await readRequestBody(req);
+            if (body.configRevision && body.configRevision !== snapshot.revision) {
+              res.statusCode = 409; res.end(JSON.stringify({ ok: false, code: 'config_changed', error: '配置已重新加载，请重新开始本次核对。', configRevision: snapshot.revision })); return;
+            }
+            if (body.entry !== undefined && body.entry !== 'D1' && body.entry !== 'H4') {
+              res.statusCode = 400; res.end(JSON.stringify({ ok: false, code: 'bad_request', error: 'entry 只支持 D1 或 H4。' })); return;
+            }
+            const { runId, done } = cascadeManager.start(body);
+            done.catch(() => {});
+            res.end(JSON.stringify({ ok: true, runId, status: 'running' }));
+            return;
+          }
+          if (route.startsWith('cascade/') && route !== 'cascade/start') {
+            const parts = route.slice('cascade/'.length).split('/');
+            const runId = decodeURIComponent(parts[0] ?? '');
+            if (parts.length === 1 && req.method === 'GET') {
+              const state = cascadeManager.get(runId);
+              if (!state) { res.statusCode = 404; res.end(JSON.stringify({ ok: false, error: '没有这个级联运行。' })); return; }
+              res.end(JSON.stringify({ ok: true, ...state }));
+              return;
+            }
+            if (parts.length === 2 && parts[1] === 'stop' && req.method === 'POST') {
+              const state = cascadeManager.stop(runId);
+              if (!state) { res.statusCode = 404; res.end(JSON.stringify({ ok: false, error: '没有这个级联运行。' })); return; }
+              res.end(JSON.stringify({ ok: true, ...state }));
+              return;
+            }
+            res.statusCode = 404; res.end(JSON.stringify({ ok: false, error: '没有这个级联接口。' }));
             return;
           }
           const postRoute = assistPostRoutes[route];

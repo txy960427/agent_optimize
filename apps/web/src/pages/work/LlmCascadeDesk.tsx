@@ -68,6 +68,7 @@ import {
 import {
   asAnswer,
   buildCascadeJudgeNodes,
+  buildCascadeNodeInputs,
   cascadeJudgeVerdict,
   stubNodeVerdict,
   type CascadeNodeVerdict as NodeVerdict,
@@ -77,7 +78,10 @@ import { normalizeAssistPreviewText } from "@agent-optimize/shared/assist-previe
 import { contentText, recordText, type RealTrace } from "../../api/realData";
 import {
   fetchAssistStatus,
+  fetchCascadeRun,
   judgeHarnessSpaceInput,
+  startCascadeRun,
+  stopCascadeRunRequest,
   type AssistStatus,
 } from "../../api/assistLocate";
 import { Button, Modal } from "../../components/ui";
@@ -120,6 +124,7 @@ export function LlmCascadeDesk({ trace, inv, update, notify, onOpenDebug }: Prop
   const [detailStep, setDetailStep] = useState<CascadeStepRecord | null>(null);
   const stopRef = useRef(false);
   const runAbortRef = useRef<AbortController | null>(null);
+  const activeRunIdRef = useRef<string | null>(null);
   const cascadeHydratedKey = useRef(`${trace.id}::${assistStepKey}::${entry}`);
 
   async function persistCascade(next: CascadeRun): Promise<CachePersistence> {
@@ -260,6 +265,31 @@ export function LlmCascadeDesk({ trace, inv, update, notify, onOpenDebug }: Prop
       ),
     [evidenceSource, model, relatedTools, trace.observations, h4PriorReason],
   );
+  const judgeDeps = useMemo(
+    () => ({
+      inputBreakdown,
+      stepOutput,
+      historyBreakdown,
+      historyActionBreakdown,
+      skillSelectionBreakdown,
+      decisionBreakdown,
+      executionBreakdown,
+      toolRuntimeBreakdown,
+      stepResults: evidenceSource.tools,
+      environment: evidenceSource.environment,
+    }),
+    [
+      inputBreakdown,
+      stepOutput,
+      historyBreakdown,
+      historyActionBreakdown,
+      skillSelectionBreakdown,
+      decisionBreakdown,
+      executionBreakdown,
+      toolRuntimeBreakdown,
+      evidenceSource,
+    ],
+  );
 
   useEffect(() => {
     const controller = new AbortController();
@@ -332,18 +362,7 @@ export function LlmCascadeDesk({ trace, inv, update, notify, onOpenDebug }: Prop
     const common = buildJudgeCommon(cascadePriorJson, signal, configRevision);
     // 每节点分发（材料构造 + 客户端调用 + 决策读取）收在 domain/cascade-judge-nodes 的
     // 一张表里；此处按调用时闭包现建，保证与原 9 个 if 块读同一份材料。
-    const node = buildCascadeJudgeNodes({
-      inputBreakdown,
-      stepOutput,
-      historyBreakdown,
-      historyActionBreakdown,
-      skillSelectionBreakdown,
-      decisionBreakdown,
-      executionBreakdown,
-      toolRuntimeBreakdown,
-      stepResults: evidenceSource.tools,
-      environment: evidenceSource.environment,
-    })[nodeId];
+    const node = buildCascadeJudgeNodes(judgeDeps)[nodeId];
     if (!node) return stubNodeVerdict(nodeId);
     return cascadeJudgeVerdict(await node.run(common), node.readDecision);
   }
@@ -386,7 +405,7 @@ export function LlmCascadeDesk({ trace, inv, update, notify, onOpenDebug }: Prop
     };
   }
 
-  async function runCascade(signal: AbortSignal) {
+  async function runCascadeLocal(signal: AbortSignal) {
     stopRef.current = false;
     setError("");
     let current = createCascadeRun({ entry, continueAfterFinding: false });
@@ -478,6 +497,89 @@ export function LlmCascadeDesk({ trace, inv, update, notify, onOpenDebug }: Prop
         void persistCascade(next);
         return next;
       });
+    }
+  }
+
+  // 服务端编排（默认路径）：启动 → 轮询快照 → 停止/错误收尾；旧服务不可用时回退本地循环。
+  async function runCascade(signal: AbortSignal) {
+    stopRef.current = false;
+    setError("");
+    let current = createCascadeRun({ entry, continueAfterFinding: false });
+    commitRun(current);
+    if (!brief.trim()) {
+      setError("请先填写「问题与预期」。");
+      commitRun({ ...current, status: "paused" });
+      return;
+    }
+    const context: Record<string, unknown> = {
+      ...buildJudgeCommon([], signal, runtime.revision ?? undefined),
+    };
+    delete context.signal;
+    delete context.cascadePriorJson;
+    let started;
+    try {
+      started = await startCascadeRun({
+        entry,
+        continueAfterFinding: false,
+        configRevision: runtime.revision ?? undefined,
+        context,
+        nodeInputs: buildCascadeNodeInputs(judgeDeps),
+        signal,
+      });
+    } catch (reason) {
+      if (signal.aborted || stopRef.current) return;
+      return runCascadeLocal(signal);
+    }
+    if (!started.ok) {
+      if (signal.aborted || stopRef.current) return;
+      if (started.code === "config_changed") {
+        setError(started.error);
+        return;
+      }
+      return runCascadeLocal(signal);
+    }
+    activeRunIdRef.current = started.runId;
+    try {
+      let lastStatus = "running";
+      let lastError = "";
+      for (;;) {
+        const snap = await fetchCascadeRun(started.runId, signal);
+        if (!snap.ok) throw new Error(snap.error);
+        current = snap.run;
+        commitRun(current);
+        lastStatus = snap.status;
+        lastError = snap.error ?? "";
+        if (snap.status !== "running" && snap.status !== "idle") break;
+        if (stopRef.current || signal.aborted) break;
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        if (stopRef.current || signal.aborted) break;
+      }
+      if (stopRef.current || signal.aborted) {
+        await stopCascadeRunRequest(started.runId);
+        const snap = await fetchCascadeRun(started.runId);
+        if (snap.ok) {
+          current = snap.run;
+          commitRun(current);
+        } else {
+          current = stopCascadeRun(current);
+          commitRun(current);
+        }
+      } else if (lastStatus === "paused" && lastError) {
+        setError(lastError);
+      }
+    } catch (reason) {
+      if (signal.aborted || stopRef.current) {
+        void stopCascadeRunRequest(started.runId);
+        setRun((prev) => {
+          const next = stopCascadeRun(prev);
+          if (next !== prev) void persistCascade(next);
+          return next;
+        });
+        return;
+      }
+      setError(String((reason as Error)?.message ?? reason));
+    } finally {
+      activeRunIdRef.current = null;
     }
   }
 

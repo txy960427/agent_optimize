@@ -32,6 +32,10 @@ import {
   summarizeHistoryActionMaterials,
 } from "@agent-optimize/shared/assist-history-action.mjs";
 import {
+  DEFAULT_HARNESS_SPACE_CRITERIA_TEXT,
+  summarizeHarnessSpaceMaterials,
+} from "@agent-optimize/shared/assist-harness-space.mjs";
+import {
   DEFAULT_TOOL_RUNTIME_CRITERIA_TEXT,
   summarizeToolRuntimeMaterials,
 } from "@agent-optimize/shared/assist-tool-runtime.mjs";
@@ -148,152 +152,140 @@ export type CascadeJudgeDeps = {
   environment: DeskRecord[];
 };
 
-export function buildCascadeJudgeNodes(deps: CascadeJudgeDeps): Record<string, CascadeJudgeNode> {
+/** 各节点判断所需的材料入参（也作为服务端编排的 nodeInputs 发送）；与材料构造单一来源。 */
+export function buildCascadeNodeInputs(deps: CascadeJudgeDeps) {
   const stepBackground = () =>
     summarizeStepBackground({ inputBreakdown: deps.inputBreakdown, stepOutput: deps.stepOutput });
+  const actionInput = {
+    calls: deps.historyActionBreakdown.calls.map((call) => ({
+      name: call.name,
+      argsText: call.argsText,
+      resultText: call.result?.text,
+      status: call.status,
+    })),
+    results: deps.historyActionBreakdown.results.map((item) => ({
+      label: item.label,
+      text: item.text,
+      empty: item.empty,
+    })),
+    historyEmpty: deps.historyActionBreakdown.historyEmpty,
+  };
+  const runtimeInput = {
+    priorReason: deps.toolRuntimeBreakdown.priorReason,
+    calls: deps.toolRuntimeBreakdown.calls.map((call) => ({
+      name: call.name,
+      argsText: call.argsText,
+      resultText: call.result?.text,
+      status: call.status,
+    })),
+    environmentClues: deps.toolRuntimeBreakdown.environmentClues.map((clue) => ({
+      label: clue.name,
+      text: clue.text,
+    })),
+  };
   return {
     D1: {
-      run: (common) =>
-        judgeGateInput({
-          ...common,
-          criteriaText: DEFAULT_GATE_CRITERIA_TEXT,
-          materials: summarizeGateMaterials(deps.inputBreakdown, {
-            stepOutput: deps.stepOutput,
-            stepResults: deps.stepResults,
-          }),
+      criteriaText: DEFAULT_GATE_CRITERIA_TEXT,
+      materials: summarizeGateMaterials(deps.inputBreakdown, {
+        stepOutput: deps.stepOutput,
+        stepResults: deps.stepResults,
+      }),
+    },
+    H1: {
+      criteriaText: DEFAULT_HISTORY_CRITERIA_TEXT,
+      materials: withStepBackground(
+        {
+          ...summarizeHistoryMaterials(deps.historyBreakdown),
+          retrievalSide: summarizeRetrievalSide(deps.historyActionBreakdown),
+        },
+        stepBackground(),
+      ),
+    },
+    H1A: {
+      criteriaText: DEFAULT_HISTORY_ACTION_CRITERIA_TEXT,
+      materials: withStepBackground(summarizeHistoryActionMaterials(actionInput), stepBackground()),
+      historyActionBreakdown: actionInput,
+    },
+    H2: {
+      criteriaText: DEFAULT_ASSEMBLY_CRITERIA_TEXT,
+      materials: withStepBackground(
+        summarizeAssemblyMaterials(deps.inputBreakdown, {
+          structure: deskAssemblyStructure(deps.inputBreakdown),
         }),
+        stepBackground(),
+      ),
+    },
+    H3: {
+      criteriaText: DEFAULT_SELECTION_CRITERIA_TEXT,
+      materials: withStepBackground(summarizeSelectionMaterials(deps.skillSelectionBreakdown), stepBackground()),
+    },
+    D2: {
+      criteriaText: DEFAULT_DECISION_CRITERIA_TEXT,
+      materials: withStepBackground(summarizeDecisionMaterials(deps.decisionBreakdown), stepBackground()),
+    },
+    H4: {
+      criteriaText: DEFAULT_EXECUTION_CRITERIA_TEXT,
+      materials: withStepBackground(summarizeExecutionMaterials(deps.executionBreakdown), stepBackground()),
+    },
+    H4E: {
+      criteriaText: DEFAULT_TOOL_RUNTIME_CRITERIA_TEXT,
+      materials: withStepBackground(summarizeToolRuntimeMaterials(runtimeInput), stepBackground()),
+      toolRuntimeBreakdown: runtimeInput,
+    },
+    E1: {
+      criteriaText: DEFAULT_ENVIRONMENT_CRITERIA_TEXT,
+      materials: withStepBackground(summarizeEnvironmentMaterials(deps.environment), stepBackground()),
+    },
+    D2S: {
+      criteriaText: DEFAULT_HARNESS_SPACE_CRITERIA_TEXT,
+      materials: withStepBackground(
+        summarizeHarnessSpaceMaterials({
+          decisionBreakdown: deps.decisionBreakdown,
+          inputBreakdown: deps.inputBreakdown,
+        }),
+        stepBackground(),
+      ),
+    },
+  };
+}
+
+export function buildCascadeJudgeNodes(deps: CascadeJudgeDeps): Record<string, CascadeJudgeNode> {
+  const inputs = buildCascadeNodeInputs(deps);
+  return {
+    D1: {
+      run: (common) => judgeGateInput({ ...common, ...inputs.D1 }),
       readDecision: (result) => result.decision ?? result.gate,
     },
     H1: {
-      run: (common) =>
-        judgeHistoryInput({
-          ...common,
-          criteriaText: DEFAULT_HISTORY_CRITERIA_TEXT,
-          materials: withStepBackground(
-            {
-              ...summarizeHistoryMaterials(deps.historyBreakdown),
-              retrievalSide: summarizeRetrievalSide(deps.historyActionBreakdown),
-            },
-            stepBackground(),
-          ),
-        }),
+      run: (common) => judgeHistoryInput({ ...common, ...inputs.H1 }),
       readDecision: (result) => result.decision,
     },
     H1A: {
-      run: (common) => {
-        const actionInput = {
-          calls: deps.historyActionBreakdown.calls.map((call) => ({
-            name: call.name,
-            argsText: call.argsText,
-            resultText: call.result?.text,
-            status: call.status,
-          })),
-          results: deps.historyActionBreakdown.results.map((item) => ({
-            label: item.label,
-            text: item.text,
-            empty: item.empty,
-          })),
-          historyEmpty: deps.historyActionBreakdown.historyEmpty,
-        };
-        return judgeHistoryActionInput({
-          ...common,
-          criteriaText: DEFAULT_HISTORY_ACTION_CRITERIA_TEXT,
-          materials: withStepBackground(
-            summarizeHistoryActionMaterials(actionInput),
-            stepBackground(),
-          ),
-          historyActionBreakdown: actionInput,
-        });
-      },
+      run: (common) => judgeHistoryActionInput({ ...common, ...inputs.H1A }),
       readDecision: (result) => result.decision,
     },
     H2: {
-      run: (common) =>
-        judgeAssemblyInput({
-          ...common,
-          criteriaText: DEFAULT_ASSEMBLY_CRITERIA_TEXT,
-          materials: withStepBackground(
-            summarizeAssemblyMaterials(deps.inputBreakdown, {
-              structure: deskAssemblyStructure(deps.inputBreakdown),
-            }),
-            stepBackground(),
-          ),
-        }),
+      run: (common) => judgeAssemblyInput({ ...common, ...inputs.H2 }),
       readDecision: (result) => result.decision ?? result.assembly,
     },
     H3: {
-      run: (common) =>
-        judgeSelectionInput({
-          ...common,
-          criteriaText: DEFAULT_SELECTION_CRITERIA_TEXT,
-          materials: withStepBackground(
-            summarizeSelectionMaterials(deps.skillSelectionBreakdown),
-            stepBackground(),
-          ),
-        }),
+      run: (common) => judgeSelectionInput({ ...common, ...inputs.H3 }),
       readDecision: (result) => result.decision,
     },
     D2: {
-      run: (common) =>
-        judgeDecisionInput({
-          ...common,
-          criteriaText: DEFAULT_DECISION_CRITERIA_TEXT,
-          materials: withStepBackground(
-            summarizeDecisionMaterials(deps.decisionBreakdown),
-            stepBackground(),
-          ),
-        }),
+      run: (common) => judgeDecisionInput({ ...common, ...inputs.D2 }),
       readDecision: (result) => result.decision,
     },
     H4: {
-      run: (common) =>
-        judgeExecutionInput({
-          ...common,
-          criteriaText: DEFAULT_EXECUTION_CRITERIA_TEXT,
-          materials: withStepBackground(
-            summarizeExecutionMaterials(deps.executionBreakdown),
-            stepBackground(),
-          ),
-        }),
+      run: (common) => judgeExecutionInput({ ...common, ...inputs.H4 }),
       readDecision: (result) => result.decision,
     },
     H4E: {
-      run: (common) => {
-        const runtimeInput = {
-          priorReason: deps.toolRuntimeBreakdown.priorReason,
-          calls: deps.toolRuntimeBreakdown.calls.map((call) => ({
-            name: call.name,
-            argsText: call.argsText,
-            resultText: call.result?.text,
-            status: call.status,
-          })),
-          environmentClues: deps.toolRuntimeBreakdown.environmentClues.map((clue) => ({
-            label: clue.name,
-            text: clue.text,
-          })),
-        };
-        return judgeToolRuntimeInput({
-          ...common,
-          criteriaText: DEFAULT_TOOL_RUNTIME_CRITERIA_TEXT,
-          materials: withStepBackground(
-            summarizeToolRuntimeMaterials(runtimeInput),
-            stepBackground(),
-          ),
-          toolRuntimeBreakdown: runtimeInput,
-        });
-      },
+      run: (common) => judgeToolRuntimeInput({ ...common, ...inputs.H4E }),
       readDecision: (result) => result.decision,
     },
     E1: {
-      run: (common) =>
-        judgeEnvironmentInput({
-          ...common,
-          criteriaText: DEFAULT_ENVIRONMENT_CRITERIA_TEXT,
-          materials: withStepBackground(
-            summarizeEnvironmentMaterials(deps.environment),
-            stepBackground(),
-          ),
-        }),
+      run: (common) => judgeEnvironmentInput({ ...common, ...inputs.E1 }),
       readDecision: (result) => result.decision,
     },
   };

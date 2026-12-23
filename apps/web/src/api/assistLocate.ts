@@ -1,6 +1,7 @@
 import {assistRequestFetch,updateAssistRuntimeStatus} from "./assistSettings";
 import { apiUrl } from "./base";
 import type { CitationContext } from "@agent-optimize/shared/assist-sources.mjs";
+import type { CascadeRun } from "@agent-optimize/shared/cascade-run.mjs";
 import { sourceQuery, type TraceSummary } from "./realData";
 import type { LocateResult } from "@agent-optimize/shared/assist-locate-trace.mjs";
 import type {
@@ -390,3 +391,96 @@ export type {
   EnvironmentAssistResult,
   EnvironmentMaterialsSummary,
 };
+
+export type CascadeStartResult =
+  | { ok: true; runId: string }
+  | { ok: false; code?: string; error: string };
+
+/** 启动服务端级联编排：入队并返回 runId，随后用 fetchCascadeRun 轮询进度。 */
+export async function startCascadeRun(input: {
+  entry?: "D1" | "H4";
+  continueAfterFinding?: boolean;
+  maxFindings?: number;
+  maxSteps?: number;
+  context: Record<string, unknown>;
+  nodeInputs: Record<string, Record<string, unknown>>;
+  configRevision?: string;
+  signal?: AbortSignal;
+}): Promise<CascadeStartResult> {
+  const { signal, ...body } = input;
+  const requestId =
+    globalThis.crypto?.randomUUID?.() ??
+    `cascade-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  try {
+    const response = await assistRequestFetch(
+      apiUrl(`/api/assist/cascade/start?` + sourceQuery()),
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          requestId,
+          ...body,
+          ...Object.fromEntries(new URLSearchParams(sourceQuery())),
+        }),
+        signal,
+      },
+    );
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || data.ok === false) {
+      return {
+        ok: false,
+        code: data.code,
+        error: String(data.error ?? "级联排查启动失败。"),
+      };
+    }
+    return { ok: true, runId: String(data.runId ?? "") };
+  } catch (reason) {
+    if (signal?.aborted) throw reason;
+    return {
+      ok: false,
+      error: String((reason as Error)?.message ?? reason ?? "级联排查启动失败。"),
+    };
+  }
+}
+
+export type CascadeRunSnapshot =
+  | { ok: true; status: string; run: CascadeRun; error?: string }
+  | { ok: false; error: string };
+
+/** 读取服务端级联运行快照（轮询）；走普通 fetch，不经 assistRequestFetch 的 POST 守卫。 */
+export async function fetchCascadeRun(
+  runId: string,
+  signal?: AbortSignal,
+): Promise<CascadeRunSnapshot> {
+  try {
+    const response = await fetch(
+      apiUrl(`/api/assist/cascade/${encodeURIComponent(runId)}?` + sourceQuery()),
+      { signal },
+    );
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || data.ok === false) {
+      return { ok: false, error: String(data.error ?? "级联运行状态读取失败。") };
+    }
+    return {
+      ok: true,
+      status: String(data.status ?? ""),
+      run: data.run as CascadeRun,
+      error: typeof data.error === "string" ? data.error : "",
+    };
+  } catch (reason) {
+    if (signal?.aborted) throw reason;
+    return { ok: false, error: String((reason as Error)?.message ?? reason) };
+  }
+}
+
+/** 请求停止服务端级联运行；失败静默（下次轮询仍会反映最终状态）。 */
+export async function stopCascadeRunRequest(runId: string): Promise<void> {
+  try {
+    await fetch(
+      apiUrl(`/api/assist/cascade/${encodeURIComponent(runId)}/stop?` + sourceQuery()),
+      { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" },
+    );
+  } catch {
+    /* 停止请求失败不阻断界面收尾 */
+  }
+}

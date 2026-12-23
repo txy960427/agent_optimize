@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import fs from 'node:fs/promises';
-import { transformWithOxc } from '../../apps/web/node_modules/vite/dist/node/index.js';
+import { createServer } from '../../apps/web/node_modules/vite/dist/node/index.js';
 
-// Use the web build's transformer, including on supported Node 20.
-const source = await fs.readFile(new URL('../../apps/web/src/domain/data.ts', import.meta.url), 'utf8');
-const { code: compiled } = await transformWithOxc(source, 'data.ts');
-const { deriveDecision, decisionTarget, decisionBranches } = await import(
-  'data:text/javascript;base64,' + Buffer.from(compiled).toString('base64')
-);
+// data.ts 通过包名重导出共享路由表，需经 Vite 解析说明符（与级联等测试同一加载方式）。
+const server = await createServer({
+  root: new URL('../../apps/web/', import.meta.url).pathname.replace(/^\/([A-Z]:)/i, '$1'),
+  configFile: false,
+  server: { middlewareMode: true },
+  appType: 'custom',
+});
+const { deriveDecision, decisionTarget, decisionBranches } = await server.ssrLoadModule('/src/domain/data.ts');
+await server.close();
 const complete = { complete: 'yes', precise: 'yes', consistent: 'yes' };
 const incomplete = { ...complete, complete: 'no' };
 
