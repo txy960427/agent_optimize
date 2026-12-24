@@ -2,6 +2,8 @@
 
 [变更说明](change.md) · [技术设计](design.md) · [轨迹数据验收](delta/trace-data.md) · [调优实操验收](delta/practice.md)
 
+三个实施批次：[批次 A 服务端正确性](batches/batch-a-server-correctness.md) · [批次 B 可视化与排查](batches/batch-b-visualization-practice.md) · [批次 C 灰度与收尾](batches/batch-c-rollout-closure.md)。批次文档负责分层验收与实施顺序；本文件保留总任务清单与发布判据。
+
 状态：实施中。第一批 TDD 已落地（通用语义模型、段/步骤/动作/关系、版本开关、导出与实时详情接入、阅读投影与排查读取兼容）；后续阶段按下方清单继续。下列复选框为实施任务，未勾选表示尚未完成。
 
 ## 一、执行约定

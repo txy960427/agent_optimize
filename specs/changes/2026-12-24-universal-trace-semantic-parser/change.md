@@ -4,6 +4,12 @@
 
 [技术设计](design.md) · [分阶段实施与发布](tasks.md) · [解析验收](delta/trace-data.md) · [可视化和排查验收](delta/practice.md)
 
+## 三个实施批次
+
+- [批次 A：服务端解析正确性、关系与接口契约](batches/batch-a-server-correctness.md)
+- [批次 B：多段可视化、步骤定位与证据保护](batches/batch-b-visualization-practice.md)
+- [批次 C：真实样本复核、灰度回退与规格收尾](batches/batch-c-rollout-closure.md)
+
 ## 评审先看这三项
 
 1. **支持到哪一层**：同一条 Trace 内保留多根、并行子智能体、工作流互嵌和回查原始跨度的能力。跨 Trace 默认只做有证据的关联；191 保持独立的整轮策略。
