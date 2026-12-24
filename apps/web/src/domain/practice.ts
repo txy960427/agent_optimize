@@ -5,7 +5,7 @@ import type {
   StepCheck,
 } from "./data";
 import { deriveDecision } from "./data";
-import { locatedPosition, scopedLocation } from './workspace';
+import { locatedPosition, scopedLocation, semanticTreeFor } from './workspace';
 import {
   mappingFor,
   messagesOf,
@@ -59,8 +59,8 @@ function semanticStepIndex(trace: RealTrace) {
     number,
     { step: SemanticStep; segment: SemanticSegment; children: ChildSegmentLink[] }
   >();
-  const tree = trace.semanticTree;
-  if (!tree) return index;
+  const tree_ = semanticTreeFor(trace);
+  if (!tree_) return index;
   let counter = 0;
   // 只索引顶层段（主agent / handoff平级段）；嵌套子段通过跳转线索下钻，不占步骤编号。
   const visit = (segment: SemanticSegment) => {
@@ -81,11 +81,15 @@ function semanticStepIndex(trace: RealTrace) {
         });
       };
       pushChild(step.child);
-      for (const action of step.actions) pushChild(action.child);
+      for (const child of step.children ?? []) pushChild(child);
+      for (const action of step.actions) {
+        pushChild(action.child);
+        for (const child of action.children ?? []) pushChild(child);
+      }
       index.set(counter, { step, segment, children });
     }
   };
-  for (const section of tree.sections) visit(section);
+  for (const section of tree_.sections) visit(section);
   return index;
 }
 export function stepsFor(trace: RealTrace, inv: Investigation) {
@@ -93,10 +97,11 @@ export function stepsFor(trace: RealTrace, inv: Investigation) {
   if(scoped){trace=scoped.trace;inv=scoped.inv;}
   const byId = new Map(trace.observations.map((o) => [o.id, o]));
   const semantic = semanticStepIndex(trace);
+  const semanticTree = semanticTreeFor(trace);
   // 语义树存在时以主agent段步骤为准（子agent循环不拍平）；旧mapping仅作回退。
-  if (semantic.size && trace.semanticTree) {
+  if (semantic.size && semanticTree) {
     let index = 0;
-    const loops = trace.semanticTree.sections
+    const loops = semanticTree.sections
       .filter((s) => s.kind === "agent")
       .flatMap((seg) =>
         seg.steps

@@ -34,6 +34,28 @@ export function roundViewFor(project, roundView) {
   );
 }
 
+// 通用语义解析开关：默认 legacy；仅显式 v2 且绑定白名单项目/来源才启用。shadow 供旁路对照，不改变主响应。
+export function readTraceSemantic(env) {
+  const raw = (env.TRACE_SEMANTIC_MODE ?? '').trim().toLowerCase();
+  const mode = ['legacy', 'shadow', 'v2'].includes(raw) ? raw : 'legacy';
+  const projects = String(env.TRACE_SEMANTIC_PROJECTS ?? '')
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean);
+  return { mode, projects };
+}
+
+export function traceSemanticModeFor(project, policy, source = 'live') {
+  if (!policy || !['shadow', 'v2'].includes(policy.mode)) return 'legacy';
+  const allow = policy.projects ?? [];
+  if (!allow.length) return 'legacy';
+  if (allow.includes('*')) return policy.mode;
+  if (source === 'export' && allow.includes('export')) return policy.mode;
+  if (project && allow.includes(project.id)) return policy.mode;
+  if (project?.name && allow.includes(project.name)) return policy.mode;
+  return 'legacy';
+}
+
 const positiveInt = (env, name, fallback) => {
   const raw = env[name];
   if (raw == null || raw === '') return fallback;
@@ -66,6 +88,7 @@ export function loadConfig(env = readEnvFile()) {
     dataSource,
     // 191 整轮视图开关：默认 raw；只有显式 merged 且绑定项目 ID 与配置名匹配才启用。
     roundView: readRoundView(env),
+    traceSemantic: readTraceSemantic(env),
     langfuse: {
       baseUrl,
       publicKey,

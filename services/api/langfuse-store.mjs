@@ -6,6 +6,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { mapTrace, defaultDataDirectory } from './export-store.mjs';
 import { deriveSemanticTree } from './derive-semantic-tree.mjs';
+import { parseSemanticTrace } from './trace-semantic/index.mjs';
 import { createLangfuseClient, normalizeObservation, buildTrace, traceSummary, generationCalls } from './langfuse-client.mjs';
 import { toolNamesOfTrace } from './message-text.mjs';
 import { groupRoundMembers, mergeRoundRootTrace, composeRoundTrace, roundKindOf, ROUND_VIEW_RULE } from './round-compose.mjs';
@@ -144,6 +145,7 @@ export function createLangfuseStore({
 } = {}) {
   const api = client ?? createLangfuseClient(config.langfuse);
   const roundView = config?.roundView?.enabled === true;
+  const traceSemanticMode = config?.traceSemantic?.mode === 'v2' ? 'v2' : 'legacy';
   const ttl = cacheTtlMs ?? config?.langfuse?.cacheTtlMs ?? 60000;
   // 窗口缓存：key=窗口起止ISO。默认窗口锚定"最新有数据的一天"，避免每次全量90天拉取。
   // 过期后先返回上一份（stale），刷新放在后台；打开单条会话不走这里。
@@ -766,7 +768,7 @@ export function createLangfuseStore({
 
   // 合并模式 detail：任一成员（含主 ID）反查到所属整轮，逐条完整读取后组合成一条完整拆解视图。
   // 单成员或找不到轮次返回 null，交回原有单条路径；成员缺失/结构冲突抛 503，不伪装成整轮成功。
-  async function composeDetail(id, entry) {
+  async function composeDetail(id, entry, options = {}) {
     const sessionId = entry.trace.sessionId;
     if (!sessionId) return null;
     // 以完整会话（sessionId 全量根目录，不受列表时间窗截断）确定轮次成员，避免把部分窗口当完整轮。
@@ -808,13 +810,16 @@ export function createLangfuseStore({
     Object.assign(run, fresh);
     const caseIds = cases.filter(c => c.traceIds.some(tid => memberIds.includes(tid))).map(c => c.id);
     const fingerprint = hash(JSON.stringify([ROUND_VIEW_RULE, ...parts.map(p => [p.trace.id, p.fingerprint])]));
+    const wantV2 = options?.wantV2 === true;
+    const semanticModel = wantV2 ? parseSemanticTrace(trace.observations, { traceId: trace.id }) : undefined;
     return {
       ...run, ...fresh, id: trace.id, caseIds,
       rawInput: trace.input, rawOutput: trace.output, observations: trace.observations,
       loops: mapping.loops,
       requestId: mapping.requestIds[0] ?? mapping.containerIds[0] ?? '',
       deliveryId: mapping.deliveryIds.at(-1) ?? mapping.containerIds[0] ?? '',
-      mapping, semanticTree,
+      mapping,
+      ...(wantV2 ? { semanticTree: null, semanticModel } : { semanticTree }),
       source: {
         version: located?.store.manifest.version ?? fingerprint, fingerprint,
         origins: [{ file: 'langfuse', index: 0, fingerprint }],
@@ -826,11 +831,12 @@ export function createLangfuseStore({
     };
   }
 
-  async function detail(id) {
+  async function detail(id, options = {}) {
     const entry = await fullTrace(id);
     if (!entry) return null;
+    const wantV2 = String(options?.semanticVersion ?? '') === '2' && traceSemanticMode === 'v2';
     if (roundView) {
-      const composed = await composeDetail(id, entry);
+      const composed = await composeDetail(id, entry, { wantV2 });
       if (composed) return composed;
     }
     const { trace, mapping, fingerprint } = entry;
@@ -853,7 +859,11 @@ export function createLangfuseStore({
     if (sessionSummary && sessionSummary !== known?.summary) Object.assign(sessionSummary, fresh);
     const full = { ...summary, ...fresh };
     let semanticTree = null;
-    try { semanticTree = deriveSemanticTree(trace.observations); } catch { semanticTree = null; }
+    let semanticModel;
+    if (wantV2) semanticModel = parseSemanticTrace(trace.observations, { traceId: id });
+    else {
+      try { semanticTree = deriveSemanticTree(trace.observations); } catch { semanticTree = null; }
+    }
     return {
       ...full,
       rawInput: trace.input, rawOutput: trace.output, observations: trace.observations,
@@ -862,6 +872,7 @@ export function createLangfuseStore({
       deliveryId: mapping.deliveryIds.at(-1) ?? mapping.containerIds[0] ?? '',
       mapping,
       semanticTree,
+      ...(wantV2 ? { semanticModel } : {}),
       source: {
         version: located?.store.manifest.version ?? fingerprint, fingerprint,
         origins: [{ file: 'langfuse', index: 0, fingerprint }],

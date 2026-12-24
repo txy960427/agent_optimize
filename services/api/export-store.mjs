@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { deriveSemanticTree } from './derive-semantic-tree.mjs';
+import { parseSemanticTrace } from './trace-semantic/index.mjs';
 import { fileURLToPath } from 'node:url';
 import { contentText, messagesOf, roleOf, toolNamesOfTrace } from './message-text.mjs';
 import { filterSummaries, paginate, groupSessions, autoMode, withoutTime } from './trace-queries.mjs';
@@ -89,7 +90,14 @@ export function createExportStore(dataDirectory=defaultDataDirectory){
  async function session(id){const store=await load(),traces=store.summaries.filter(t=>t.sessionId===id&&id).sort((a,b)=>a.startTime.localeCompare(b.startTime));return traces.length?{id,traces,coverage:'当前导出中的完整会话；不代表内网全部运行'}:null;}
  // 定位用会话：导出摘要构建时已带 toolNames（toolNamesOfTrace），直接复用 session 即可。
  async function sessionForLocate(id){return session(id);}
- async function detail(id){const store=await load();const entry=store.records.get(id);if(!entry)return null;const t=entry.raw;const summary=store.summaries.find(x=>x.id===id);let semanticTree=null;try{semanticTree=deriveSemanticTree(t.observations);}catch{semanticTree=null;}return {...summary,rawInput:t.input,rawOutput:t.output,observations:t.observations,loops:entry.mapping.loops,requestId:entry.mapping.requestIds[0]??entry.mapping.containerIds[0]??'',deliveryId:entry.mapping.deliveryIds.at(-1)??entry.mapping.containerIds[0]??'',mapping:entry.mapping,semanticTree,source:{version:store.manifest.version,fingerprint:entry.fingerprint,origins:entry.origins,observationCount:t.observationCount??null,platform:'Langfuse JSON导出'},related:summary.sessionId?store.summaries.filter(x=>x.sessionId===summary.sessionId&&x.id!==id):[],caseReferences:store.cases.filter(c=>c.traceIds.includes(id))};}
+ async function detail(id,options={}) {
+  const store=await load();const entry=store.records.get(id);if(!entry)return null;const t=entry.raw;const summary=store.summaries.find(x=>x.id===id);
+  const wantV2=String(options?.semanticVersion??'')==='2'&&options?.traceSemanticMode==='v2';
+  let semanticTree=null;let semanticModel;
+  if(wantV2){semanticModel=parseSemanticTrace(t.observations,{traceId:id});}
+  else{try{semanticTree=deriveSemanticTree(t.observations);}catch{semanticTree=null;}}
+  return {...summary,rawInput:t.input,rawOutput:t.output,observations:t.observations,loops:entry.mapping.loops,requestId:entry.mapping.requestIds[0]??entry.mapping.containerIds[0]??'',deliveryId:entry.mapping.deliveryIds.at(-1)??entry.mapping.containerIds[0]??'',mapping:entry.mapping,semanticTree,...(wantV2?{semanticModel}:{}),source:{version:store.manifest.version,fingerprint:entry.fingerprint,origins:entry.origins,observationCount:t.observationCount??null,platform:'Langfuse JSON导出'},related:summary.sessionId?store.summaries.filter(x=>x.sessionId===summary.sessionId&&x.id!==id):[],caseReferences:store.cases.filter(c=>c.traceIds.includes(id))};
+ }
  async function guideExample(){
   const store=await load();const c=store.cases.find(item=>item.file.includes('tool-arg-mismatch'));
   if(!c)return null;

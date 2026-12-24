@@ -1,4 +1,5 @@
 import { messagesOf, roleOf, contentText } from "./read-message.mjs";
+import { semanticTreeFromModel } from "./trace-semantic.mjs";
 
 const list = (value) => (Array.isArray(value) ? value : []);
 const unique = (values) => [...new Set(values.filter(Boolean))];
@@ -161,7 +162,7 @@ export function projectTrace(trace) {
       const key = `step:${source.decisionId ?? source.containerId ?? segment.containerId + ":" + index}`;
       const models = unique([source.decisionId, ...list(source.modelIds)])
         .map((id) => byId.get(id))
-        .filter((record) => record?.type === "GENERATION");
+        .filter(Boolean);
       const executions = executionsFor(source, byId);
       const position = {
         key,
@@ -203,7 +204,7 @@ export function projectTrace(trace) {
       const children = [
         source.child,
         ...list(source.children),
-        ...list(source.actions).map((action) => action.child),
+        ...list(source.actions).flatMap((action) => [action.child, ...list(action.children)]),
       ].filter(Boolean);
       position.children = children
         .map((child) => visit(child, depth + 1, key))
@@ -214,15 +215,16 @@ export function projectTrace(trace) {
       .filter(Boolean);
     return group;
   };
-  const roots = list(trace.semanticTree?.sections)
+  const semanticTree = trace.semanticModel ? semanticTreeFromModel(trace.semanticModel) : trace.semanticTree;
+  const roots = list(semanticTree?.sections)
     .map((segment) => visit(segment))
     .filter(Boolean);
   const inputIds =
-    trace.semanticTree?.boundaryIn?.recordIds ??
+    semanticTree?.boundaryIn?.recordIds ??
     trace.mapping?.requestIds ??
     [];
   const outputIds =
-    trace.semanticTree?.boundaryOut?.recordIds ??
+    semanticTree?.boundaryOut?.recordIds ??
     trace.mapping?.deliveryIds ??
     [];
   positions.set("input", {

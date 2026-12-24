@@ -1,6 +1,6 @@
 import { createExportStore } from './export-store.mjs';
 import { createLangfuseStore } from './langfuse-store.mjs';
-import { loadConfig, roundViewFor } from './config.mjs';
+import { loadConfig, roundViewFor, traceSemanticModeFor } from './config.mjs';
 import {createAssistSettingsStore} from './assist-settings-store.mjs';
 import {ASSIST_CAPABILITIES,assistVariableDescription,validateAssistSettings,assistValueFingerprint,compileAssistSettingsPrompt} from '@agent-optimize/shared/assist-settings.mjs';
 import {fillAssistTemplate} from '@agent-optimize/shared/assist-template.mjs';
@@ -35,6 +35,10 @@ function withProject(resolved, project) {
     roundView: {
       ...(resolved.roundView ?? { mode: 'raw', projectId: '' }),
       enabled: roundViewFor(project, resolved.roundView),
+    },
+    traceSemantic: {
+      ...(resolved.traceSemantic ?? { mode: 'legacy', projects: [] }),
+      mode: traceSemanticModeFor(project, resolved.traceSemantic, 'live'),
     },
     langfuse: {
       ...resolved.langfuse,
@@ -349,7 +353,7 @@ export function localDataPlugin({ store, stores, config, liveStores, settingsSto
         if (route === 'sources') {
           result = { default: defaultSource, available, defaultProject, projects: await catalog() };
         } else {
-          const { store: dataStore } = pickStore(url);
+          const { store: dataStore, source } = pickStore(url);
           // source / project 只用于选择数据源，不进入查询过滤参数。
           const query = new URLSearchParams(url.searchParams);
           query.delete('source');
@@ -363,7 +367,18 @@ export function localDataPlugin({ store, stores, config, liveStores, settingsSto
           else if (/^traces\/[^/]+(?:\/raw)?$/.test(route)) {
             const id = decodeURIComponent(route.split('/')[1]);
             if (route.endsWith('/raw')) result = dataStore.raw ? await dataStore.raw(id) : (await dataStore.load()).records.get(id)?.raw;
-            else result = await dataStore.detail(id);
+            else {
+              const semanticVersion = url.searchParams.get('semanticVersion');
+              const options = semanticVersion
+                ? {
+                    semanticVersion,
+                    ...(source === 'export'
+                      ? { traceSemanticMode: traceSemanticModeFor(null, resolved.traceSemantic, 'export') }
+                      : {}),
+                  }
+                : undefined;
+              result = await dataStore.detail(id, options);
+            }
             if (!result) { res.statusCode = 404; result = { error: '当前数据范围内没有这条Trace。请重新查询或核对数据来源。' }; }
           } else { res.statusCode = 404; result = { error: '没有这个数据读取入口。' }; }
         }

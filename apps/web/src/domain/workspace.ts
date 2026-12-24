@@ -1,8 +1,17 @@
 import type { Investigation } from "./data";
 import { mappingFor, type RealTrace, type SemanticTree } from "../api/realData";
 import { projectTrace } from '@agent-optimize/shared/trace-workspace.mjs';
+import { semanticTreeFromModel } from '@agent-optimize/shared/trace-semantic.mjs';
+
+/** v2 语义模型优先投影为阅读树；旧记录仍走既有 semanticTree/映射。 */
+export function semanticTreeFor(trace: RealTrace): SemanticTree | null {
+  if (trace.semanticTree) return trace.semanticTree;
+  if (trace.semanticModel) return semanticTreeFromModel(trace.semanticModel) as SemanticTree | null;
+  return null;
+}
 
 export function workspaceFor(trace: RealTrace, inv: Investigation) {
+  if (trace.semanticModel) return projectTrace(trace);
   if (trace.semanticTree?.sections.length) return projectTrace(trace);
   const map = mappingFor(trace, inv);
   if (!map.loops.length) return projectTrace(trace);
@@ -70,10 +79,12 @@ export function locatedPosition(trace: RealTrace, inv: Investigation) {
 export function scopedLocation(trace: RealTrace, inv: Investigation) {
   const position = locatedPosition(trace, inv);
   if (position?.kind !== "step" || !position.segment) return null;
-  const tree = workspaceFor(trace, inv).trace.semanticTree!;
+  const tree = semanticTreeFor(trace);
+  if (!tree) return null;
   return {
     trace: {
       ...trace,
+      semanticModel: null,
       semanticTree: { ...tree, sections: [position.segment.source] },
     },
     inv: { ...inv, loop: position.index, location: undefined },
